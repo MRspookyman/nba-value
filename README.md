@@ -42,7 +42,9 @@ Opciones de `report`:
 `python -m nbavalue daily` hace en una sola ejecución lo que harías a mano cada día:
 1. liquida las apuestas terminadas;
 2. descarga estadísticas, lesiones y cuotas, y genera el informe con el plan del día;
-3. copia `index.html` (informe) y `apuestas.html` (panel) a `docs/` y los sube a GitHub.
+3. trae los cambios de GitHub (`git pull`), copia `index.html` (informe) y `apuestas.html` (panel) a `docs/` y los sube.
+
+La página muestra arriba la banca y la fase, el plan del día como tarjetas con una barra de probabilidad (estimada frente a la que paga la casa), una tarjeta por partido con el marcador previsto, la probabilidad de victoria, las bajas y una comparativa visual de los dos equipos, y debajo todas las selecciones con filtros.
 
 GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/**, para verlo desde el móvil.
 

@@ -19,91 +19,149 @@ _TEMPLATE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Valor NBA · __TITLE__</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--court:#E9EEF3;--ink:#13233F;--muted:#5A6B82;--line:#C8D2DE;--sheet:#FFFFFF;--edge:#167A55;--edge-soft:#D7EFE4;--short:#B4412F;--ball:#E36F26}
+:root{--bg:#EEF2F6;--ink:#13233F;--muted:#5A6B82;--line:#D5DDE7;--sheet:#FFFFFF;--edge:#14855B;--edge-soft:#DDF2E8;
+  --short:#C0412B;--short-soft:#F8E1DC;--ball:#E8702A;--ball-soft:#FDEBDF;--navy:#0F1C33}
 *{box-sizing:border-box}
-body{margin:0;background:var(--court);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
-.wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
-h1{font:700 44px/1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.2px}
-.sub{color:var(--muted);margin:6px 0 22px}
-.controls{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:center;background:var(--sheet);border:1px solid var(--line);border-radius:10px;padding:14px 18px;position:sticky;top:0;z-index:2}
-.controls label{display:flex;gap:8px;align-items:center;color:var(--muted)}
-.controls output{font:700 18px "Barlow Condensed",sans-serif;color:var(--ink);min-width:48px}
-input[type=search]{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;min-width:220px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+a{color:inherit}
+.cond{font-family:"Barlow Condensed",sans-serif}
+.top{background:linear-gradient(135deg,var(--navy),#1B3157);color:#fff;padding:22px 0 64px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 18px}
+.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand h1{font:700 40px/1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.3px}
+.brand h1 span{color:var(--ball)}
+.nav{margin-left:auto;display:flex;gap:6px}
+.nav a{text-decoration:none;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);font-weight:600;font-size:14px}
+.nav a.on{background:#fff;color:var(--navy)}
+.meta{color:#B8C4D6;margin:8px 0 0;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:-44px}
+.kpi{background:var(--sheet);border-radius:14px;padding:12px 14px;box-shadow:0 2px 10px rgba(15,28,51,.08)}
+.kpi b{display:block;font:700 28px/1.1 "Barlow Condensed",sans-serif}
+.kpi span{color:var(--muted);font-size:13px}
+.kpi .bar{height:6px;border-radius:3px;background:var(--bg);margin-top:6px;overflow:hidden}
+.kpi .bar i{display:block;height:100%;background:var(--ball)}
+h2.sec{font:700 28px/1 "Barlow Condensed",sans-serif;margin:30px 0 12px;display:flex;align-items:baseline;gap:10px}
+h2.sec small{font:500 14px Barlow,sans-serif;color:var(--muted)}
+.review{background:var(--ball-soft);color:#8A3F10;border-radius:10px;padding:8px 12px;margin:8px 0;font-size:14px}
+/* plan */
+.tickets{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.ticket{background:var(--sheet);border-radius:16px;padding:14px 16px;box-shadow:0 2px 12px rgba(15,28,51,.08);border-top:5px solid var(--edge);position:relative}
+.ticket.gB{border-top-color:#5FB08E}.ticket.gC{border-top-color:var(--ball)}
+.t-top{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.t-top .when{margin-left:auto}
+.t-sel{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:8px 0 2px}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 10px;text-align:center}
+.nums div{background:var(--bg);border-radius:10px;padding:6px 2px}
+.nums b{display:block;font:700 22px/1.1 "Barlow Condensed",sans-serif}
+.nums span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.nums .ev b{color:var(--edge)}
+.noplan{background:var(--sheet);border-radius:16px;padding:22px;display:flex;gap:16px;align-items:center;box-shadow:0 2px 12px rgba(15,28,51,.06)}
+.noplan .ico{font-size:34px}
+.noplan p{margin:2px 0;color:var(--muted)}
+/* medidor de probabilidad */
+.meter{position:relative;height:12px;border-radius:6px;background:var(--bg);margin:14px 0 4px}
+.meter .fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#8FD3B5,var(--edge))}
+.meter .fill.neg{background:linear-gradient(90deg,#F0B3A6,var(--short))}
+.meter i{position:absolute;top:-5px;width:3px;height:22px;margin-left:-1.5px;background:var(--ink);border-radius:2px}
+.meter i.m{background:var(--ball);width:9px;height:9px;top:1.5px;margin-left:-4.5px;border-radius:50%;border:2px solid #fff}
+.meter i.r{background:#6C5CE7;width:9px;height:9px;top:1.5px;margin-left:-4.5px;border-radius:50%;border:2px solid #fff}
+.mlegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+.mlegend em{font-style:normal;display:inline-flex;align-items:center;gap:4px}
+.mlegend em::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
+.mlegend em.bk::before{width:3px;height:11px;border-radius:1px}
+/* insignias */
+.badge{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:8px;font:700 17px "Barlow Condensed",sans-serif;padding:0 6px}
+.g-A{background:var(--edge);color:#fff}.g-B{background:var(--edge-soft);color:var(--edge)}.g-C{background:var(--ball-soft);color:#9A4A15}.g-X{background:var(--short-soft);color:var(--short)}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;background:var(--bg);color:var(--muted)}
+.chip.out{background:var(--short-soft);color:var(--short)}.chip.val{background:var(--edge-soft);color:var(--edge)}.chip.b2b{background:var(--ball-soft);color:#9A4A15}
+.why summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:6px}
+.why ul{margin:4px 0 0;padding:0;list-style:none;font-size:13px}
+.why li{padding:2px 0}.why .pro{color:var(--edge)}.why .con{color:var(--short)}
+.save{margin-top:8px;border:1px solid var(--line);background:var(--sheet);border-radius:8px;padding:4px 10px;font:600 12px Barlow,sans-serif;color:var(--muted);cursor:pointer}
+.save:hover{border-color:var(--ink);color:var(--ink)}
+.warn{color:var(--short);font-size:13px;font-weight:600;margin-top:4px}
+.ctx{color:var(--muted);font-size:12px;margin-top:2px}
+.mkt{color:var(--muted);font-size:13px}
+/* partidos */
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.gcard{background:var(--sheet);border-radius:16px;box-shadow:0 2px 12px rgba(15,28,51,.06);overflow:hidden}
+.gcard[open]{grid-column:1/-1}
+.gcard summary{list-style:none;cursor:pointer;padding:14px 16px}
+.gcard summary::-webkit-details-marker{display:none}
+.match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.tm{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed",sans-serif}
+.tm.h{justify-content:flex-end}
+.logo{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px "Barlow Condensed",sans-serif;background:var(--c);flex:none}
+.tm small{display:block;font:500 12px Barlow,sans-serif;color:var(--muted)}
+.score{font:700 30px/1 "Barlow Condensed",sans-serif;text-align:center;white-space:nowrap}
+.score small{display:block;font:500 12px Barlow,sans-serif;color:var(--muted);margin-top:3px}
+.wp{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:12px 0 4px;background:var(--bg)}
+.wp div{height:100%}
+.wpl{display:flex;justify-content:space-between;font:600 13px Barlow,sans-serif}
+.facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.more{color:var(--muted);font-size:12px;margin-top:8px;text-align:center}
+.gcard[open] .more{display:none}
+.gbody{border-top:1px solid var(--bg);padding:14px 16px 16px;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px}
+.cmpt{font:600 13px Barlow,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin:0 0 8px}
+.cmp{display:grid;grid-template-columns:1fr auto 1fr;gap:4px 10px;align-items:center;font-size:13px}
+.cmp .lab{text-align:center;color:var(--muted);font-size:12px;white-space:nowrap}
+.cmp .side{display:flex;align-items:center;gap:6px}
+.cmp .side.a{flex-direction:row-reverse}
+.cmp .side .b{height:8px;border-radius:4px;background:var(--c);opacity:.85}
+.cmp .side span{font:600 15px "Barlow Condensed",sans-serif;white-space:nowrap}
+.cmp .side small{color:var(--muted);font:400 11px Barlow,sans-serif}
+.inj h4{font:700 17px "Barlow Condensed",sans-serif;margin:4px 0 6px;display:flex;align-items:center;gap:6px}
+.inj ul{margin:0 0 10px;padding:0;list-style:none}
+.inj li{padding:5px 0;border-bottom:1px solid var(--bg);font-size:14px}
+.inj .imp{float:right;font:600 14px "Barlow Condensed",sans-serif;color:var(--short)}
+.inj .nota{color:var(--muted);font-size:12px}
+/* selecciones */
+.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;background:var(--sheet);border-radius:14px;padding:12px 16px;position:sticky;top:0;z-index:3;box-shadow:0 2px 12px rgba(15,28,51,.08)}
+.controls label{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:14px}
+.controls output{font:700 18px "Barlow Condensed",sans-serif;color:var(--ink);min-width:44px}
+input[type=search]{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-width:200px;flex:1}
 input[type=range]{accent-color:var(--ball)}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.seg button{border:0;background:none;padding:6px 12px;font:inherit;color:var(--muted);cursor:pointer}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 11px;font:500 14px Barlow,sans-serif;color:var(--muted);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
 :focus-visible{outline:2px solid var(--ball);outline-offset:2px}
-.game{margin-top:26px}
-.game h2{display:flex;align-items:baseline;gap:12px;font:700 26px/1 "Barlow Condensed",sans-serif;margin:0 0 8px}
-.game h2 small{font:400 15px Barlow,sans-serif;color:var(--muted)}
-.game h2 a{margin-left:auto;font:400 14px Barlow,sans-serif;color:var(--muted)}
-table{width:100%;border-collapse:collapse;background:var(--sheet);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-th{font-weight:600;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px}
-td{padding:9px 12px;border-bottom:1px solid var(--court);vertical-align:middle}
-tr:last-child td{border-bottom:0}
-td.num{font:500 19px "Barlow Condensed",sans-serif;text-align:right;white-space:nowrap}
-th.num{text-align:right}
-.sel{font-weight:600}
-.mkt{color:var(--muted);font-size:13px}
-.ev{font:700 20px "Barlow Condensed",sans-serif;text-align:right}
-.ev.pos{color:var(--edge)} .ev.neg{color:var(--short)}
-.gap{position:relative;height:22px;min-width:160px}
-.gap .track{position:absolute;left:0;right:0;top:10px;height:2px;background:var(--line)}
-.gap .span{position:absolute;top:7px;height:8px;border-radius:4px;background:var(--edge-soft)}
-.gap .span.neg{background:#F3DAD5}
-.gap .fair,.gap .book{position:absolute;top:4px;width:14px;height:14px;margin-left:-7px;border-radius:50%}
-.gap .fair{border:2px solid var(--ink);background:var(--sheet)}
-.gap .book{background:var(--ball)}
-.src{font-size:12px;color:var(--muted);white-space:nowrap}
-.legend{display:flex;gap:18px;color:var(--muted);font-size:13px;margin-top:10px}
-.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:6px}
-.empty{background:var(--sheet);border:1px dashed var(--line);border-radius:10px;padding:28px;margin-top:26px;color:var(--muted)}
-.empty.small{padding:12px 16px;margin-top:8px}
-.warn{color:var(--short);font-size:13px;font-weight:600}
-.ctx{color:var(--muted);font-size:12px}
-details.card{background:var(--sheet);border:1px solid var(--line);border-radius:10px;margin:0 0 10px}
-details.card summary{cursor:pointer;padding:10px 14px;color:var(--ink);font-weight:600}
-details.card summary .pred{font-weight:400;color:var(--muted);margin-left:8px}
-.cardbody{padding:4px 14px 14px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}
-.cmp{border:0;border-radius:0}
-.cmp th,.cmp td{padding:5px 8px;font-size:14px;border-bottom:1px solid var(--court)}
-.cmp td.v{text-align:right;font:500 17px "Barlow Condensed",sans-serif;white-space:nowrap}
-.cmp td.v small{font:400 12px Barlow,sans-serif;color:var(--muted)}
-.inj h3{font:700 18px "Barlow Condensed",sans-serif;margin:6px 0 4px}
-.inj ul{margin:0 0 8px;padding-left:18px}
-.inj li{margin:2px 0}
-.inj .st{font-weight:600}
-.inj .st.out{color:var(--short)}
-.inj .nota{color:var(--muted);font-size:12px}
-.save{margin-top:4px;border:1px solid var(--line);background:var(--sheet);border-radius:5px;padding:2px 8px;font:12px Barlow,sans-serif;color:var(--muted);cursor:pointer}
-.save:hover{border-color:var(--ink);color:var(--ink)}
-.badge{display:inline-block;min-width:22px;text-align:center;border-radius:5px;padding:0 6px;font:700 14px/20px "Barlow Condensed",sans-serif;margin-right:6px}
-.g-A{background:var(--edge);color:#fff}.g-B{background:var(--edge-soft);color:var(--edge)}.g-C{background:#FBE7D9;color:#9A4A15}.g-X{background:#F3DAD5;color:var(--short)}
-.inplan{font-size:12px;font-weight:600;color:var(--ball);margin-left:6px}
-.why summary{cursor:pointer;color:var(--muted);font-size:12px;margin-top:2px}
-.why ul{margin:2px 0 0;padding-left:4px;list-style:none;font-size:12px;max-width:70ch}
-.why .pro{color:var(--edge)} .why .con{color:var(--short)}
-.plan{background:var(--sheet);border:2px solid var(--ink);border-radius:12px;padding:16px 18px;margin:0 0 18px}
-.plan h2{font:700 30px/1 "Barlow Condensed",sans-serif;margin:0}
-.planhead{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:8px}
-.planhead span{color:var(--muted)}
-.review{color:#9A4A15;font-size:14px;margin:4px 0}
-.plan table{border:0}
-.plantotal{margin-top:8px;font-weight:600}
-@media (max-width:760px){h1{font-size:34px}.hide-sm{display:none}.gap{min-width:90px}input[type=search]{min-width:0;width:100%}.cardbody{grid-template-columns:1fr}}
+.group h3{font:700 22px "Barlow Condensed",sans-serif;margin:22px 0 8px;display:flex;gap:10px;align-items:baseline}
+.group h3 small{font:400 14px Barlow,sans-serif;color:var(--muted)}
+.group h3 a{margin-left:auto;font:500 13px Barlow,sans-serif;color:var(--muted)}
+.pick{background:var(--sheet);border-radius:14px;padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;box-shadow:0 1px 6px rgba(15,28,51,.05)}
+.pick .sel{font-weight:600}
+.pick .right{text-align:right}
+.pick .odds{font:700 24px/1 "Barlow Condensed",sans-serif}
+.pick .evp{display:inline-block;margin-top:4px;border-radius:999px;padding:1px 8px;font:700 14px "Barlow Condensed",sans-serif}
+.evp.pos{background:var(--edge-soft);color:var(--edge)}.evp.neg{background:var(--short-soft);color:var(--short)}
+.pick .stk{font-size:12px;color:var(--muted);margin-top:3px}
+.pick .full{grid-column:2/-1}
+.inplan{font-size:11px;font-weight:700;color:#fff;background:var(--ball);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+.empty{background:var(--sheet);border:1px dashed var(--line);border-radius:14px;padding:22px;margin-top:16px;color:var(--muted)}
+.foot{color:var(--muted);font-size:12px;margin:34px 0 10px}
+@media (max-width:760px){.kpis{grid-template-columns:repeat(3,1fr);gap:8px}.kpi{padding:9px 10px}.kpi b{font-size:21px}.kpi span{font-size:11px;line-height:1.25;display:block}h2.sec{flex-wrap:wrap;font-size:25px}h2.sec small{flex-basis:100%}.score{font-size:26px}.tm{font-size:19px}.logo{width:32px;height:32px;font-size:11px}.brand h1{font-size:32px}.nav{margin-left:0}.gbody{grid-template-columns:1fr}.pick{grid-template-columns:auto minmax(0,1fr)}.pick .right{grid-column:2;text-align:left;display:flex;gap:10px;align-items:center}.pick .full{grid-column:1/-1}.tickets,.games{grid-template-columns:1fr}.hide-sm{display:none}}
 </style>
 </head>
 <body>
-<div class="wrap">
-<h1>Apuestas con valor NBA</h1>
-<p class="sub">__META__ · <a href="apuestas.html">Mis apuestas</a></p>
-<section id="plan" class="plan" aria-label="Plan del día"></section>
+<header class="top"><div class="wrap">
+  <div class="brand"><h1>Valor <span>NBA</span></h1>
+    <nav class="nav"><a class="on" href="index.html">Informe</a><a href="apuestas.html">Mis apuestas</a></nav></div>
+  <p class="meta">__META__</p>
+</div></header>
+<main class="wrap">
+<section class="kpis" id="kpis" aria-label="Resumen"></section>
+__NOTICE__
+<h2 class="sec">Plan del día <small id="planSub"></small></h2>
+<div id="reviews"></div>
+<section id="plan" aria-label="Plan del día"></section>
+<h2 class="sec">Partidos <small>predicción del modelo · toca una tarjeta para ver la ficha</small></h2>
+<section class="games" id="games"></section>
+<h2 class="sec">Todas las selecciones <small id="selSub"></small></h2>
 <div class="controls" role="region" aria-label="Filtros">
-  <label>EV mínimo <input id="ev" type="range" min="-10" max="20" step="0.5" value="__MINEV__"><output id="evOut"></output></label>
-  <label>Cuota máxima <input id="odds" type="range" min="1.2" max="15" step="0.1" value="__MAXODDS__"><output id="oddsOut"></output></label>
+  <label>EV mín. <input id="ev" type="range" min="-10" max="20" step="0.5" value="__MINEV__"><output id="evOut"></output></label>
+  <label>Cuota máx. <input id="odds" type="range" min="1.2" max="15" step="0.1" value="__MAXODDS__"><output id="oddsOut"></output></label>
   <span class="seg" role="group" aria-label="Nota" id="grade">
     <button type="button" data-g="A" aria-pressed="true">A</button>
     <button type="button" data-g="B" aria-pressed="true">B</button>
@@ -111,19 +169,21 @@ details.card summary .pred{font-weight:400;color:var(--muted);margin-left:8px}
     <button type="button" data-g="X" aria-pressed="false" title="Descartadas por alguna condición eliminatoria">Descartadas</button>
   </span>
   <span class="seg" role="group" aria-label="Origen de la probabilidad" id="src">
-    <button type="button" data-src="modelo+ref" aria-pressed="true">Modelo + mercado sharp</button>
+    <button type="button" data-src="modelo+ref" aria-pressed="true">Modelo + sharp</button>
     <button type="button" data-src="modelo+casa" aria-pressed="true">Modelo + __BOOK__</button>
-    <button type="button" data-src="ref" aria-pressed="true">Solo mercado sharp</button>
+    <button type="button" data-src="ref" aria-pressed="true">Solo sharp</button>
   </span>
-  <input id="q" type="search" placeholder="Equipo, jugador o mercado" aria-label="Buscar">
   <span class="seg" role="group" aria-label="Vista" id="view">
     <button type="button" data-view="game" aria-pressed="true">Por partido</button>
     <button type="button" data-view="rank" aria-pressed="false">Ranking</button>
   </span>
+  <input id="q" type="search" placeholder="Equipo, jugador o mercado" aria-label="Buscar">
 </div>
-<div class="legend"><span><i style="border:2px solid var(--ink)"></i>Cuota justa</span><span><i style="background:var(--ball)"></i>Cuota de la casa</span><span>Si el punto naranja queda a la derecha del blanco, la cuota paga más de lo que vale.</span></div>
 <div id="out"></div>
-</div>
+<p class="foot">Barra de probabilidad: <b>relleno</b> = probabilidad estimada (modelo + mercado), <b>raya negra</b> = la que paga la casa con su cuota,
+<span style="color:var(--ball)">●</span> modelo, <span style="color:#6C5CE7">●</span> mercado sin margen. Si el relleno pasa de la raya, la cuota paga más de lo que vale.
+Las apuestas tienen riesgo: el modelo no está demostrado frente al mercado (ver README).</p>
+</main>
 <script id="data" type="application/json">__DATA__</script>
 <script id="cards" type="application/json">__CARDS__</script>
 <script id="planinfo" type="application/json">__PLAN__</script>
@@ -133,20 +193,33 @@ const cards = JSON.parse(document.getElementById('cards').textContent);
 const planInfo = JSON.parse(document.getElementById('planinfo').textContent);
 const $ = id => document.getElementById(id);
 const state = {view: 'game', src: new Set(['modelo+ref', 'modelo+casa', 'ref']), grades: new Set(['A', 'B', 'C'])};
-const pct = x => x == null ? '–' : (x * 100).toFixed(1) + '%';
+const pct = (x, d = 0) => x == null ? '–' : (x * 100).toFixed(d) + '%';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const srcLabel = r => r.fuente === 'modelo' ? 'modelo' : (r.fuente.startsWith('modelo') ? 'modelo + ' : '') + r.casa_ref;
-
-function gap(r) {
-  const lo = Math.min(r.cuota, r.cuota_justa) * 0.97, hi = Math.max(r.cuota, r.cuota_justa) * 1.03;
-  const x = v => ((v - lo) / (hi - lo) * 100).toFixed(1);
-  const a = Math.min(x(r.cuota), x(r.cuota_justa)), b = Math.max(x(r.cuota), x(r.cuota_justa));
-  return `<div class="gap" aria-label="Cuota justa ${r.cuota_justa.toFixed(2)}, casa ${r.cuota.toFixed(2)}">
-    <div class="track"></div><div class="span ${r.EV < 0 ? 'neg' : ''}" style="left:${a}%;width:${b - a}%"></div>
-    <div class="fair" style="left:${x(r.cuota_justa)}%"></div><div class="book" style="left:${x(r.cuota)}%"></div></div>`;
-}
-
 const stakeOf = r => r.stake_plan != null ? r.stake_plan : r.stake;
+const eur = x => x.toFixed(2).replace('.', ',') + ' €';
+const COLORS = {ATL:'#E03A3E',BOS:'#007A33',BKN:'#222222',CHA:'#1D1160',CHI:'#CE1141',CLE:'#860038',DAL:'#00538C',DEN:'#0E2240',
+  DET:'#C8102E',GSW:'#1D428A',HOU:'#CE1141',IND:'#002D62',LAC:'#C8102E',LAL:'#552583',MEM:'#5D76A9',MIA:'#98002E',MIL:'#00471B',
+  MIN:'#236192',NOP:'#0C2340',NYK:'#F58426',OKC:'#007AC1',ORL:'#0077C0',PHI:'#006BB6',PHX:'#E56020',POR:'#E03A3E',SAC:'#5A2D81',
+  SAS:'#6B7378',TOR:'#CE1141',UTA:'#3E2680',WAS:'#002B5C'};
+const col = t => COLORS[t] || '#5A6B82';
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// Si los dos equipos tienen colores parecidos, el local se aclara para que la barra se distinga.
+const homeCol = (a, h) => Math.hypot(...rgb(col(a)).map((v, i) => v - rgb(col(h))[i])) < 110
+  ? `color-mix(in srgb, ${col(h)} 40%, #ffffff)` : col(h);
+const logo = t => `<span class="logo" style="--c:${col(t)}">${esc(t)}</span>`;
+
+function meter(r) {
+  const imp = 1 / r.cuota, p = r.p;
+  const marks = [r.p_modelo != null ? `<i class="m" style="left:${(r.p_modelo * 100).toFixed(1)}%" title="Modelo ${pct(r.p_modelo, 1)}"></i>` : '',
+                 r.p_ref != null ? `<i class="r" style="left:${(r.p_ref * 100).toFixed(1)}%" title="Mercado ${pct(r.p_ref, 1)}"></i>` : ''];
+  return `<div class="meter" role="img" aria-label="Probabilidad ${pct(p, 1)} frente a ${pct(imp, 1)} que paga la casa">
+    <div class="fill ${p < imp ? 'neg' : ''}" style="width:${(p * 100).toFixed(1)}%"></div>
+    <i style="left:${(imp * 100).toFixed(1)}%" title="La casa paga como ${pct(imp, 1)}"></i>${marks.join('')}</div>
+    <div class="mlegend"><span>Estimada <b>${pct(p, 1)}</b></span><em class="bk" style="--c:var(--ink)">paga ${pct(imp, 1)}</em>
+    ${r.p_modelo != null ? `<em style="--c:var(--ball)">modelo ${pct(r.p_modelo, 1)}</em>` : ''}
+    ${r.p_ref != null ? `<em style="--c:#6C5CE7">${esc(r.casa_ref || 'mercado')} ${pct(r.p_ref, 1)}</em>` : ''}</div>`;
+}
 
 function whyHtml(r) {
   const pros = (r.a_favor || '').split(' | ').filter(Boolean), cons = (r.en_contra || '').split(' | ').filter(Boolean);
@@ -156,67 +229,100 @@ function whyHtml(r) {
 
 function saveBtn(r) {
   const s = stakeOf(r);
-  return `<button type="button" class="save" data-cmd="python -m nbavalue bet add ${esc(r.id)}${s > 0 ? ' --stake ' + s.toFixed(2) : ''}" title="Copia el comando para guardar esta apuesta; pégalo en la terminal">Guardar apuesta · ${esc(r.id)}</button>`;
+  return `<button type="button" class="save" data-cmd="python -m nbavalue bet add ${esc(r.id)}${s > 0 ? ' --stake ' + s.toFixed(2) : ''}" title="Copia el comando para guardar esta apuesta">Guardar apuesta · ${esc(r.id)}</button>`;
 }
 
-function rowHtml(r, withGame) {
-  return `<tr>
-    <td>${withGame ? `<div class="mkt">${esc(r.partido)} · ${esc(r.inicio)}</div>` : ''}<div class="sel"><span class="badge g-${esc(r.nota)}">${esc(r.nota)}</span>${esc(r.seleccion)}${r.stake_plan != null ? '<span class="inplan">en el plan</span>' : ''}</div><div class="mkt">${esc(r.mercado)}</div>${r.contexto ? `<div class="ctx">${esc(r.contexto)}</div>` : ''}${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}${whyHtml(r)}${saveBtn(r)}</td>
-    <td class="num">${r.cuota.toFixed(2)}</td>
-    <td class="num hide-sm">${r.cuota_justa.toFixed(2)}</td>
-    <td class="hide-sm">${gap(r)}</td>
-    <td class="num hide-sm" title="Modelo ${pct(r.p_modelo)} · mercado sin margen ${pct(r.p_ref)}">${pct(r.p)}</td>
-    <td class="ev ${r.EV >= 0 ? 'pos' : 'neg'}">${(r.EV * 100).toFixed(1)}%</td>
-    <td class="num">${stakeOf(r) > 0 ? stakeOf(r).toFixed(2) : '–'}</td>
-    <td class="src hide-sm">${esc(srcLabel(r))}</td>
-  </tr>`;
+function ticket(r) {
+  return `<article class="ticket g${esc(r.nota)}">
+    <div class="t-top"><span class="badge g-${esc(r.nota)}">${esc(r.nota)}</span><span>${r.score}/100</span><span class="when">${esc(r.partido)} · ${esc(r.inicio)}</span></div>
+    <div class="t-sel">${esc(r.seleccion)}</div><div class="mkt">${esc(r.mercado)}</div>
+    ${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}
+    <div class="nums"><div><b>${r.cuota.toFixed(2)}</b><span>cuota</span></div><div class="ev"><b>${r.EV >= 0 ? '+' : ''}${(r.EV * 100).toFixed(1)}%</b><span>EV</span></div>
+      <div><b>${eur(r.stake_plan)}</b><span>stake</span></div><div><b>${pct(r.p)}</b><span>acierto</span></div></div>
+    ${meter(r)}${whyHtml(r)}${saveBtn(r)}</article>`;
 }
 
-function renderPlan() {
+function renderTop() {
   const b = planInfo.banca, f = planInfo.fase;
-  const picks = rows.filter(r => r.stake_plan != null).sort((a, c) => c.score - a.score);
+  const picks = rows.filter(r => r.stake_plan != null);
+  const value = rows.filter(r => r.nota !== 'X');
+  const best = value.reduce((m, r) => Math.max(m, r.EV), -1);
+  const m = /(\\d+)\\/(\\d+)/.exec(f.fase);
+  const kpi = (v, t, extra = '') => `<div class="kpi"><b>${v}</b><span>${t}</span>${extra}</div>`;
+  $('kpis').innerHTML = [
+    kpi(eur(b.actual), `Banca · inicial ${eur(b.inicial)}`),
+    kpi(eur(b.en_juego), 'En juego ahora'),
+    kpi(m ? `${m[1]}/${m[2]}` : esc(f.notas.join('+')), m ? 'Validación (solo nota A)' : 'Notas permitidas',
+        m ? `<div class="bar"><i style="width:${Math.min(100, m[1] / m[2] * 100)}%"></i></div>` : ''),
+    kpi(cards.length, 'Partidos analizados'),
+    kpi(value.length, 'Selecciones no descartadas'),
+    kpi(picks.length, 'Apuestas en el plan'),
+  ].join('');
+  $('planSub').textContent = `${esc(f.fase)} · Kelly ×${planInfo.kelly}`;
+  $('reviews').innerHTML = f.revisiones.map(t => `<p class="review">⚑ ${esc(t)}</p>`).join('');
+  if (!picks.length) {
+    $('plan').innerHTML = `<div class="noplan"><span class="ico">🛑</span><div><b>Hoy no se apuesta</b>
+      <p>Ninguna selección cumple los criterios del plan (${esc(f.notas.join(' o '))}, EV mínimo y sin correlación).</p>
+      <p>No apostar también es una decisión con valor: evita apuestas sin ventaja real.</p></div></div>`;
+    return;
+  }
   const total = picks.reduce((s, r) => s + r.stake_plan, 0), gain = picks.reduce((s, r) => s + r.stake_plan * r.EV, 0);
-  $('plan').innerHTML = `<div class="planhead"><h2>Plan del día</h2>
-      <span>Banca ${b.actual.toFixed(2)} € · en juego ${b.en_juego.toFixed(2)} € · máximo ${b.maximo.toFixed(2)} € · Kelly ×${planInfo.kelly}</span>
-      <span>${esc(f.fase)}</span></div>
-    ${f.revisiones.map(t => `<p class="review">⚑ ${esc(t)}</p>`).join('')}
-    ${picks.length ? `<table>${head}<tbody>${picks.map(r => rowHtml(r, true)).join('')}</tbody></table>
-      <p class="plantotal">${picks.length} apuestas · ${total.toFixed(2)} € en total · ganancia esperada ${gain >= 0 ? '+' : ''}${gain.toFixed(2)} €</p>`
-      : '<p>Hoy ninguna apuesta cumple los criterios del plan: no se apuesta.</p>'}`;
+  $('plan').innerHTML = `<div class="tickets">${picks.sort((a, c) => c.score - a.score).map(ticket).join('')}</div>
+    <p class="mkt" style="margin-top:10px">${picks.length} apuestas · ${eur(total)} en total · ganancia esperada ${gain >= 0 ? '+' : ''}${eur(gain)}</p>`;
 }
 
-const head = `<thead><tr><th>Selección</th><th class="num">Cuota</th><th class="num hide-sm">Justa</th><th class="hide-sm">Diferencia</th><th class="num hide-sm">Prob.</th><th class="num">EV</th><th class="num">Stake</th><th class="hide-sm">Origen</th></tr></thead>`;
+function cmpRow(label, a, h, key, fmt = v => v) {
+  const bar = t => t[key + '_rank'] ? (31 - t[key + '_rank']) / 30 * 100 : 0;
+  const side = (t, cls) => `<div class="side ${cls}" style="--c:${col(t.tri)}"><div class="b" style="width:${bar(t).toFixed(0)}%"></div>
+    <span>${t[key] != null ? fmt(t[key]) : '–'}</span>${t[key + '_rank'] ? `<small>${t[key + '_rank']}º</small>` : ''}</div>`;
+  return `${side(a, 'a')}<div class="lab">${label}</div>${side(h, 'h')}`;
+}
 
-function rank(n) { return n ? ` <small>${n}º</small>` : ''; }
+function gameCard(c) {
+  const [a, h] = c.equipos, p = c.pred, pa = 1 - p.p_local;
+  const vals = rows.filter(r => r.partido === c.partido && r.nota !== 'X').length;
+  const outs = t => t.bajas.filter(b => b.impacto > 0).length;
+  const chips = [
+    vals ? `<span class="chip val">${vals} con valor</span>` : '',
+    ...[a, h].map(t => outs(t) ? `<span class="chip out">⚕ ${esc(t.tri)} ${outs(t)} baja${outs(t) > 1 ? 's' : ''} · −${t.ajuste_lesiones}</span>` : ''),
+    ...[a, h].map(t => t.b2b ? `<span class="chip b2b">${esc(t.tri)} back-to-back</span>` : ''),
+  ].join('');
+  const spread = p.spread_local > 0 ? `${h.tri} +${p.spread_local}` : p.spread_local < 0 ? `${h.tri} ${p.spread_local}` : 'pick';
+  const inj = t => !t.bajas.length ? '<p class="nota">Sin bajas en el parte.</p>' : `<ul>${t.bajas.map(b =>
+    `<li><span class="chip ${b.estado.toLowerCase() === 'out' ? 'out' : ''}">${esc(b.estado)}</span> <b>${esc(b.jugador)}</b>
+     ${b.impacto > 0 ? `<span class="imp">−${b.impacto.toFixed(1)}</span>` : `<span class="nota"> · ${b.cuenta ? 'impacto bajo' : 'ya estaba fuera'}</span>`}
+     ${b.nota ? `<div class="nota">${esc(b.nota)}</div>` : ''}</li>`).join('')}</ul>`;
+  const moved = p.visit_base !== p.visit || p.local_base !== p.local ? `<br>sin bajas ${p.visit_base}–${p.local_base}` : '';
+  return `<details class="gcard"><summary>
+    <div class="match">
+      <div class="tm">${logo(a.tri)}<div>${esc(a.tri)}<small>${esc(a.balance ?? '')} · visitante</small></div></div>
+      <div class="score">${Math.round(p.visit)}–${Math.round(p.local)}<small>${esc(c.inicio)}</small></div>
+      <div class="tm h"><div style="text-align:right">${esc(h.tri)}<small>local · ${esc(h.balance ?? '')}</small></div>${logo(h.tri)}</div>
+    </div>
+    <div class="wp" role="img" aria-label="Probabilidad de victoria ${esc(a.tri)} ${pct(pa)}, ${esc(h.tri)} ${pct(p.p_local)}">
+      <div style="width:${(pa * 100).toFixed(1)}%;background:${col(a.tri)}"></div><div style="flex:1;background:${homeCol(a.tri, h.tri)}"></div></div>
+    <div class="wpl"><span>${pct(pa)}</span><span class="mkt">gana</span><span>${pct(p.p_local)}</span></div>
+    <div class="facts"><span class="chip">Hándicap ${esc(spread)}</span><span class="chip">Total ${p.total}</span>${chips}</div>
+    <div class="more">Ver ficha ▾</div>
+  </summary>
+  <div class="gbody">
+    <div><p class="cmpt">Comparativa · barra más larga = mejor puesto en la liga</p><div class="cmp">
+      ${cmpRow('Ataque /100', a, h, 'ORtg')}${cmpRow('Defensa /100', a, h, 'DRtg')}${cmpRow('Ritmo', a, h, 'ritmo')}
+      ${cmpRow('Puntos a favor', a, h, 'pts')}${cmpRow('Puntos en contra', a, h, 'pts_allowed')}
+      ${cmpRow('Rebotes concede', a, h, 'REB_allowed')}${cmpRow('Asist. concede', a, h, 'AST_allowed')}${cmpRow('Triples concede', a, h, 'FG3M_allowed')}
+    </div><p class="mkt" style="margin-top:10px">Últimos 10: ${esc(a.tri)} ${esc(a.ult10 ?? '–')} · ${esc(h.tri)} ${esc(h.ult10 ?? '–')}${moved ? ' · predicción' + moved : ''}</p></div>
+    <div class="inj"><h4>${logo(a.tri)} Bajas ${esc(a.tri)}</h4>${inj(a)}<h4>${logo(h.tri)} Bajas ${esc(h.tri)}</h4>${inj(h)}</div>
+  </div></details>`;
+}
 
-function cardHtml(c) {
-  const [a, h] = c.equipos, p = c.pred;
-  const line = (label, f) => `<tr><th>${label}</th><td class="v">${f(a)}</td><td class="v">${f(h)}</td></tr>`;
-  const moved = p.visit_base !== p.visit || p.local_base !== p.local
-    ? ` (sin bajas: ${p.visit_base}–${p.local_base})` : '';
-  const injuries = t => {
-    if (!t.bajas.length) return '<p class="nota">Sin bajas en el parte.</p>';
-    return `<ul>${t.bajas.map(b => `<li><span class="st ${b.estado.toLowerCase() === 'out' ? 'out' : ''}">${esc(b.estado)}</span> ${esc(b.jugador)}
-      ${b.impacto > 0 ? `<span class="nota">· −${b.impacto.toFixed(1)} pts de margen</span>` : `<span class="nota">· ${b.cuenta ? 'impacto bajo' : 'ya no jugaba: está en las medias'}</span>`}
-      ${b.nota ? `<div class="nota">${esc(b.nota)}</div>` : ''}</li>`).join('')}</ul>`;
-  };
-  return `<details class="card"><summary>Ficha del partido<span class="pred">Modelo: ${esc(a.tri)} ${p.visit} – ${p.local} ${esc(h.tri)} · total ${p.total} · gana ${esc(h.tri)} ${(p.p_local * 100).toFixed(0)}%${moved}</span></summary>
-    <div class="cardbody">
-      <table class="cmp"><thead><tr><th></th><th class="num">${esc(a.tri)} (${a.rol})</th><th class="num">${esc(h.tri)} (${h.rol})</th></tr></thead><tbody>
-        ${line('Balance · últimos 10', t => `${t.balance ?? '–'} <small>· ${t.ult10 ?? '–'}</small>`)}
-        ${line('Puntos a favor · últ. 10', t => `${t.pts ?? '–'}${rank(t.pts_rank)} <small>· ${t.pts_l10 ?? '–'}</small>`)}
-        ${line('Puntos en contra · últ. 10', t => `${t.pts_allowed ?? '–'}${rank(t.pts_allowed_rank)} <small>· ${t.pts_allowed_l10 ?? '–'}</small>`)}
-        ${line('Ataque (pts/100 pos.)', t => `${t.ORtg ?? '–'}${rank(t.ORtg_rank)}`)}
-        ${line('Defensa (pts/100 pos.)', t => `${t.DRtg ?? '–'}${rank(t.DRtg_rank)}`)}
-        ${line('Ritmo (posesiones)', t => `${t.ritmo ?? '–'}${rank(t.ritmo_rank)}`)}
-        ${line('Rebotes que concede', t => `${t.REB_allowed ?? '–'}${rank(t.REB_allowed_rank)}`)}
-        ${line('Asistencias que concede', t => `${t.AST_allowed ?? '–'}${rank(t.AST_allowed_rank)}`)}
-        ${line('Triples que concede', t => `${t.FG3M_allowed ?? '–'}${rank(t.FG3M_allowed_rank)}`)}
-        ${line('Back-to-back', t => t.b2b ? 'sí' : 'no')}
-        ${line('Ajuste por lesiones', t => t.ajuste_lesiones ? `−${t.ajuste_lesiones}` : '0')}
-      </tbody></table>
-      <div class="inj"><h3>Bajas ${esc(a.tri)}</h3>${injuries(a)}<h3>Bajas ${esc(h.tri)}</h3>${injuries(h)}</div>
-    </div></details>`;
+function pickHtml(r, withGame) {
+  return `<div class="pick"><span class="badge g-${esc(r.nota)}">${esc(r.nota)}</span>
+    <div>${withGame ? `<div class="mkt">${esc(r.partido)} · ${esc(r.inicio)}</div>` : ''}<div class="sel">${esc(r.seleccion)}${r.stake_plan != null ? '<span class="inplan">EN EL PLAN</span>' : ''}</div>
+      <div class="mkt">${esc(r.mercado)} · <span class="hide-sm">${esc(srcLabel(r))}</span></div>
+      ${r.contexto ? `<div class="ctx">${esc(r.contexto)}</div>` : ''}${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}</div>
+    <div class="right"><div class="odds">${r.cuota.toFixed(2)}</div><span class="evp ${r.EV >= 0 ? 'pos' : 'neg'}">${r.EV >= 0 ? '+' : ''}${(r.EV * 100).toFixed(1)}%</span>
+      <div class="stk">${stakeOf(r) > 0 ? 'stake ' + eur(stakeOf(r)) : 'sin stake'}</div></div>
+    <div class="full">${meter(r)}${whyHtml(r)}${saveBtn(r)}</div></div>`;
 }
 
 function render() {
@@ -226,40 +332,25 @@ function render() {
   const vis = rows.filter(r => r.EV >= minEv && r.cuota <= maxOdds && state.src.has(r.fuente) && state.grades.has(r.nota)
     && (!q || `${r.partido} ${r.seleccion} ${r.mercado}`.toLowerCase().includes(q)))
     .sort((a, b) => b.score - a.score || b.EV - a.EV);
-  if (state.view === 'rank') {
-    $('out').innerHTML = vis.length
-      ? `<section class="game"><table>${head}<tbody>${vis.map(r => rowHtml(r, true)).join('')}</tbody></table></section>`
-      : `<div class="empty">Ninguna selección cumple los filtros. Baja el EV mínimo o activa más orígenes.</div>`;
-    return;
-  }
-  const byGame = new Map(cards.map(c => [c.partido, []]));
+  $('selSub').textContent = `${vis.length} con estos filtros`;
+  if (!vis.length) { $('out').innerHTML = '<div class="empty">Ninguna selección cumple los filtros. Baja el EV mínimo o activa más notas.</div>'; return; }
+  if (state.view === 'rank') { $('out').innerHTML = `<div class="group">${vis.map(r => pickHtml(r, true)).join('')}</div>`; return; }
+  const byGame = new Map();
   for (const r of vis) { if (!byGame.has(r.partido)) byGame.set(r.partido, []); byGame.get(r.partido).push(r); }
-  const cardOf = new Map(cards.map(c => [c.partido, c]));
-  const link = g => (rows.find(r => r.partido === g) || {}).link;
-  $('out').innerHTML = [...byGame.entries()]
-    .filter(([g, rs]) => rs.length || !q || g.toLowerCase().includes(q))
-    .map(([g, rs]) => { const c = cardOf.get(g); return `<section class="game">
-    <h2>${esc(g)} <small>${esc(c ? c.inicio : rs[0].inicio)} · ${rs.length} selecciones</small>${link(g) ? `<a href="${esc(link(g))}" target="_blank" rel="noopener">Abrir en la casa</a>` : ''}</h2>
-    ${c ? cardHtml(c) : ''}
-    ${rs.length ? `<table>${head}<tbody>${rs.map(r => rowHtml(r, false)).join('')}</tbody></table>`
-      : '<div class="empty small">Sin apuestas con valor con estos filtros.</div>'}</section>`; }).join('');
+  $('out').innerHTML = [...byGame.entries()].map(([g, rs]) => `<div class="group"><h3>${esc(g)} <small>${esc(rs[0].inicio)} · ${rs.length}</small>
+    ${rs[0].link ? `<a href="${esc(rs[0].link)}" target="_blank" rel="noopener">Abrir en la casa ↗</a>` : ''}</h3>${rs.map(r => pickHtml(r, false)).join('')}</div>`).join('');
 }
 
 for (const id of ['ev', 'odds', 'q']) $(id).addEventListener('input', render);
-for (const zone of ['out', 'plan']) $(zone).addEventListener('click', async e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button.save'); if (!b) return;
   try { await navigator.clipboard.writeText(b.dataset.cmd); b.textContent = 'Comando copiado: pégalo en la terminal'; }
   catch { b.textContent = b.dataset.cmd; }
 });
-$('grade').addEventListener('click', e => {
+for (const [id, key, set] of [['grade', 'g', state.grades], ['src', 'src', state.src]]) $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const on = b.getAttribute('aria-pressed') !== 'true';
-  b.setAttribute('aria-pressed', on); on ? state.grades.add(b.dataset.g) : state.grades.delete(b.dataset.g); render();
-});
-$('src').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const on = b.getAttribute('aria-pressed') !== 'true';
-  b.setAttribute('aria-pressed', on); on ? state.src.add(b.dataset.src) : state.src.delete(b.dataset.src); render();
+  b.setAttribute('aria-pressed', on); on ? set.add(b.dataset[key]) : set.delete(b.dataset[key]); render();
 });
 $('view').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -267,7 +358,8 @@ $('view').addEventListener('click', e => {
   for (const x of $('view').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b);
   render();
 });
-renderPlan();
+renderTop();
+$('games').innerHTML = cards.map(gameCard).join('') || '<div class="empty">No hay partidos en el horizonte del informe.</div>';
 render();
 </script>
 </body>
@@ -276,7 +368,7 @@ render();
 
 
 def write_html(df: pd.DataFrame, path: Path, meta: str, min_ev: float, max_odds: float, book: str,
-               cards: list[dict], plan_info: dict) -> Path:
+               cards: list[dict], plan_info: dict, notice: str = "") -> Path:
     cols = ["id", "inicio", "partido", "mercado", "seleccion", "cuota", "cuota_justa", "p", "p_modelo", "p_ref",
             "EV", "stake", "stake_plan", "fuente", "casa_ref", "aviso", "contexto", "link", "nota", "score",
             "a_favor", "en_contra"]
@@ -287,6 +379,7 @@ def write_html(df: pd.DataFrame, path: Path, meta: str, min_ev: float, max_odds:
     html = (_TEMPLATE.replace("__META__", _escape(meta))
             .replace("__TITLE__", _escape(meta.split("|")[0].strip()))
             .replace("__BOOK__", _escape(book))
+            .replace("__NOTICE__", f'<p class="review">{_escape(notice)}</p>' if notice else "")
             .replace("__MINEV__", f"{min_ev * 100:g}")
             .replace("__MAXODDS__", f"{min(max_odds, 15):g}")
             .replace("__CARDS__", cards_json)
@@ -345,10 +438,20 @@ td.num{font:500 18px "Barlow Condensed",sans-serif}
 .note{color:var(--muted);font-size:13px;margin-top:8px;max-width:75ch}
 .phase{font-weight:600;margin:-12px 0 8px}
 .review{color:#9A4A15;margin:4px 0}
-@media (max-width:760px){.hide-sm{display:none}h1{font-size:34px}}
-</style></head><body><div class="wrap">
-<h1>Mis apuestas NBA</h1>
-<p class="sub">__META__ · <a href="index.html">Informe del día</a></p>
+.top{background:linear-gradient(135deg,#0F1C33,#1B3157);color:#fff;padding:22px 0 26px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand h1 span{color:var(--ball)}
+.nav{margin-left:auto;display:flex;gap:6px}
+.nav a{text-decoration:none;color:#fff;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);font-weight:600;font-size:14px}
+.nav a.on{background:#fff;color:#0F1C33}
+.top .sub{color:#B8C4D6;margin:8px 0 0}
+.kpi,.chart,table{border:0;box-shadow:0 2px 10px rgba(15,28,51,.07);border-radius:14px}
+@media (max-width:760px){.hide-sm{display:none}h1{font-size:34px}.nav{margin-left:0}}
+</style></head><body>
+<header class="top"><div class="wrap" style="padding-top:0;padding-bottom:0">
+<div class="brand"><h1>Valor <span>NBA</span></h1><nav class="nav"><a href="index.html">Informe</a><a class="on" href="apuestas.html">Mis apuestas</a></nav></div>
+<p class="sub">__META__</p></div></header>
+<div class="wrap" style="padding-top:0">
 <p class="phase">__PHASE__</p>
 __REVIEWS__
 <div class="kpis">__KPIS__</div>

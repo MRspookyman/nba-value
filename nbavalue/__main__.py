@@ -379,6 +379,10 @@ def cmd_backtest(cfg: Config, args) -> None:
 
 def publish(cfg: Config) -> None:
     """Copia la página del día y el panel a docs/ y los sube al repositorio (GitHub Pages sirve docs/)."""
+    git = ["git", "-C", str(Path.cwd())]
+    # Trae antes los cambios de GitHub (código o página subidos desde otro sitio) para que el push no falle.
+    if subprocess.run([*git, "pull", "--ff-only", "--quiet"]).returncode != 0:
+        print("[aviso] git pull no pudo avanzar sin conflictos; se intentará integrar después del commit")
     site = Path("docs")
     site.mkdir(exist_ok=True)
     for name in ("index.html", "apuestas.html"):
@@ -386,14 +390,16 @@ def publish(cfg: Config) -> None:
         if src.exists():
             shutil.copyfile(src, site / name)
     (site / ".nojekyll").touch()
-    git = ["git", "-C", str(Path.cwd())]
     subprocess.run([*git, "add", "docs"], check=True)
     if subprocess.run([*git, "diff", "--cached", "--quiet"]).returncode == 0:
         print("Publicación: sin cambios")
         return
     stamp = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
     subprocess.run([*git, "commit", "-m", f"Informe diario {stamp}", "--", "docs"], check=True)
-    subprocess.run([*git, "push"], check=True)
+    if subprocess.run([*git, "push"]).returncode != 0:
+        # Alguien subió algo mientras tanto: se integra (en docs/ manda la página recién generada) y se reintenta.
+        subprocess.run([*git, "pull", "--rebase", "-X", "theirs"], check=True)
+        subprocess.run([*git, "push"], check=True)
     print("Publicación: subida a GitHub")
 
 
