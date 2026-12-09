@@ -1,0 +1,41 @@
+# Backtest del modelo con resultados y líneas de cierre de ESPN (stats.nba.com no responde desde GitHub).
+# Se lanza a mano desde la pestaña Actions o al cambiar el código del backtest. El resumen sale en la
+# página de la ejecución y el detalle se descarga como artefacto "backtest".
+name: backtest
+on:
+  workflow_dispatch:
+    inputs:
+      seasons:
+        description: "Temporadas separadas por espacios"
+        default: "2025-26 2026-27"
+  push:
+    paths:
+      - "nbavalue/backtest.py"
+      - "nbavalue/espn.py"
+      - "nbavalue/team_model.py"
+      - ".github/workflows/backtest.yml"
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -q -r requirements.txt
+      - name: Caché de partidos ya descargados
+        uses: actions/cache@v4
+        with:
+          path: data/nbavalue.sqlite
+          key: espn-${{ github.run_id }}
+          restore-keys: espn-
+      - name: Backtest
+        env:
+          SEASONS: ${{ inputs.seasons || '2025-26 2026-27' }}
+          PYTHONIOENCODING: utf-8
+        run: for s in $SEASONS; do python -m nbavalue backtest --season "$s"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backtest
+          path: reports/backtest_*

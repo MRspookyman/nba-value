@@ -45,12 +45,23 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         score += min(25.0, ev * 250)
         pros.append(f"EV {ev:+.1%}: gana {ev * 100:.0f} céntimos por euro a largo plazo")
 
-    if src == "modelo+ref":
-        score += 30
-        pros.append(f"Hay mercado sharp ({ref}) que respalda la probabilidad")
-    elif src == "ref":
-        score += 20
-        pros.append(f"{ref} sin margen paga menos que bet365 (el modelo no cubre este mercado)")
+    # Fiabilidad de la referencia: "sharp" (Betfair), "confirmada" (Kalshi/Polymarket coincide con bet365 sin
+    # margen) o "sin contrastar" (Kalshi/Polymarket sin precio de bet365 con el que compararlo: nunca nota A).
+    check = row.get("ref_fiable") if isinstance(row.get("ref_fiable"), str) and row.get("ref_fiable") else "sharp"
+    cap_b = False
+    if src in ("modelo+ref", "ref"):
+        if check == "sharp":
+            score += 30 if src == "modelo+ref" else 20
+            pros.append(f"Hay mercado sharp ({ref}) que respalda la probabilidad" if src == "modelo+ref"
+                        else f"{ref} sin margen paga menos que bet365 (el modelo no cubre este mercado)")
+        elif check == "confirmada":
+            score += 20 if src == "modelo+ref" else 12
+            pros.append(f"{ref} (poca liquidez) coincide con bet365 sin margen: precio contrastado")
+        else:
+            score += 8
+            cap_b = True
+            cons.append(f"{ref} tiene poca liquidez y no hay precio de bet365 con el que contrastarlo: "
+                        "como mucho nota B")
     elif src == "modelo+casa":
         score += 8
         cons.append("Sin mercado sharp: el valor sale solo de que el modelo discrepa de bet365")
@@ -107,6 +118,8 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
 
     score_i = int(round(max(0.0, min(100.0, score))))
     grade = "X" if fatal else "A" if score_i >= 60 else "B" if score_i >= 40 else "C" if score_i >= 20 else "X"
+    if cap_b and grade == "A":
+        grade = "B"
     return score_i, grade, pros, cons
 
 

@@ -333,6 +333,32 @@ def cmd_daily(cfg: Config, args) -> None:
         publish(cfg)
 
 
+def cmd_backtest(cfg: Config, args) -> None:
+    """Backtest del modelo de equipos con resultados y líneas de cierre de ESPN (ver nbavalue/backtest.py)."""
+    import os
+
+    from . import backtest, espn
+
+    season = args.season or cfg.season
+    store = Store(cfg.data_dir / "nbavalue.sqlite")
+    print(f"Descargando la temporada {season} de ESPN (la primera vez tarda unos minutos)...")
+    games = espn.season_games(store, season)
+    with_lines = sum(g["total"] is not None for g in games)
+    print(f"{len(games)} partidos con estadísticas, {with_lines} con línea de total")
+    df = backtest.walk_forward(espn.team_logs_from_games(games), games)
+    if df.empty:
+        sys.exit("No hay partidos suficientes para el backtest.")
+    md = backtest.report(df, season, cfg.model_weight, cfg.min_ev)
+    out = cfg.reports_dir / f"backtest_{season}.md"
+    out.write_text(md, encoding="utf-8")
+    df.to_csv(out.with_suffix(".csv"), index=False, encoding="utf-8-sig")
+    print(md)
+    print(f"\nGuardado en {out} (y el detalle por partido en {out.with_suffix('.csv')})")
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write(md + "\n")
+
+
 def publish(cfg: Config) -> None:
     """Copia la página del día y el panel a docs/ y los sube al repositorio (GitHub Pages sirve docs/)."""
     site = Path("docs")
@@ -359,7 +385,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="nbavalue", description="Value betting NBA con datos y cuotas gratuitos")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    rep = sub.add_parser("report", help="Busca apuestas con valor en bet365 (2 peticiones de OddsPapi)")
+    rep = sub.add_parser("report", help="Busca apuestas con valor en bet365 (unas 4 peticiones de OddsPapi)")
     rep.add_argument("--hours", type=float, default=None, help="Horizonte en horas (por defecto HOURS_AHEAD)")
     rep.add_argument("--min-ev", type=float, default=None, help="EV mínimo, p. ej. 0.05")
     rep.add_argument("--top", type=int, default=40)
@@ -400,13 +426,17 @@ def main() -> None:
     daily = sub.add_parser("daily", help="Ejecución diaria: liquida, genera el informe y lo publica en GitHub Pages")
     daily.add_argument("--no-publish", action="store_true", help="No sube la página a GitHub")
 
+    bt = sub.add_parser("backtest", help="Backtest del modelo con resultados y líneas de cierre de ESPN")
+    bt.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
+
     args = ap.parse_args()
     cfg = load_config()
     if getattr(args, "hours", None) is None:
         args.hours = cfg.hours_ahead
     try:
         {"report": cmd_report, "predict": cmd_predict, "ratings": cmd_ratings, "account": cmd_account,
-         "show": cmd_show, "bet": cmd_bet, "bets": cmd_bets, "daily": cmd_daily}[args.cmd](cfg, args)
+         "show": cmd_show, "bet": cmd_bet, "bets": cmd_bets, "daily": cmd_daily,
+         "backtest": cmd_backtest}[args.cmd](cfg, args)
     except OddsPapiError as exc:
         sys.exit(f"Error OddsPapi: {exc}")
 

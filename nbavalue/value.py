@@ -120,10 +120,13 @@ def _slot_dist(ctx: GameContext, spec: MarketSpec) -> tuple[dict[int, float], fl
     """Medias por slot, sd por equipo y correlación para el periodo del mercado."""
     p = ctx.pred
     frac = PERIOD_FRACTION[spec.period]
-    home, away = p.home_pts * frac, p.away_pts * frac
+    # El modelo se ajusta con marcadores finales, que ya incluyen las prórrogas: su media es
+    # tiempo reglamentario + prórroga esperada. Se separa la parte reglamentaria y la prórroga solo se suma
+    # en los mercados que la incluyen (antes se sumaba dos veces e inflaba los totales).
+    ot = p.p_overtime * OT_SHARE
+    home, away = p.home_pts / (1 + ot) * frac, p.away_pts / (1 + ot) * frac
     if spec.overtime and spec.period in ("game", "h2", "q4"):
-        extra = p.p_overtime * OT_SHARE
-        home, away = home + extra * p.home_pts, away + extra * p.away_pts
+        home, away = home + ot * p.home_pts / (1 + ot), away + ot * p.away_pts / (1 + ot)
     mu = {ctx.home_slot: home, 3 - ctx.home_slot: away}
     return mu, p.sd * math.sqrt(frac), p.rho
 
@@ -227,6 +230,14 @@ def market_anchor(book_markets: dict, markets: dict[str, dict], pkey: str, stat:
 # (1.01 / 6.25, suma ~1.14) que empujan cualquier probabilidad hacia el 50 %. Un mercado líquido suma ≤ 1.05.
 REF_MAX_OVERROUND = 1.06
 BOOK_MAX_OVERROUND = 1.15  # bet365: ~1.07 en líneas principales, más en las alternativas
+# Mercados de predicción con poca liquidez: un precio suelto puede ser ruido. Solo se usan si su probabilidad
+# coincide (± THIN_REF_MAX_GAP) con la de la propia casa sin margen en esa misma línea; si se aleja, se ignoran.
+THIN_REFS = ("kalshi", "polymarket")
+THIN_REF_MAX_GAP = 0.03
+
+
+def is_thin_ref(slug: str) -> bool:
+    return slug.split("+", 1)[0] in THIN_REFS
 
 
 def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
@@ -347,20 +358,31 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         warning = f"{inj.status}: puede no jugar" if inj else ""
                         if spec is not None and spec.stat in STAT_COLUMNS:
                             scale, context = _player_context(pid, spec.stat, team_ids, players, matchup)
-                    fair, fair_src, fair_book = None, "casa", bet_slug
+                    fair, fair_src, fair_book, ref_check = None, "casa", bet_slug, ""
+                    book_fair = fair_prob(book_markets, mid, oid, pkey, outcome, cat, markets, ou_index,
+                                          BOOK_MAX_OVERROUND)
                     for slug, rm in ref_markets:
-                        fair = fair_prob(rm, mid, oid, pkey, outcome, cat, markets, ou_index, REF_MAX_OVERROUND)
-                        if fair is not None:
-                            fair_src, fair_book = "ref", slug
-                            break
+                        cand = fair_prob(rm, mid, oid, pkey, outcome, cat, markets, ou_index, REF_MAX_OVERROUND)
+                        if cand is None:
+                            continue
+                        if is_thin_ref(slug):
+                            if book_fair is not None and abs(cand - book_fair) > THIN_REF_MAX_GAP:
+                                stats.counts[f"referencia ignorada: {slug} se aleja de {bet_slug}"] += 1
+                                continue
+                            ref_check = "confirmada" if book_fair is not None else "sin contrastar"
+                        else:
+                            ref_check = "sharp"
+                        fair, fair_src, fair_book = cand, "ref", slug
+                        break
                     if fair is None:
-                        fair = fair_prob(book_markets, mid, oid, pkey, outcome, cat, markets, ou_index,
-                                         BOOK_MAX_OVERROUND)
+                        fair = book_fair
                     if fair is None and pid is not None and spec is not None \
                             and spec.kind in ("player_ou", "player_ladder"):
                         sources = [("ref", slug, rm) for slug, rm in ref_markets] + [("casa", bet_slug, book_markets)]
                         fair, fair_src, fair_book = _anchored_fair(spec, outcome, pid, pkey, players, markets,
                                                                    sources, anchors)
+                        if fair_src == "ref":
+                            ref_check = "sin contrastar" if is_thin_ref(fair_book) else "sharp"
                     model = None
                     if spec is not None and cat.get("playerProp"):
                         model = player_market_probs(spec, outcome, pid, scale, players) if pid is not None else None
@@ -371,6 +393,7 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         stats.counts["sin modelo ni referencia"] += 1
                         continue
                     row["casa_ref"] = fair_book if fair is not None else ""
+                    row["ref_fiable"] = ref_check if row["fuente"] in ("ref", "modelo+ref") else ""
                     row["aviso"] = warning
                     row["contexto"] = context
                     stats.counts[f"valorado: {row['fuente']}"] += 1

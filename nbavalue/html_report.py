@@ -114,7 +114,6 @@ details.card summary .pred{font-weight:400;color:var(--muted);margin-left:8px}
     <button type="button" data-src="modelo+ref" aria-pressed="true">Modelo + mercado sharp</button>
     <button type="button" data-src="modelo+casa" aria-pressed="true">Modelo + __BOOK__</button>
     <button type="button" data-src="ref" aria-pressed="true">Solo mercado sharp</button>
-    <button type="button" data-src="modelo" aria-pressed="false" title="Sin probabilidad de mercado: no tiene en cuenta lesiones ni minutos">Solo modelo</button>
   </span>
   <input id="q" type="search" placeholder="Equipo, jugador o mercado" aria-label="Buscar">
   <span class="seg" role="group" aria-label="Vista" id="view">
@@ -281,7 +280,9 @@ def write_html(df: pd.DataFrame, path: Path, meta: str, min_ev: float, max_odds:
     cols = ["id", "inicio", "partido", "mercado", "seleccion", "cuota", "cuota_justa", "p", "p_modelo", "p_ref",
             "EV", "stake", "stake_plan", "fuente", "casa_ref", "aviso", "contexto", "link", "nota", "score",
             "a_favor", "en_contra"]
-    data = df[cols].to_json(orient="records", force_ascii=False).replace("</", "<\\/")
+    web = page_rows(df)
+    meta = f"{meta} ({len(web)} en esta página)"
+    data = web[cols].to_json(orient="records", force_ascii=False).replace("</", "<\\/")
     cards_json = json.dumps(cards, ensure_ascii=False, default=float).replace("</", "<\\/")
     html = (_TEMPLATE.replace("__META__", _escape(meta))
             .replace("__TITLE__", _escape(meta.split("|")[0].strip()))
@@ -293,6 +294,18 @@ def write_html(df: pd.DataFrame, path: Path, meta: str, min_ev: float, max_odds:
             .replace("__DATA__", data))
     path.write_text(html, encoding="utf-8")
     return path
+
+
+MAX_DISCARDED_ON_PAGE = 150
+
+
+def page_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """Filas que van en la página: las no descartadas, las del plan y, para el filtro "Descartadas", las
+    descartadas con EV positivo que tienen precio de mercado (las mejores por EV). Las demás solo van al CSV:
+    con todas, la página pesaba más de 4 MB en el móvil."""
+    keep = (df["nota"] != "X") | df["stake_plan"].notna()
+    extra = df[~keep & (df["EV"] >= 0) & (df["fuente"] != "modelo")].nlargest(MAX_DISCARDED_ON_PAGE, "EV")
+    return pd.concat([df[keep], extra])
 
 
 def _escape(s: str) -> str:

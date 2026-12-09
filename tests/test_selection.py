@@ -85,3 +85,21 @@ def test_bankroll_and_phases():
 
     crash = _ledger([5.0] + [-1.0] * 8)  # máximo 15 €, ahora 7 €
     assert any("por debajo de su máximo" in r for r in phase(crash, bankroll_state(crash, 10.0), RULES)["revisiones"])
+
+
+def test_unconfirmed_thin_reference_is_capped_at_b():
+    _, grade, _, cons = assess(pick(ref_fiable="sin contrastar"), RULES)
+    assert grade == "B" and any("poca liquidez" in c for c in cons)
+
+
+def test_confirmed_thin_reference_scores_below_sharp():
+    sharp, _, _, _ = assess(pick(casa_ref="betfair-ex", ref_fiable="sharp"), RULES)
+    thin, grade, pros, _ = assess(pick(ref_fiable="confirmada"), RULES)
+    assert thin == sharp - 10 and grade == "A" and any("contrastado" in p for p in pros)
+
+
+def test_page_rows_keep_useful_rows_only():
+    from nbavalue.html_report import page_rows
+    df = pd.DataFrame({"nota": ["A", "X", "X", "X"], "stake_plan": [1.0, None, None, None],
+                       "EV": [0.1, 0.05, -0.02, 0.2], "fuente": ["modelo+ref", "modelo+casa", "modelo+ref", "modelo"]})
+    assert sorted(page_rows(df).index) == [0, 1]

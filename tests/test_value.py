@@ -285,3 +285,42 @@ def test_opponent_defense_scales_player_projection(data):
     assert mu.allowed_rank(4, reb) == 4
     weak, normal = pm.dist(99, "rebounds", mu.allowed_factor(4, reb)), pm.dist(99, "rebounds", mu.allowed_factor(2, reb))
     assert weak.over(11.5)[0] > normal.over(11.5)[0]
+
+
+def _evaluate_refs(data, refs):
+    tlogs, plogs, tm, pm, mu = data
+    stats = RunStats()
+    ctxs = build_contexts(_odds("bet365", BET_PRICES), PARTICIPANTS, _schedule(), _teams(), tm,
+                          pd.Timestamp("2026-12-09T12:00:00Z"), 36, stats)
+    settings = ValueSettings(model_weight=0.35, kelly_fraction=0.25, bankroll=100)
+    return evaluate(_odds("bet365", BET_PRICES), "bet365", refs, MARKETS, ctxs, pm, mu, settings, stats), stats
+
+
+def test_thin_reference_far_from_book_is_ignored(data):
+    # bet365 1.91/1.91 -> 50 %; Kalshi 1.80/2.25 -> 55.6 %: se aleja más de 3 puntos y no se usa.
+    kalshi = _odds("kalshi", {"600": {"600": 1.80, "601": 2.25}})
+    df, stats = _evaluate_refs(data, [("kalshi", kalshi)])
+    over = _row(df, "Over Under (incl. overtime)", "Over")
+    assert over["fuente"] == "modelo+casa" and over["p_ref"] == pytest.approx(0.5)
+    assert any("kalshi se aleja" in k for k in stats.counts)
+
+
+def test_thin_reference_close_to_book_is_confirmed_and_sharp_is_preferred(data):
+    kalshi = _odds("kalshi", {"600": {"600": 1.93, "601": 1.97}})
+    df, _ = _evaluate_refs(data, [("kalshi", kalshi)])
+    over = _row(df, "Over Under (incl. overtime)", "Over")
+    assert over["fuente"] == "modelo+ref" and over["casa_ref"] == "kalshi" and over["ref_fiable"] == "confirmada"
+    df, _ = _evaluate_refs(data, [("betfair-ex", _odds("betfair-ex", REF_PRICES)), ("kalshi", kalshi)])
+    over = _row(df, "Over Under (incl. overtime)", "Over")
+    assert over["casa_ref"] == "betfair-ex" and over["ref_fiable"] == "sharp"
+
+
+def test_overtime_is_not_counted_twice(run):
+    from nbavalue.markets import MarketSpec
+    from nbavalue.value import _slot_dist
+    _, ctxs, _, _ = run
+    ctx = next(iter(ctxs.values()))
+    full, _, _ = _slot_dist(ctx, MarketSpec("total", "game", True, 225))
+    reg, _, _ = _slot_dist(ctx, MarketSpec("total", "game", False, 225))
+    assert sum(full.values()) == pytest.approx(ctx.pred.home_pts + ctx.pred.away_pts)
+    assert sum(reg.values()) < sum(full.values())
