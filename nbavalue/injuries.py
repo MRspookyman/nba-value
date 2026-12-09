@@ -17,10 +17,12 @@ CACHE_MINUTES = 30
 STATUS_WEIGHT = {"out": 1.0, "suspension": 1.0, "doubtful": 0.75, "questionable": 0.5, "day-to-day": 0.5,
                  "probable": 0.1}
 # Impacto en el margen ≈ 0.3 · (Game Score por 36 min − nivel de reemplazo) · minutos/36.
-# Con ello una estrella (~25 de GmSc en 35 min) vale ~5 puntos y un rotacional ~1.
-IMPACT_PER_GMSC = 0.3
+# Con ello una estrella (~25 de GmSc en 35 min) vale ~3,5 puntos y un rotacional ~0,5.
+# Calibrado con el banco de pruebas (nbavalue/research.py): 0,2 y 0,5 dan menos error que 0,3 y 0,6. Con 0,5 la
+# baja cambia el margen pero no el total (con 0,6 los totales salían sesgados a la baja).
+IMPACT_PER_GMSC = 0.2
 REPLACEMENT_GMSC36 = 8.0
-OWN_SHARE = 0.6  # parte del impacto que baja la anotación propia; el resto sube la del rival
+OWN_SHARE = 0.5  # parte del impacto que baja la anotación propia; el resto sube la del rival
 RECENT_TEAM_GAMES = 4  # una baja solo cuenta si el jugador venía jugando (si no, ya está en los ratings)
 MIN_RECENT_APPEARANCES = 2
 

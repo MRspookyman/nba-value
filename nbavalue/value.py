@@ -14,6 +14,7 @@ import pandas as pd
 
 from .injuries import Injury, team_impact
 from .injuries import OWN_SHARE as INJURY_OWN_SHARE
+from .lineup import Lineups, blend_margin
 from .markets import PERIOD_FRACTION, MarketSpec, classify
 from .matchup import MatchupStats
 from .nba_data import match_team
@@ -65,20 +66,22 @@ class RunStats:
     warnings: list[str] = field(default_factory=list)
 
 
-def adjust_for_injuries(pred: GamePrediction, home: int, away: int,
-                        injuries: dict[int, list[Injury]]) -> tuple[GamePrediction, dict[int, float]]:
-    """Resta a cada equipo el impacto de sus bajas: OWN_SHARE baja su anotación y el resto sube la del rival."""
+def adjust_for_injuries(pred: GamePrediction, home: int, away: int, injuries: dict[int, list[Injury]],
+                        lineups: Lineups | None = None) -> tuple[GamePrediction, dict[int, float]]:
+    """Resta a cada equipo el impacto de sus bajas (OWN_SHARE baja su anotación y el resto sube la del rival) y,
+    si hay modelo de alineaciones, mezcla el margen con el suyo (mismo total)."""
     adj = {t: team_impact(injuries.get(t, [])) for t in (home, away)}
-    adjusted = GamePrediction(
-        pred.home_pts - INJURY_OWN_SHARE * adj[home] + (1 - INJURY_OWN_SHARE) * adj[away],
-        pred.away_pts - INJURY_OWN_SHARE * adj[away] + (1 - INJURY_OWN_SHARE) * adj[home],
-        pred.sd, pred.rho)
-    return adjusted, adj
+    hp = pred.home_pts - INJURY_OWN_SHARE * adj[home] + (1 - INJURY_OWN_SHARE) * adj[away]
+    ap = pred.away_pts - INJURY_OWN_SHARE * adj[away] + (1 - INJURY_OWN_SHARE) * adj[home]
+    if lineups is not None:
+        hp, ap = blend_margin(hp, ap, lineups.margin(home, away, injuries))
+    return GamePrediction(hp, ap, pred.sd, pred.rho), adj
 
 
 def build_contexts(fixtures: list[dict], participants: dict[str, str], sched: pd.DataFrame, teams: pd.DataFrame,
                    model: TeamModel, now: pd.Timestamp, hours_ahead: float, stats: RunStats,
-                   injuries: dict[int, list[Injury]] | None = None) -> dict[str, GameContext]:
+                   injuries: dict[int, list[Injury]] | None = None,
+                   lineups: Lineups | None = None) -> dict[str, GameContext]:
     injuries = injuries or {}
     ctxs: dict[str, GameContext] = {}
     horizon = now + pd.Timedelta(hours=hours_ahead)
@@ -105,7 +108,7 @@ def build_contexts(fixtures: list[dict], participants: dict[str, str], sched: pd
             stats.warnings.append(f"Sin datos de modelo para {names[1]} - {names[2]}")
             continue
         home, away = int(game["home_id"]), int(game["away_id"])
-        adjusted, adj = adjust_for_injuries(pred, home, away, injuries)
+        adjusted, adj = adjust_for_injuries(pred, home, away, injuries, lineups)
         ctxs[f["fixtureId"]] = GameContext(
             fixture_id=f["fixtureId"], start=start, team=team, name=names, home_slot=home_slot, pred=adjusted,
             label=f"{game['away_tri']} @ {game['home_tri']}", base_pred=pred,

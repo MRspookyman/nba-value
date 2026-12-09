@@ -152,9 +152,10 @@ El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que la
    - Periodos: mitades y cuartos escalan media y sd por la fracción de minutos. "Incl. overtime" suma la prórroga esperada.
    - Líneas enteras tienen push; el stake se devuelve.
 2. **Lesiones** (`injuries.py`): parte de ESPN (gratis, sin clave, caché de 30 min), revisado en cada `report` y `predict`.
-   - Impacto de cada baja ≈ 0,3 · (Game Score por 36 min − 8) · minutos/36, con sus últimos 10 partidos. Una estrella vale unos 4–6 puntos de margen y un rotacional unos 0–1.
+   - Impacto de cada baja ≈ 0,2 · (Game Score por 36 min − 8) · minutos/36, con sus últimos 10 partidos. Una estrella vale unos 3–4 puntos de margen y un rotacional unos 0–0,5 (calibrado con el banco de pruebas).
    - Se pondera por la probabilidad de no jugar: Out o suspensión 100 %, Doubtful 75 %, Day-To-Day o Questionable 50 %.
-   - El 60 % del impacto baja la anotación propia y el 40 % sube la del rival.
+   - La mitad del impacto baja la anotación propia y la otra mitad sube la del rival: mueve el margen, no el total.
+   - Además, el margen se mezcla al 50 % con el modelo de alineaciones (ver «Banco de pruebas»).
    - Solo cuentan los jugadores que venían jugando (2 de los últimos 4 partidos del equipo). Las bajas largas ya están en las medias y no se descuentan dos veces.
    - Las props de un jugador Out se descartan. Las de un jugador en duda y los mercados de un partido con un titular en duda llevan un aviso ⚠.
 3. **Modelo de jugadores** (`player_model.py`):
@@ -211,6 +212,37 @@ El modelo va sin ajuste por lesiones (no hay partes históricos), así que es un
 También se lanza en GitHub Actions (pestaña *Actions* → *backtest* → *Run workflow*): el resumen sale en la
 página de la ejecución y el detalle por partido se descarga como artefacto. Desde GitHub no se puede ejecutar el
 informe diario porque stats.nba.com no responde a los servidores en la nube.
+
+## Banco de pruebas y mejoras del modelo
+
+`historico/` guarda seis temporadas de ESPN (2021-22 a 2026-27): resultados, caja de cada jugador y, en
+2021-22, 2022-23, 2025-26 y 2026-27, las líneas de cierre. Se actualiza con el workflow *historico*.
+`python -m nbavalue.research historico` recorre cada temporada día a día como si fuera real (el modelo solo ve
+los partidos anteriores). Las variantes se eligen con 2021-22 a 2024-25 y se comprueban con 2025-26 y 2026-27.
+
+| Variante probada (2021-22 a 2024-25) | Error del margen | Conclusión |
+|---|---|---|
+| Modelo anterior | 10,91 | referencia |
+| Prior de la temporada anterior | 10,91–11,02 | no ayuda |
+| Semivida 25 o 70 días / ridge 4 o 20 | 10,88–11,08 | sin mejora clara |
+| Menos peso a las palizas | 11,01 | empeora |
+| Ajuste por bajas con Game Score (0,3 / 0,2) | 10,81 / 10,79 | ayuda; 0,2 mejor que 0,3 |
+| Modelo de alineaciones (valor de cada jugador por minutos) | 10,74 | ayuda más |
+| **50 % alineaciones + 50 % equipos con bajas** | **10,68** | **el elegido** |
+
+Comprobación en temporadas que no se usaron para elegir (2025-26 y 2026-27, 1.373 partidos): error del margen
+**11,45 → 11,05** (línea de cierre: 10,97) y log-loss del ganador 0,604 → 0,587. Las bajas se simulan con quién
+jugó de verdad (parte «perfecto»), así que en producción la mejora será algo menor.
+
+Lo que **no** cambia: el modelo sigue sin batir al mercado. Mezclado con la probabilidad del mercado, cualquier
+peso del modelo empeora el log-loss (0,5778 solo mercado; 0,5797 con 0,35), y el ROI simulado contra el hándicap
+pasa de −6,8 % a −3,2 %, todavía negativo. Los totales no mejoran con ninguna variante. Por eso `MODEL_WEIGHT`
+debería ser 0–0,1 en mercados de equipo.
+
+En producción (`nbavalue/lineup.py`): el modelo de alineaciones usa la temporada actual y las dos anteriores de
+stats.nba.com; la plantilla de cada equipo son los jugadores de sus últimos 10 partidos, con sus minutos medios
+reducidos según la probabilidad de baja del parte de ESPN; los minutos de los ausentes se reparten entre el
+resto. Solo cambia el margen, no el total.
 
 ## Tests
 

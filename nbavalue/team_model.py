@@ -52,7 +52,9 @@ def prepare_games(team_logs: pd.DataFrame) -> pd.DataFrame:
     df["poss"] = df["FGA"] + 0.44 * df["FTA"] - df["OREB"] + df["TOV"]
     df = df.sort_values(["TEAM_ID", "GAME_DATE"])
     df["b2b"] = df.groupby("TEAM_ID")["GAME_DATE"].diff().dt.days.eq(1)
-    cols = ["GAME_ID", "GAME_DATE", "TEAM_ID", "PTS", "poss", "b2b"]
+    # PTS_FIT: puntos «con la plantilla completa» (corregidos por las bajas de ese partido), si se dan.
+    df["PTS_FIT"] = df["PTS_ADJ"] if "PTS_ADJ" in df else df["PTS"]
+    cols = ["GAME_ID", "GAME_DATE", "TEAM_ID", "PTS", "PTS_FIT", "poss", "b2b"]
     games = df[df["is_home"]][cols].merge(df[~df["is_home"]][cols], on="GAME_ID", suffixes=("_h", "_a"))
     return pd.DataFrame(
         {
@@ -62,6 +64,8 @@ def prepare_games(team_logs: pd.DataFrame) -> pd.DataFrame:
             "away_id": games["TEAM_ID_a"],
             "home_pts": games["PTS_h"].astype(float),
             "away_pts": games["PTS_a"].astype(float),
+            "home_fit": games["PTS_FIT_h"].astype(float),
+            "away_fit": games["PTS_FIT_a"].astype(float),
             "poss": (games["poss_h"] + games["poss_a"]) / 2,
             "home_b2b": games["b2b_h"].astype(float),
             "away_b2b": games["b2b_a"].astype(float),
@@ -128,7 +132,7 @@ class TeamModel:
         X[g + rows, 2 * n + 2] = games["away_b2b"]
         X[g + rows, 2 * n + 3] = games["home_b2b"]
         poss = games["poss"].to_numpy()
-        y = np.concatenate([games["home_pts"].to_numpy() / poss, games["away_pts"].to_numpy() / poss]) * 100
+        y = np.concatenate([games["home_fit"].to_numpy() / poss, games["away_fit"].to_numpy() / poss]) * 100
         lam = np.full(k, team_ridge)
         lam[0] = 1e-9
         lam[2 * n + 1] = 1e-6

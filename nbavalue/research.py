@@ -27,6 +27,7 @@ from . import espn
 from .backtest import optimal_weight
 from .injuries import IMPACT_PER_GMSC, OWN_SHARE, REPLACEMENT_GMSC36, game_score
 from .probability import norm_cdf
+from .lineup import LINEUP_HALF_LIFE, LINEUP_PREV_SEASONS, LINEUP_RIDGE, LineupModel
 from .team_model import TeamModel
 
 SEASONS = ["2021-22", "2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]
@@ -48,6 +49,7 @@ class Variant:
     impact_per_gmsc: float = IMPACT_PER_GMSC
     replacement: float = REPLACEMENT_GMSC36
     own_share: float = OWN_SHARE
+    roster_adjust: bool = False  # ajusta también los partidos pasados por sus bajas (ratings con plantilla completa)
     extra: dict = field(default_factory=dict, hash=False, compare=False)
 
 
@@ -144,9 +146,22 @@ def season_prior(data: dict[str, SeasonData], season: str, v: Variant):
     return _model(prev.logs, end, replace(v, prior_regress=0.0), None).priors(v.prior_regress)
 
 
+def adjusted_logs(sd: SeasonData, v: Variant) -> pd.DataFrame:
+    """Logs con PTS_ADJ: lo que habría anotado cada equipo con su plantilla habitual completa."""
+    logs = sd.logs.copy()
+    imp = {(r.GAME_ID, r.TEAM_ID): sd.avail.missing_impact(r.GAME_ID, r.TEAM_ID, r.GAME_DATE, v)
+           for r in logs.itertuples()}
+    opp = logs.groupby("GAME_ID")["TEAM_ID"].transform(lambda s: s.iloc[::-1].to_numpy())
+    mine = np.array([imp[(g, t)] for g, t in zip(logs["GAME_ID"], logs["TEAM_ID"])])
+    theirs = np.array([imp[(g, t)] for g, t in zip(logs["GAME_ID"], opp)])
+    logs["PTS_ADJ"] = logs["PTS"] + v.own_share * mine - (1 - v.own_share) * theirs
+    return logs
+
+
 def run_season(data: dict[str, SeasonData], season: str, v: Variant) -> pd.DataFrame:
     sd = data[season]
     prior = season_prior(data, season, v)
+    fit_logs = adjusted_logs(sd, v) if v.roster_adjust else sd.logs
     info = {g["event_id"]: g for g in sd.games}
     order = sd.logs.sort_values("GAME_DATE").drop_duplicates("GAME_ID")[["GAME_ID", "GAME_DATE"]]
     evaluated = set(order["GAME_ID"].iloc[SKIP_GAMES:])
@@ -155,7 +170,7 @@ def run_season(data: dict[str, SeasonData], season: str, v: Variant) -> pd.DataF
         todays = [g for g in todays["GAME_ID"] if g in evaluated]
         if not todays:
             continue
-        model = _model(sd.logs, day, v, prior)
+        model = _model(fit_logs, day, v, prior)
         for gid in todays:
             g = info[gid]
             h, a = g["teams"]["home"], g["teams"]["away"]
@@ -218,3 +233,46 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ------------------------------------------------------------ modelo de alineaciones
+def expected_minutes(avail: Availability, team: int, event_id: str, day: pd.Timestamp,
+                     players_today: set[int]) -> dict[int, float]:
+    """Minutos esperados (media de sus últimos 10 partidos) de los jugadores que juegan hoy."""
+    out = {}
+    for pid in players_today:
+        h = avail.hist.get(pid)
+        j = bisect.bisect_left(h[0], day) if h else 0
+        out[pid] = float(h[2][max(0, j - 10):j].mean()) if j else 8.0
+    return out
+
+
+def run_season_lineup(data: dict[str, SeasonData], season: str, ridge: float = LINEUP_RIDGE,
+                      half_life: float = LINEUP_HALF_LIFE, prev_seasons: int = LINEUP_PREV_SEASONS) -> pd.DataFrame:
+    """Margen según el modelo de alineaciones, con los jugadores que de verdad jugaron (parte «perfecto»)."""
+    sd = data[season]
+    i = SEASONS.index(season)
+    pool = [data[s] for s in SEASONS[max(0, i - prev_seasons):i + 1] if s in data]
+    players = pd.concat([s.players for s in pool])
+    games = [g for s in pool for g in s.games]
+    margins = {g["event_id"]: g["teams"]["home"]["pts"] - g["teams"]["away"]["pts"] for g in games}
+    home = {g["event_id"]: g["teams"]["home"]["id"] for g in games}
+    dates: dict = {}
+    for s in pool:
+        dates.update(s.logs.drop_duplicates("GAME_ID").set_index("GAME_ID")["GAME_DATE"].to_dict())
+    info = {g["event_id"]: g for g in sd.games}
+    order = sd.logs.sort_values("GAME_DATE").drop_duplicates("GAME_ID")[["GAME_ID", "GAME_DATE"]]
+    evaluated = set(order["GAME_ID"].iloc[SKIP_GAMES:])
+    out = []
+    for day, todays in order.groupby("GAME_DATE"):
+        todays = [g for g in todays["GAME_ID"] if g in evaluated]
+        if not todays:
+            continue
+        m = LineupModel(players, margins, dates, home, day, ridge, half_life)
+        for gid in todays:
+            st = {}
+            for side in ("home", "away"):
+                t = info[gid]["teams"][side]["id"]
+                st[side] = m.strength(expected_minutes(sd.avail, t, gid, day, sd.avail.played.get((gid, t), set())))
+            out.append({"event_id": gid, "margen_alineacion": st["home"] - st["away"] + m.hca})
+    return pd.DataFrame(out)

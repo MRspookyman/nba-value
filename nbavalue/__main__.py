@@ -16,6 +16,7 @@ from .bets import PENDING, SETTLE_DELAY, STATUSES, BetBook, find_pick, linescore
 from .config import Config, load_config
 from .html_report import write_bets_html, write_html
 from .injuries import build_injuries, fetch_injuries
+from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
 from .matchup import MatchupStats
 from .oddspapi import OddsPapi, OddsPapiError
 from .player_model import PlayerModel
@@ -40,17 +41,30 @@ def _models(cfg: Config, refresh: bool):
     return sched, teams, TeamModel(tlogs, asof), PlayerModel(plogs, asof), tlogs, plogs, asof
 
 
+def _lineups(cfg: Config, tlogs: pd.DataFrame, plogs: pd.DataFrame, asof) -> tuple[Lineups | None, str | None]:
+    """Modelo de alineaciones con la temporada actual y las dos anteriores (si stats.nba.com responde)."""
+    try:
+        past = nba_data.previous_seasons(cfg.season, LINEUP_PREV_SEASONS)
+        all_t = pd.concat([nba_data.team_logs(cfg, season=s) for s in past] + [tlogs])
+        all_p = pd.concat([nba_data.player_logs(cfg, season=s) for s in past] + [plogs])
+        return Lineups(LineupModel.from_nba_logs(all_t, all_p, asof), plogs, asof), None
+    except Exception as exc:  # noqa: BLE001 - sin él se sigue con el modelo de equipos
+        return None, f"Sin modelo de alineaciones ({exc}); solo modelo de equipos"
+
+
 def _injuries(store: Store, teams, plogs, pm: PlayerModel, asof) -> tuple[dict, str | None]:
     raw, warning = fetch_injuries(store)
     return build_injuries(raw, teams, plogs, pm, asof), warning
 
 
 def cmd_predict(cfg: Config, args) -> None:
-    sched, teams, tm, pm, _, plogs, asof = _models(cfg, args.refresh)
+    sched, teams, tm, pm, tlogs, plogs, asof = _models(cfg, args.refresh)
     store = Store(cfg.data_dir / "nbavalue.sqlite")
     injuries, inj_warning = _injuries(store, teams, plogs, pm, asof)
-    if inj_warning:
-        print(f"[aviso] {inj_warning}")
+    lineups, lu_warning = _lineups(cfg, tlogs, plogs, asof)
+    for w in (inj_warning, lu_warning):
+        if w:
+            print(f"[aviso] {w}")
     now = pd.Timestamp.now(tz="UTC")
     upcoming = sched[(sched["start_utc"] >= now) & (sched["start_utc"] <= now + pd.Timedelta(hours=args.hours))]
     upcoming = upcoming.sort_values("start_utc")
@@ -60,7 +74,7 @@ def cmd_predict(cfg: Config, args) -> None:
             base = tm.predict(g.home_id, g.away_id, g.date_et)
         except KeyError:
             continue
-        p, adj = adjust_for_injuries(base, g.home_id, g.away_id, injuries)
+        p, adj = adjust_for_injuries(base, g.home_id, g.away_id, injuries, lineups)
         m = p.home_pts - p.away_pts
         rows.append({
             "inicio": g.start_utc.tz_convert(LOCAL_TZ).strftime("%d/%m %H:%M"),
@@ -136,8 +150,8 @@ def cmd_report(cfg: Config, args) -> None:
 
     stats = RunStats()
     injuries, inj_warning = _injuries(store, teams, plogs, pm, asof)
-    if inj_warning:
-        stats.warnings.append(inj_warning)
+    lineups, lu_warning = _lineups(cfg, tlogs, plogs, asof)
+    stats.warnings += [w for w in (inj_warning, lu_warning) if w]
     matchup = MatchupStats(tlogs, asof)
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
@@ -145,7 +159,7 @@ def cmd_report(cfg: Config, args) -> None:
     bank, rules, ph = _bank_state(cfg, store)
     settings = ValueSettings(cfg.model_weight, cfg.kelly_fraction, bank["actual"], sign)
     now = pd.Timestamp.now(tz="UTC")
-    ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries)
+    ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
     df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
     cards = game_cards(ctxs, teams, tm, matchup)
 
