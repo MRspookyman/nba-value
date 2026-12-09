@@ -92,6 +92,8 @@ Cada cuota recibe una puntuación de 0 a 100 y una nota. En la página, "Por qu�
 |---|---|
 | EV (hasta un +10 %) | hasta +25 |
 | Origen: modelo + mercado sharp / solo sharp / modelo + bet365 | +30 / +20 / +8 |
+| Referencia Kalshi/Polymarket contrastada con bet365 (en vez de Betfair) | +20 / +12 |
+| Referencia Kalshi/Polymarket sin poder contrastar | +8 y como mucho nota B |
 | Modelo **y** mercado sharp superan la probabilidad que paga bet365 | +15 |
 | El mercado sharp no ve valor (lo pone solo el modelo) | −10 |
 | Modelo y mercado discrepan más de 12 puntos de probabilidad | −20 |
@@ -163,6 +165,7 @@ El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que la
 4. **Referencia**: las casas de `REF_BOOKMAKER` (por defecto Betfair Exchange, Kalshi y Polymarket). Para cada selección se usa la primera que tenga un precio fiable. Sus cuotas sin margen (método multiplicativo) son la probabilidad de mercado, que ya incluye lesiones y alineaciones que el modelo no ve. Se descartan los mercados cuya suma de probabilidades supera 1,06: en las bolsas son órdenes de relleno (1.01 en ambos lados) sin liquidez.
 
    - Pinnacle no cotiza la NBA en OddsPapi.
+   - **Kalshi y Polymarket** tienen poca liquidez: un precio suelto puede ser ruido. Solo se usan si su probabilidad coincide (±3 puntos) con la de bet365 sin margen en esa misma línea; si se aleja, se ignoran y la selección pasa a `modelo+casa`. Si no hay precio de bet365 con el que compararlo, la selección no puede ser nota A. Betfair Exchange va siempre primero.
    - Las referencias solo cubren ganador, hándicaps y totales.
    - En props y mercados por cuarto se usan las cuotas de la propia bet365 sin margen para moderar al modelo (`fuente = modelo+casa`). Así un modelo desviado no genera EVs absurdos.
    - Las escaleras "4+" se valoran con el Over 3.5 equivalente.
@@ -171,7 +174,7 @@ El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que la
    - EV: $EV = p·cuota + p_{push} − 1$.
    - Stake: Kelly (`KELLY_FRACTION`, por defecto completo) sobre la banca actual, corregido para el push.
 
-Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv`.
+Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv`; la página solo incluye las selecciones no descartadas y las 150 descartadas con más EV, para que cargue rápido en el móvil.
 
 En la página, cada partido tiene una **ficha del partido** desplegable con:
 
@@ -189,6 +192,25 @@ En la página, cada partido tiene una **ficha del partido** desplegable con:
 - **Lesiones**: el impacto es una estimación de la producción en caja, no un on/off real. No sube los minutos ni el uso de los compañeros que sustituyen al lesionado. ESPN puede ir con retraso respecto al parte oficial de la NBA: revisa los avisos ⚠ cerca del inicio.
 - **Convención del hándicap**: se asume que el hándicap del catálogo aplica al participante 1. Se comprueba automáticamente contra el favorito del moneyline y se corrige el signo si está invertido (avisa con `[aviso]`).
 - **bet365 limita cuentas ganadoras.** Ningún modelo es rentable sin validarlo: guarda los CSV y compara tus cuotas con las de cierre (CLV) antes de apostar dinero real.
+
+## Backtest del modelo
+
+```bash
+python -m nbavalue backtest --season 2025-26
+```
+
+Ajusta el modelo de equipos día a día solo con los partidos anteriores y compara sus predicciones con los
+resultados y con las líneas de cierre de ESPN (gratis, sin clave). Mide:
+
+- sesgo y error del total y del margen, del modelo y de la línea, también por mes;
+- **peso óptimo del modelo**: cuánto mejora la línea al moverla hacia el modelo. Es comparable a `MODEL_WEIGHT`;
+  si su intervalo incluye 0, no hay prueba de que el modelo aporte algo al mercado;
+- ROI simulado a −110 y log-loss del ganador (modelo, mercado y mezcla).
+
+El modelo va sin ajuste por lesiones (no hay partes históricos), así que es una cota pesimista.
+También se lanza en GitHub Actions (pestaña *Actions* → *backtest* → *Run workflow*): el resumen sale en la
+página de la ejecución y el detalle por partido se descarga como artefacto. Desde GitHub no se puede ejecutar el
+informe diario porque stats.nba.com no responde a los servidores en la nube.
 
 ## Tests
 
