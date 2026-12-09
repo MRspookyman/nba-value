@@ -69,17 +69,31 @@ def prepare_games(team_logs: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _ridge(X: np.ndarray, y: np.ndarray, w: np.ndarray, lam: np.ndarray) -> np.ndarray:
+def _ridge(X: np.ndarray, y: np.ndarray, w: np.ndarray, lam: np.ndarray, b0: np.ndarray | None = None) -> np.ndarray:
+    """Ridge ponderado que encoge cada coeficiente hacia b0 (0 si no se da)."""
     A = X.T @ (w[:, None] * X) + np.diag(lam)
-    return np.linalg.solve(A, X.T @ (w * y))
+    rhs = X.T @ (w * y) + (lam * b0 if b0 is not None else 0)
+    return np.linalg.solve(A, rhs)
+
+
+@dataclass(frozen=True)
+class TeamPrior:
+    """Ratings de partida de un equipo (normalmente los de la temporada anterior, regresados a la media)."""
+    off: float
+    deff: float
+    pace: float
 
 
 class TeamModel:
     def __init__(self, team_logs: pd.DataFrame, asof: pd.Timestamp, half_life_days: float = 45.0,
-                 team_ridge: float = 8.0, b2b_ridge: float = 40.0):
+                 team_ridge: float = 8.0, b2b_ridge: float = 40.0, prior: dict[int, TeamPrior] | None = None,
+                 prior_ridge: float = 0.0, blowout_weight: float = 1.0, min_games: int = 30):
+        """prior + prior_ridge: los ratings se encogen hacia los de la temporada anterior en vez de hacia la media
+        (pesa como prior_ridge partidos; útil a principio de temporada). blowout_weight: peso de los partidos
+        decididos por más de 20 puntos (minutos de la basura)."""
         games = prepare_games(team_logs)
         games = games[games["date"] < asof]
-        if len(games) < 30:
+        if len(games) < min_games:
             raise ValueError(f"Muy pocos partidos jugados ({len(games)}) para ajustar el modelo de equipos")
         self.last_game = (
             pd.concat([games[["home_id", "date"]].set_axis(["team", "date"], axis=1),
@@ -91,6 +105,9 @@ class TeamModel:
         n, g = len(teams), len(games)
         age = (asof - games["date"]).dt.days.to_numpy(float)
         w_game = 0.5 ** (age / half_life_days)
+        if blowout_weight != 1.0:
+            w_game = w_game * np.where((games["home_pts"] - games["away_pts"]).abs().to_numpy() > 20,
+                                       blowout_weight, 1.0)
         hi = games["home_id"].map(self.idx).to_numpy()
         ai = games["away_id"].map(self.idx).to_numpy()
         rows = np.arange(g)
@@ -116,7 +133,14 @@ class TeamModel:
         lam[0] = 1e-9
         lam[2 * n + 1] = 1e-6
         lam[2 * n + 2:] = b2b_ridge
-        self.eff = _ridge(X, y, np.concatenate([w_game, w_game]), lam)
+        b0 = np.zeros(k)
+        b0_pace = np.zeros(n + 1)
+        if prior and prior_ridge > 0:
+            for t, i in self.idx.items():
+                if t in prior:
+                    b0[1 + i], b0[1 + n + i], b0_pace[1 + i] = prior[t].off, prior[t].deff, prior[t].pace
+                    lam[1 + i] = lam[1 + n + i] = prior_ridge
+        self.eff = _ridge(X, y, np.concatenate([w_game, w_game]), lam, b0)
 
         # --- ritmo: 1 fila por partido
         P = np.zeros((g, n + 1))
@@ -125,7 +149,9 @@ class TeamModel:
         P[rows, 1 + ai] += 1
         lam_p = np.full(n + 1, team_ridge)
         lam_p[0] = 1e-9
-        self.pace = _ridge(P, poss, w_game, lam_p)
+        if prior and prior_ridge > 0:
+            lam_p[1:] = np.where(b0_pace[1:] != 0, prior_ridge, team_ridge)
+        self.pace = _ridge(P, poss, w_game, lam_p, b0_pace)
         self.n = n
 
         # --- dispersión a partir de residuos (marcador predicho con posesiones predichas)
@@ -141,6 +167,12 @@ class TeamModel:
         self.sd = math.sqrt(var_team)
         self.rho = (g * rho_data + PRIOR_GAMES * PRIOR_RHO) / (g + PRIOR_GAMES)
         self.games_used = g
+
+    def priors(self, regress: float) -> dict[int, TeamPrior]:
+        """Ratings actuales multiplicados por `regress` (0 = media de la liga), para la temporada siguiente."""
+        n = self.n
+        return {t: TeamPrior(regress * self.eff[1 + i], regress * self.eff[1 + n + i], regress * self.pace[1 + i])
+                for t, i in self.idx.items()}
 
     @property
     def home_advantage_pts(self) -> float:
