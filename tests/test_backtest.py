@@ -85,3 +85,18 @@ def test_optimal_weight_recovers_known_slope():
     w = backtest.optimal_weight(model, line, real)
     lo, hi = w.ci
     assert lo < 0.4 < hi and w.se < 0.1
+
+
+def test_players_and_export_roundtrip(tmp_path):
+    raw = _summary()
+    raw["boxscore"]["players"] = [{"team": {"id": "2"}, "statistics": [{
+        "keys": ["minutes", "points", "fieldGoalsMade-fieldGoalsAttempted", "offensiveRebounds", "plusMinus"],
+        "athletes": [{"athlete": {"id": "11", "displayName": "Jayson Tatum"}, "starter": True,
+                      "stats": ["36", "30", "11-22", "2", "+8"]},
+                     {"athlete": {"id": "12", "displayName": "Bench Guy"}, "didNotPlay": True, "stats": []}]}]}]
+    g = espn.parse_summary("401", raw)
+    tatum, dnp = g["players"]
+    assert tatum["MIN"] == 36 and tatum["FGA"] == 22 and tatum["PM"] == 8 and dnp["MIN"] == 0
+    espn.export([g], tmp_path, "2025-26")
+    games, players = espn.load_export(tmp_path, "2025-26")
+    assert games[0]["box"] == g["box"] and games[0]["total"] == 226.5 and len(players) == 2

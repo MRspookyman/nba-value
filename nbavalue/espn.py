@@ -113,6 +113,7 @@ def parse_summary(event_id: str, data: dict) -> dict | None:
     if len(box) != 2:
         return None
     out = {"event_id": event_id, "date_utc": comp.get("date"), "teams": teams, "box": box,
+           "players": parse_players(data),
            "spread_home": None, "total": None, "ml_home": None, "ml_away": None, "provider": None}
     for pc in data.get("pickcenter") or []:
         total = _num(pc.get("overUnder"))
@@ -136,8 +137,46 @@ def parse_summary(event_id: str, data: dict) -> dict | None:
     return out
 
 
+# Columnas de la caja de jugadores de ESPN (por "key" o por etiqueta) -> nombre interno
+_PLAYER_COLS = {
+    "minutes": "MIN", "MIN": "MIN", "points": "PTS", "PTS": "PTS",
+    "fieldGoalsMade-fieldGoalsAttempted": "FG", "FG": "FG",
+    "freeThrowsMade-freeThrowsAttempted": "FT", "FT": "FT",
+    "threePointFieldGoalsMade-threePointFieldGoalsAttempted": "3PT", "3PT": "3PT",
+    "offensiveRebounds": "OREB", "OREB": "OREB", "defensiveRebounds": "DREB", "DREB": "DREB",
+    "assists": "AST", "AST": "AST", "steals": "STL", "STL": "STL", "blocks": "BLK", "BLK": "BLK",
+    "turnovers": "TOV", "TO": "TOV", "fouls": "PF", "PF": "PF", "plusMinus": "PM", "+/-": "PM",
+}
+
+
+def parse_players(data: dict) -> list[dict]:
+    """Caja de jugadores: minutos y estadísticas de cada uno (los que no jugaron, con MIN = 0)."""
+    out = []
+    for team in (data.get("boxscore") or {}).get("players") or []:
+        tid = int((team.get("team") or {}).get("id"))
+        for block in team.get("statistics") or []:
+            names = block.get("keys") or block.get("labels") or block.get("names") or []
+            cols = [_PLAYER_COLS.get(n) for n in names]
+            for a in block.get("athletes") or []:
+                ath = a.get("athlete") or {}
+                row = {"team_id": tid, "player_id": int(ath.get("id") or 0), "name": ath.get("displayName"),
+                       "starter": bool(a.get("starter")), "MIN": 0.0}
+                for c, v in zip(cols, a.get("stats") or []):
+                    if c is None:
+                        continue
+                    if c in ("FG", "FT", "3PT"):
+                        made, _, att = str(v).partition("-")
+                        row[f"{c}M"], row[f"{c}A"] = _num(made) or 0.0, _num(att) or 0.0
+                    else:
+                        row[c] = _num(v) or 0.0
+                if a.get("didNotPlay"):
+                    row["MIN"] = 0.0
+                out.append(row)
+    return out
+
+
 def _summary(store: Store, event_id: str) -> dict | None:
-    key = f"espn:summary:{event_id}"
+    key = f"espn:summary2:{event_id}"
     cached = store.cache_get(key, 10 * 365 * 86400)
     if cached is not None:
         return cached or None
@@ -156,7 +195,7 @@ def season_games(store: Store, season: str, log=print) -> list[dict]:
             log(f"  calendario ESPN: {d} ({len(ids)} partidos)")
     games: list[dict] = []
     # La caché SQLite no admite varios hilos: se descargan en paralelo y se guardan desde el hilo principal.
-    todo = [e for e in ids if store.cache_get(f"espn:summary:{e}", 10 * 365 * 86400) is None]
+    todo = [e for e in ids if store.cache_get(f"espn:summary2:{e}", 10 * 365 * 86400) is None]
     if log:
         log(f"  {len(ids)} partidos; {len(todo)} sin descargar")
 
@@ -165,7 +204,7 @@ def season_games(store: Store, season: str, log=print) -> list[dict]:
 
     with ThreadPoolExecutor(8) as pool:
         for n, (e, raw) in enumerate(pool.map(fetch, todo), 1):
-            store.cache_put(f"espn:summary:{e}", parse_summary(e, raw) or {})
+            store.cache_put(f"espn:summary2:{e}", parse_summary(e, raw) or {})
             if log and n % 200 == 0:
                 log(f"  descargados {n}/{len(todo)}")
     for e in ids:
@@ -185,3 +224,50 @@ def team_logs_from_games(games: list[dict]) -> pd.DataFrame:
             rows.append({"GAME_ID": g["event_id"], "GAME_DATE": d, "TEAM_ID": me["id"],
                          "MATCHUP": f"{me['abbr']}{sep}{opp['abbr']}", "PTS": me["pts"], **g["box"][str(me["id"])]})
     return pd.DataFrame(rows)
+
+
+# ------------------------------------------------------------- exportación a CSV
+GAME_COLS = ["event_id", "date_utc", "home_id", "home_abbr", "home_pts", "away_id", "away_abbr", "away_pts",
+             "spread_home", "total", "ml_home", "ml_away", "provider"]
+BOX_COLS = ["FGA", "FTA", "OREB", "TOV"]
+
+
+def export(games: list[dict], folder, season: str) -> None:
+    """Guarda la temporada en dos CSV (partidos y jugadores) para trabajar sin conexión."""
+    from pathlib import Path
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    rows, players = [], []
+    for g in games:
+        h, a = g["teams"]["home"], g["teams"]["away"]
+        row = {"event_id": g["event_id"], "date_utc": g["date_utc"], "home_id": h["id"], "home_abbr": h["abbr"],
+               "home_pts": h["pts"], "away_id": a["id"], "away_abbr": a["abbr"], "away_pts": a["pts"],
+               **{k: g.get(k) for k in ("spread_home", "total", "ml_home", "ml_away", "provider")}}
+        for side, t in (("home", h), ("away", a)):
+            row.update({f"{side}_{k}": g["box"][str(t["id"])][k] for k in BOX_COLS})
+        rows.append(row)
+        players += [{"event_id": g["event_id"], **p} for p in g.get("players") or []]
+    pd.DataFrame(rows).to_csv(folder / f"games_{season}.csv", index=False)
+    pd.DataFrame(players).to_csv(folder / f"players_{season}.csv.gz", index=False, compression="gzip")
+
+
+def load_export(folder, season: str) -> tuple[list[dict], pd.DataFrame]:
+    """Inverso de export(): (partidos con el formato de season_games, caja de jugadores)."""
+    from pathlib import Path
+
+    folder = Path(folder)
+    df = pd.read_csv(folder / f"games_{season}.csv", dtype={"event_id": str})
+    games = []
+    for r in df.to_dict(orient="records"):
+        nz = lambda v: None if pd.isna(v) else v  # noqa: E731
+        games.append({
+            "event_id": r["event_id"], "date_utc": r["date_utc"],
+            "teams": {"home": {"id": int(r["home_id"]), "abbr": r["home_abbr"], "pts": r["home_pts"]},
+                      "away": {"id": int(r["away_id"]), "abbr": r["away_abbr"], "pts": r["away_pts"]}},
+            "box": {str(int(r[f"{s}_id"])): {k: r[f"{s}_{k}"] for k in BOX_COLS} for s in ("home", "away")},
+            **{k: nz(r[k]) for k in ("spread_home", "total", "ml_home", "ml_away", "provider")},
+        })
+    pp = folder / f"players_{season}.csv.gz"
+    players = pd.read_csv(pp, dtype={"event_id": str}) if pp.exists() else pd.DataFrame()
+    return games, players

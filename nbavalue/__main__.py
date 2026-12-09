@@ -345,6 +345,10 @@ def cmd_backtest(cfg: Config, args) -> None:
     games = espn.season_games(store, season)
     with_lines = sum(g["total"] is not None for g in games)
     print(f"{len(games)} partidos con estadísticas, {with_lines} con línea de total")
+    if args.export:
+        espn.export(games, args.export, season)
+        print(f"Exportado a {args.export}")
+        return
     df = backtest.walk_forward(espn.team_logs_from_games(games), games)
     if df.empty:
         sys.exit("No hay partidos suficientes para el backtest.")
@@ -428,6 +432,7 @@ def main() -> None:
 
     bt = sub.add_parser("backtest", help="Backtest del modelo con resultados y líneas de cierre de ESPN")
     bt.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
+    bt.add_argument("--export", help="Solo descarga y guarda la temporada en CSV en esta carpeta")
 
     args = ap.parse_args()
     cfg = load_config()
