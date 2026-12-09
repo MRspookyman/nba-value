@@ -100,7 +100,7 @@ def parse_summary(event_id: str, data: dict) -> dict | None:
         teams[side] = {"id": int(team.get("id")), "abbr": team.get("abbreviation"), "pts": _num(c.get("score"))}
     if set(teams) != {"home", "away"} or any(t["pts"] is None for t in teams.values()):
         return None
-    box = {}
+    box = {}  # clave: id del equipo como texto (así sobrevive a la caché JSON)
     for t in (data.get("boxscore") or {}).get("teams") or []:
         tid = int((t.get("team") or {}).get("id"))
         st = t.get("statistics") or []
@@ -109,7 +109,7 @@ def parse_summary(event_id: str, data: dict) -> dict | None:
         oreb = _num(_stat(st, "offensiveRebounds", "OR", "Offensive Rebounds"))
         tov = _num(_stat(st, "totalTurnovers", "turnovers", "TO", "Turnovers"))
         if None not in (fga, fta, oreb, tov):
-            box[tid] = {"FGA": fga, "FTA": fta, "OREB": oreb, "TOV": tov}
+            box[str(tid)] = {"FGA": fga, "FTA": fta, "OREB": oreb, "TOV": tov}
     if len(box) != 2:
         return None
     out = {"event_id": event_id, "date_utc": comp.get("date"), "teams": teams, "box": box,
@@ -183,5 +183,5 @@ def team_logs_from_games(games: list[dict]) -> pd.DataFrame:
         h, a = g["teams"]["home"], g["teams"]["away"]
         for me, opp, sep in ((h, a, " vs. "), (a, h, " @ ")):
             rows.append({"GAME_ID": g["event_id"], "GAME_DATE": d, "TEAM_ID": me["id"],
-                         "MATCHUP": f"{me['abbr']}{sep}{opp['abbr']}", "PTS": me["pts"], **g["box"][me["id"]]})
+                         "MATCHUP": f"{me['abbr']}{sep}{opp['abbr']}", "PTS": me["pts"], **g["box"][str(me["id"])]})
     return pd.DataFrame(rows)

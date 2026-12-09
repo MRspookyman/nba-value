@@ -29,7 +29,7 @@ def _summary(home_pts=110, away_pts=104, details="BOS -5.5", spread=-5.5):
 
 def test_parse_summary_reads_box_and_lines():
     g = espn.parse_summary("401", _summary())
-    assert g["teams"]["home"]["pts"] == 110 and g["box"][2] == {"FGA": 88, "FTA": 22, "OREB": 10, "TOV": 13}
+    assert g["teams"]["home"]["pts"] == 110 and g["box"]["2"] == {"FGA": 88, "FTA": 22, "OREB": 10, "TOV": 13}
     assert g["spread_home"] == -5.5 and g["total"] == 226.5
     assert g["ml_home"] == pytest.approx(1 + 100 / 230) and g["ml_away"] == pytest.approx(2.9)
     away_fav = espn.parse_summary("402", _summary(details="LAL -3", spread=3))
@@ -40,6 +40,9 @@ def test_team_logs_use_eastern_date_and_matchup_format():
     logs = espn.team_logs_from_games([espn.parse_summary("401", _summary())])
     home = logs[logs["TEAM_ID"] == 2].iloc[0]
     assert home["MATCHUP"] == "BOS vs. LAL" and home["GAME_DATE"] == pd.Timestamp("2025-12-09")
+    import json
+    cached = json.loads(json.dumps(espn.parse_summary("401", _summary())))  # como vuelve de la caché
+    assert len(espn.team_logs_from_games([cached])) == 2
 
 
 def _season(bias_line=0.0, seed=3):
@@ -60,7 +63,7 @@ def _season(bias_line=0.0, seed=3):
             games.append({"event_id": str(gid), "date_utc": date.isoformat(),
                           "teams": {"home": {"id": h, "abbr": f"T{h}", "pts": hp},
                                     "away": {"id": a, "abbr": f"T{a}", "pts": ap}},
-                          "box": {h: box, a: box}, "spread_home": -(m + rng.normal(0, 1)),
+                          "box": {str(h): box, str(a): box}, "spread_home": -(m + rng.normal(0, 1)),
                           "total": tot + bias_line + rng.normal(0, 1), "ml_home": 1.6, "ml_away": 2.4})
     return games
 
