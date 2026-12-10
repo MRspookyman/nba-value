@@ -98,10 +98,3 @@ def test_early_payout_value_counts_towards_the_reference_minimum():
     with_offer = assess(pick(p_extra=0.0165, **base), RULES)
     assert without[1] == "C" and with_offer[1] in ("A", "B")
     assert any("Oferta +20" in p for p in with_offer[2])
-
-
-def test_page_rows_keep_useful_rows_only():
-    from nbavalue.html_report import page_rows
-    df = pd.DataFrame({"nota": ["A", "X", "X", "X"], "stake_plan": [1.0, None, None, None],
-                       "EV": [0.1, 0.05, -0.02, 0.2], "fuente": ["modelo+ref", "modelo+casa", "modelo+ref", "modelo"]})
-    assert sorted(page_rows(df).index) == [0, 1]

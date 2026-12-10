@@ -36,18 +36,18 @@ def _embedded(html: str, script_id: str):
     return json.loads(re.search(rf'<script id="{script_id}" type="application/json">(.*?)</script>', html, re.S)[1])
 
 
-def test_report_embeds_picks_and_state(tmp_path):
+def test_report_embeds_only_plan_picks_and_state(tmp_path):
     df = pd.DataFrame([_pick("aaa111", "A", 3.5), _pick("bbb222", "B", float("nan")),
                        {**_pick("ccc333", "X", float("nan")), "EV": -0.05}])
-    html = write_html(df, tmp_path / "index.html", "10/12/2026 | bet365", 0.02, 6.0, "bet365", [], STATE).read_text(
+    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE).read_text(
         encoding="utf-8")
     rows = {r["id"]: r for r in _embedded(html, "data")}
-    assert set(rows) == {"aaa111", "bbb222"}  # la descartada con EV negativo no va a la página
-    assert all(C4_FIELDS <= set(r) for r in rows.values())
-    assert rows["aaa111"]["stake_plan"] == 3.5 and rows["bbb222"]["stake_plan"] is None
+    assert set(rows) == {"aaa111"}  # la página solo lleva el plan del día
+    assert C4_FIELDS <= set(rows["aaa111"])
+    assert rows["aaa111"]["stake_plan"] == 3.5
     assert json.loads(rows["aaa111"]["liquidacion"])["kind"] == "moneyline"
     assert _embedded(html, "planinfo") == STATE
-    assert "nbavalue.v1" in html
+    assert "nbavalue.v1" in html and "Actualizado" in html and "'10/12 16:30'" in html
 
 
 def test_bets_page_has_no_python_data(tmp_path):

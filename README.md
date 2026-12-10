@@ -29,11 +29,14 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 - **Si falla:** GitHub te avisa por correo y el detalle está en la pestaña *Actions*. Sin el secreto `ODDSPAPI_KEY` la ejecución se para con un error que lo indica. Si ESPN u OddsPapi fallan al pedir resultados o cuotas de cierre, se conserva el `resultados.json` anterior y se reintenta en la siguiente ejecución.
 - **Privacidad:** la página es pública para quien tenga el enlace, pero tus apuestas no: solo existen en tu navegador.
 
-La página del día muestra el plan como tarjetas con una barra de probabilidad (estimada frente a la que paga la casa), una tarjeta por partido con el marcador previsto, la probabilidad de victoria, las bajas y una comparativa visual de los dos equipos, y debajo todas las selecciones con filtros (EV mínimo, cuota máxima, origen de la probabilidad, buscador; vista por partido o ranking por EV).
+La página está pensada para el móvil y tiene dos pestañas abajo:
+
+- **Hoy:** solo las apuestas del plan, cada una con cuota (y la mínima aceptable), importe, lo que ganarías y el botón «Ya la he apostado». Si no hay plan, lo dice y muestra la próxima revisión. Debajo, plegados, los partidos del día con el favorito del modelo.
+- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y, plegados, el desglose y la copia de seguridad.
 
 ## Registro de apuestas (en tu navegador)
 
-- **Guardar:** cada selección de la página tiene un botón para guardar la apuesta, con el stake del plan y la cuota del informe (puedes cambiar los dos si bet365 te dio otra cosa).
+- **Guardar:** después de apostar, pulsa «Ya la he apostado»: se rellena con la cuota del informe y el importe del plan (cámbialos si bet365 te dio otra cosa; si la cuota ya no deja ventaja suficiente, la página lo avisa).
 - **Dónde se guarda:** en el `localStorage` del navegador, por dispositivo y navegador. No va al repositorio ni a ningún servidor. Si borras los datos del navegador o cambias de móvil se pierde: usa **Exportar** para descargar una copia (JSON) e **Importar** para recuperarla o pasarla a otro dispositivo.
 - **Liquidación automática:** la página lee `resultados.json` y liquida cada apuesta pendiente cuyo partido ya terminó, con las mismas reglas que `nbavalue/bets.py`:
   - prórroga incluida o no, según el mercado (sin prórroga = suma de los cuatro cuartos);
@@ -41,7 +44,7 @@ La página del día muestra el plan como tarjetas con una barra de probabilidad 
   - ganador con la oferta +20 activa: si se pierde, se mira la ventaja máxima del equipo en la jugada a jugada y se da por ganada si llegó a +20.
   Los mercados que no se saben liquidar (props, cuartos, primera canasta) se liquidan a mano en la propia página.
 - **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los mercados de ganador, hándicap y total de partido completo; la página la compara con tu cuota.
-- **Panel:** banca, beneficio, ROI, acierto, beneficio esperado y CLV medio, con el desglose por nota, origen y mercado.
+- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; con 5 o más apuestas terminadas, el desglose por mercado y por nota.
 - `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.
 
 ## Ejecución en local (opcional)
@@ -161,17 +164,7 @@ bet365.es paga la apuesta sencilla pre-partido al **ganador** si el equipo llega
    - EV: $EV = (p + p_{+20})·cuota + p_{push} − 1$, donde $p_{+20}$ es la probabilidad de ir +20 y perder (solo con la oferta activa, en el ganador).
    - Stake: Kelly fraccionado (`KELLY_FRACTION`) sobre la banca actual, corregido para el push y la oferta.
 
-Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv`; la página solo incluye las selecciones no descartadas y las 150 descartadas con más EV, para que cargue rápido en el móvil.
-
-En la página, cada partido tiene una **ficha del partido** desplegable con:
-
-- la predicción del modelo con y sin lesiones;
-- balance total y de los últimos 10 partidos;
-- puntos a favor y en contra (temporada y últimos 10) con su puesto en la liga;
-- ataque, defensa y ritmo ajustados por rival;
-- rebotes, asistencias y triples que concede;
-- back-to-back;
-- la lista de bajas con su estado, el impacto estimado y la nota de ESPN.
+Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv` (con la nota y los motivos de cada selección); la página solo lleva las apuestas del plan.
 
 ## Limitaciones conocidas
 

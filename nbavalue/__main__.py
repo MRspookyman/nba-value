@@ -129,7 +129,7 @@ def cmd_report(cfg: Config, args) -> None:
         print(f"[aviso] {slug} no tiene cuotas NBA ahora mismo")
     if bet_slug is None:
         print("Ninguna casa principal tiene cuotas NBA disponibles en este momento.")
-        _empty_index(cfg, "bet365 no tiene cuotas NBA ahora mismo. Hoy no hay plan.")
+        _empty_index(cfg, cfg.bet_bookmaker, [])
         return
 
     refs: list[tuple[str, list[dict]]] = []
@@ -176,7 +176,7 @@ def cmd_report(cfg: Config, args) -> None:
     _print_injuries(cards)
     if df.empty:
         print("Sin cuotas que analizar.")
-        _empty_index(cfg, f"bet365 no tiene cuotas NBA en las próximas {args.hours:g} h. Hoy no hay plan.")
+        _empty_index(cfg, bet_slug, cards)
         return
 
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
@@ -188,10 +188,7 @@ def cmd_report(cfg: Config, args) -> None:
     df.to_csv(out, index=False, encoding="utf-8-sig")
     meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {bet_slug} frente a {ref_label or 'solo modelo'} "
             f"| {len(ctxs)} partidos | {len(df)} cuotas analizadas")
-    state = {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
-             "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
-             "peso_modelo": cfg.model_weight, "min_ev": min_ev}
-    html = write_html(df, out.with_suffix(".html"), meta, min_ev, cfg.max_odds, bet_slug, cards, state)
+    html = write_html(df, out.with_suffix(".html"), meta, bet_slug, cards, _page_state(cfg, min_ev))
     shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, la que se publica en docs/
 
     _print_plan(plan, cfg.initial_bankroll)
@@ -215,12 +212,18 @@ def cmd_report(cfg: Config, args) -> None:
         webbrowser.open(html.resolve().as_uri())
 
 
-def _empty_index(cfg: Config, msg: str) -> None:
-    (cfg.reports_dir / "index.html").write_text(
-        f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-        f'<title>Apuestas con valor NBA</title><body style="font-family:system-ui;padding:24px">'
-        f'<h1>Apuestas con valor NBA</h1><p>{pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")}: {msg}</p>'
-        f'<p><a href="apuestas.html">Mis apuestas</a></p></body>', encoding="utf-8")
+def _page_state(cfg: Config, min_ev: float) -> dict:
+    """Reglas de la banca que usa la página (la banca real del usuario está en su navegador)."""
+    return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
+            "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
+            "peso_modelo": cfg.model_weight, "min_ev": min_ev}
+
+
+def _empty_index(cfg: Config, book: str, cards: list[dict]) -> None:
+    """Sin cuotas de bet365: la misma página «Hoy», sin apuestas."""
+    meta = pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")
+    write_html(pd.DataFrame({"stake_plan": []}), cfg.reports_dir / "index.html", meta, book, cards,
+               _page_state(cfg, cfg.min_ev))
 
 
 def _rules(cfg: Config) -> Rules:

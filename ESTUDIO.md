@@ -106,12 +106,12 @@ Todo se ejecuta en GitHub Actions a las 18:00 y a las 23:00 (hora de Madrid en i
 
 ### Rutina (a las 18:00 y a las 23:00)
 
-1. Abre la página (*Informe*). Si el plan está vacío, ese día no se apuesta. Será lo más habitual.
+1. Abre la página (pestaña *Hoy*). Si no hay apuesta, ese día no se apuesta. Será lo más habitual.
 2. Para cada apuesta del plan (solo notas A/B, y todas tienen respaldo de Betfair):
    - abre el partido en bet365, mercado **Ganador**;
-   - si la cuota es **igual o mayor** que la del plan, apuesta el stake del plan como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
+   - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
    - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así.
-3. Pulsa **Guardar apuesta** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*.
+3. Pulsa **Ya la he apostado** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*.
 4. No hagas nada más. La liquidación (incluida la oferta +20), el CLV y las pausas se calculan en la página con los resultados que publica la nube.
 
 ### Control del riesgo (automático)
