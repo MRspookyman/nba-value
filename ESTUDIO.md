@@ -108,7 +108,7 @@ Todo se ejecuta en GitHub Actions a las 18:00 y a las 23:00 (hora de Madrid en i
 
 1. Abre la página (pestaña *Hoy*). Si no hay apuesta, ese día no se apuesta. Será lo más habitual.
 2. Para cada apuesta del plan (solo notas A/B, y todas tienen respaldo de Betfair):
-   - abre el partido en bet365, mercado **Ganador**;
+   - abre el partido en bet365 y busca el mercado que indica la página (casi siempre el **Ganador**);
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
    - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así.
 3. Pulsa **Ya la he apostado** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*.
