@@ -59,6 +59,15 @@ details>summary::-webkit-details-marker{display:none}
 .verdict b{color:var(--text)}
 .verdict.pos b,.meta.pos{color:var(--good)}
 .verdict.warn b,.meta.warn,.warnt{color:var(--warn)}
+.meta.neg{color:var(--bad)}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
+.tag i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.tag.pos{color:var(--good)}.tag.warn{color:var(--warn)}.tag.neg{color:var(--bad)}
+.sig{list-style:none;padding:0!important}
+.sig li{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.sig li svg{flex:none;margin-top:1px}
+.sig li.pos{color:var(--good)}.sig li.neg{color:var(--bad)}
+.sig li span{color:var(--text)}
 .bars{display:grid;gap:6px}
 .bar{display:grid;grid-template-columns:8.5em 1fr 4em;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .bar i{display:block;height:8px;border-radius:4px;background:var(--raised);overflow:hidden}
@@ -249,7 +258,7 @@ const MKT = [[/^Winner/i, 'Ganador del partido'], [/^Over Under Team/i, 'Puntos 
   [/First Half Result/i, 'Ganador de la 1.ª parte'], [/handicap|spread/i, 'Hándicap']];
 const mktLabel = m => { for (const [re, t] of MKT) if (re.test(m || '')) return t + (/incl\. overtime/i.test(m) ? ', con prórroga' : ''); return m || ''; };
 const selLabel = s => String(s || '').replace(/\bOver\b/g, 'Más de').replace(/\bUnder\b/g, 'Menos de').replace(/(\d)\.(\d)/g, '$1,$2');
-const ICON = {"hoy": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2.5\"/><path d=\"M8 3v4M16 3v4M3.5 10h17\"/><\/svg>", "lista": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/><\/svg>", "ok": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 12.5l5 5 10-11\"/><\/svg>", "aviso": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4l9 16H3z\"/><path d=\"M12 10v4M12 17h.01\"/><\/svg>", "fuera": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/><\/svg>"};
+const ICON = {"hoy": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2.5\"/><path d=\"M8 3v4M16 3v4M3.5 10h17\"/><\/svg>", "lista": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/><\/svg>", "ok": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 12.5l5 5 10-11\"/><\/svg>", "aviso": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4l9 16H3z\"/><path d=\"M12 10v4M12 17h.01\"/><\/svg>", "fuera": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/><\/svg>", "alto": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z\"/><path d=\"M8.5 8.5l7 7M15.5 8.5l-7 7\"/><\/svg>"};
 </script>
 <script>
 // Reglas que guardó la página «Hoy» en este navegador; si no, las de por defecto
@@ -327,10 +336,12 @@ function render() {
   $('hist').innerHTML = hist.map(betRow).join('')
     || (pend.length ? '' : '<li class="meta" style="display:block">Aún no has guardado apuestas. En <a href="index.html">Hoy</a>, pulsa «Ya la he apostado» después de apostar.</li>');
   // Validación: cómo van las recomendadas frente a las que eliges tú (aceptables o solo del modelo)
-  const CATN = {recomendada: 'Recomendadas por la app', mercado: 'Aceptables (mercado, bajo el mínimo)', modelo: 'Dudosas (solo el modelo)'};
+  const CATN = {recomendada: 'Recomendadas por la app', mercado: 'Valor de mercado (bajo el mínimo)', modelo: 'Solo el modelo'};
+  const LUZ = {buena: 'Semáforo verde (buenas)', dudas: 'Semáforo amarillo (con dudas)', evitar: 'Semáforo rojo (evitar)'};
   const withCat = st.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
   $('breakBox').hidden = !st.length;
   $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, 'categoria', 'Por tipo', k => CATN[k] || k)
+    + (st.some(b => b.semaforo) ? breakdown(st.filter(b => b.semaforo), 'semaforo', 'Por semáforo', k => LUZ[k] || k) : '')
     + (st.length >= 5 ? breakdown(st, 'mercado', 'Por mercado', mktLabel) : '');
   if (document.activeElement !== $('banca')) $('banca').value = dec(store.banca_inicial);
 }
