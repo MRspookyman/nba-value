@@ -50,6 +50,8 @@ jobs:
           EARLY_PAYOUT_UNTIL: "2026-12-31"
           MONTHLY_REQUEST_BUDGET: "240"
           PYTHONIOENCODING: utf-8
+          # Horas de inicio y de actualización en la página con la hora de España, no la UTC del servidor
+          TZ: Europe/Madrid
         run: python -m nbavalue daily
       - name: Guardar la caché aunque falle el informe
         uses: actions/cache/save@v4
