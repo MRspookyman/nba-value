@@ -377,6 +377,31 @@ def cmd_backtest(cfg: Config, args) -> None:
             fh.write(md + "\n")
 
 
+def cmd_backtest_odds(cfg: Config, args) -> None:
+    """Backtest con las cuotas históricas reales de bet365 y Betfair (ver nbavalue/backtest_cuotas.py)."""
+    from . import backtest_cuotas
+
+    sched = nba_data.schedule(cfg, args.refresh)
+    teams = nba_data.teams_from_schedule(sched)
+    tlogs = nba_data.team_logs(cfg, args.refresh)
+    api = OddsPapi(cfg.oddspapi_key, Store(cfg.data_dir / "nbavalue.sqlite"), cfg.monthly_budget)
+    markets = api.markets()
+    hist = cfg.data_dir / "historical"
+    if not args.no_fetch:
+        since = pd.Timestamp(args.since) if args.since else tlogs["GAME_DATE"].min()
+        print("Descargando historial de cuotas (gratis, ~11 s por partido nuevo)...")
+        print(f"Partidos nuevos: {backtest_cuotas.fetch(api, markets, cfg.tournament_id, since, hist)}")
+    rows = backtest_cuotas.build_rows(hist, tlogs, teams, markets, args.decision_hours)
+    if rows.empty:
+        sys.exit("No hay partidos con historial de cuotas para el backtest")
+    print(f"\nPrecisión {args.decision_hours:g} h antes del inicio, línea principal (log loss, menor es mejor). "
+          f"w = peso del modelo en la mezcla con bet365 sin margen:")
+    print(backtest_cuotas.accuracy(rows).round(4).to_string())
+    print("\nEV al cierre (CLV) de apostar en bet365 cuando la probabilidad da EV ≥ umbral. "
+          "Fila '—' = apostar todo (lo que cuesta el margen):")
+    print(backtest_cuotas.strategies(rows).round(3).to_string(index=False))
+
+
 def publish(cfg: Config) -> None:
     """Copia la página del día y el panel a docs/ y los sube al repositorio (GitHub Pages sirve docs/)."""
     git = ["git", "-C", str(Path.cwd())]
@@ -454,6 +479,14 @@ def main() -> None:
     bt.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
     bt.add_argument("--export", help="Solo descarga y guarda la temporada en CSV en esta carpeta")
 
+    bo = sub.add_parser("backtest-cuotas",
+                        help="Backtest con cuotas históricas de bet365 y Betfair: precisión y EV al cierre (1 petición)")
+    bo.add_argument("--since", help="Fecha inicial AAAA-MM-DD (por defecto, inicio de temporada)")
+    bo.add_argument("--decision-hours", type=float, default=7.0,
+                    help="Horas antes del inicio a las que se decide la apuesta (informe de las 18:00 ≈ 7)")
+    bo.add_argument("--no-fetch", action="store_true", help="Usa solo el historial ya descargado")
+    bo.add_argument("--refresh", action="store_true", help="Vuelve a descargar estadísticas NBA")
+
     args = ap.parse_args()
     cfg = load_config()
     if getattr(args, "hours", None) is None:
@@ -461,7 +494,7 @@ def main() -> None:
     try:
         {"report": cmd_report, "predict": cmd_predict, "ratings": cmd_ratings, "account": cmd_account,
          "show": cmd_show, "bet": cmd_bet, "bets": cmd_bets, "daily": cmd_daily,
-         "backtest": cmd_backtest}[args.cmd](cfg, args)
+         "backtest": cmd_backtest, "backtest-cuotas": cmd_backtest_odds}[args.cmd](cfg, args)
     except OddsPapiError as exc:
         sys.exit(f"Error OddsPapi: {exc}")
 

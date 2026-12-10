@@ -144,7 +144,12 @@ class TeamModel:
                 if t in prior:
                     b0[1 + i], b0[1 + n + i], b0_pace[1 + i] = prior[t].off, prior[t].deff, prior[t].pace
                     lam[1 + i] = lam[1 + n + i] = prior_ridge
-        self.eff = _ridge(X, y, np.concatenate([w_game, w_game]), lam, b0)
+        w_eff = np.concatenate([w_game, w_game])
+        self.eff = _ridge(X, y, w_eff, lam, b0)
+        # Influencia de cada fila (diagonal de la matriz sombrero de la ridge ponderada): el residuo dentro de la
+        # muestra subestima el error de predicción de un partido nuevo; r / (1 − h) es el residuo leave-one-out.
+        A_inv = np.linalg.inv(X.T @ (w_eff[:, None] * X) + np.diag(lam))
+        lev = np.clip(w_eff * np.einsum("ij,jk,ik->i", X, A_inv, X), 0.0, 0.9)
 
         # --- ritmo: 1 fila por partido
         P = np.zeros((g, n + 1))
@@ -161,8 +166,8 @@ class TeamModel:
         # --- dispersión a partir de residuos (marcador predicho con posesiones predichas)
         pred = [self._points(h, a, hb, ab) for h, a, hb, ab in
                 zip(games["home_id"], games["away_id"], games["home_b2b"], games["away_b2b"])]
-        rh = games["home_pts"].to_numpy() - np.array([p[0] for p in pred])
-        ra = games["away_pts"].to_numpy() - np.array([p[1] for p in pred])
+        rh = (games["home_pts"].to_numpy() - np.array([p[0] for p in pred])) / (1 - lev[:g])
+        ra = (games["away_pts"].to_numpy() - np.array([p[1] for p in pred])) / (1 - lev[g:])
         wn = w_game / w_game.sum()
         var_h, var_a = np.sum(wn * rh ** 2), np.sum(wn * ra ** 2)
         cov = np.sum(wn * rh * ra)

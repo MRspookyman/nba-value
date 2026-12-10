@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from .bets import STATUSES, summary
+from .probability import expected_value
 
 GRADES = ("A", "B", "C", "X")  # X = descartada
 
@@ -29,13 +30,17 @@ class Rules:
 
 # ----------------------------------------------------------------- evaluación
 def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]]:
-    """Puntuación 0-100, nota y motivos. Una sola condición eliminatoria pone la nota X."""
+    """Puntuación 0-100, nota y motivos. Una sola condición eliminatoria pone la nota X.
+
+    Los backtests (`backtest` y `backtest-cuotas`) coinciden: el modelo propio acierta menos que el mercado y sus
+    apuestas contra bet365 pierden al cierre; Betfair acierta más que bet365. Por eso el valor tiene que verlo la
+    referencia por sí sola: sin ella la selección no pasa de C (no entra en el plan) y el modelo solo confirma."""
     pros: list[str] = []
     cons: list[str] = []
-    fatal = False
+    fatal = capped = False
     score = 0.0
     price, ev, p, src = float(row["cuota"]), float(row["EV"]), float(row["p"]), row["fuente"]
-    implied = 1 / price
+    push = float(row.get("p_push") or 0.0)
     ref = row.get("casa_ref") or "mercado"
 
     if ev < rules.min_ev:
@@ -63,22 +68,25 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
             cons.append(f"{ref} tiene poca liquidez y no hay precio de bet365 con el que contrastarlo: "
                         "como mucho nota B")
     elif src == "modelo+casa":
-        score += 8
-        cons.append("Sin mercado sharp: el valor sale solo de que el modelo discrepa de bet365")
+        capped = True
+        cons.append("Sin mercado sharp: el valor sale solo de que el modelo discrepa de bet365, y en el backtest "
+                    "esas apuestas pierden al cierre. Como mucho nota C")
     else:
         cons.append("Solo modelo, sin ningún precio de mercado: no ve lesiones ni rotaciones")
         fatal = True
 
     pm, pr = row.get("p_modelo"), row.get("p_ref")
+    if src in ("modelo+ref", "ref") and pd.notna(pr):
+        ev_ref = expected_value(float(pr) * (1 - push), push, price)
+        if ev_ref > 0:
+            score += 15
+            pros.append(f"{ref} por sí solo ya ve valor: EV {ev_ref:+.1%} sin contar el modelo")
+        else:
+            capped = True
+            cons.append(f"{ref} ({float(pr):.1%}) no ve valor frente a bet365 (EV {ev_ref:+.1%}); lo pone solo el "
+                        "modelo, que acierta menos que el mercado. Como mucho nota C")
     if pd.notna(pm) and pd.notna(pr):
         gap = abs(float(pm) - float(pr))
-        if src == "modelo+ref":
-            if float(pm) > implied and float(pr) > implied:
-                score += 15
-                pros.append(f"Modelo ({pm:.1%}) y {ref} ({pr:.1%}) superan la probabilidad que paga bet365 ({implied:.1%})")
-            elif float(pr) <= implied:
-                score -= 10
-                cons.append(f"{ref} ({pr:.1%}) no ve valor frente a bet365 ({implied:.1%}); lo aporta el modelo")
         if gap > rules.max_gap:
             score -= 20
             cons.append(f"Modelo ({pm:.0%}) y mercado ({pr:.0%}) discrepan {gap * 100:.0f} puntos: "
@@ -94,6 +102,10 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
     elif 1.5 <= price <= 3.5:
         score += 10
         pros.append(f"Cuota {price:.2f} en zona de baja varianza")
+    elif price > 3.5:
+        score -= 10
+        cons.append(f"Cuota {price:.2f}: los precios de los no favoritos sobrestiman su probabilidad "
+                    "(sesgo favorito-longshot, también en Kalshi y Polymarket)")
 
     if p >= 0.45:
         score += 5
@@ -120,6 +132,8 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
     grade = "X" if fatal else "A" if score_i >= 60 else "B" if score_i >= 40 else "C" if score_i >= 20 else "X"
     if cap_b and grade == "A":
         grade = "B"
+    if capped and grade in ("A", "B"):
+        grade = "C"
     return score_i, grade, pros, cons
 
 

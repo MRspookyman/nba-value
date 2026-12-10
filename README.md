@@ -28,6 +28,7 @@ Otros comandos (no usan OddsPapi):
 
 - `python -m nbavalue predict --hours 48`: marcador, spread, total y probabilidad de victoria del modelo.
 - `python -m nbavalue ratings`: ratings ofensivo, defensivo y neto, y ritmo, ajustados por rival.
+- `python -m nbavalue backtest-cuotas`: compara modelo, bet365 y Betfair con las cuotas históricas reales de OddsPapi y mide el EV al cierre de cada regla (ver "Backtest con cuotas reales").
 
 Opciones de `report`:
 
@@ -93,18 +94,22 @@ Cada cuota recibe una puntuación de 0 a 100 y una nota. En la página, "Por qu�
 | Criterio | Puntos |
 |---|---|
 | EV (hasta un +10 %) | hasta +25 |
-| Origen: modelo + mercado sharp / solo sharp / modelo + bet365 | +30 / +20 / +8 |
+| Origen: modelo + mercado sharp / solo sharp | +30 / +20 |
 | Referencia Kalshi/Polymarket contrastada con bet365 (en vez de Betfair) | +20 / +12 |
 | Referencia Kalshi/Polymarket sin poder contrastar | +8 y como mucho nota B |
-| Modelo **y** mercado sharp superan la probabilidad que paga bet365 | +15 |
-| El mercado sharp no ve valor (lo pone solo el modelo) | −10 |
+| La referencia **por sí sola** ya ve valor (EV con su probabilidad sin margen > 0) | +15 |
 | Modelo y mercado discrepan más de 12 puntos de probabilidad | −20 |
-| Cuota entre 1,5 y 3,5 | +10 |
+| Cuota entre 1,5 y 3,5 / por encima de 3,5 | +10 / −10 |
 | Probabilidad ≥ 45 % / < 20 % | +5 / −5 |
 | Aviso de lesión (jugador o titular en duda) | −15 |
 | Prop de jugador o mercado de cuarto/mitad | −5 |
 
 - **Nota:** A ≥ 60, B ≥ 40, C ≥ 20.
+- **Como mucho C** (se ve en el informe, nunca entra en el plan):
+  - origen `modelo+casa`: no hay mercado sharp y el valor sale solo de que el modelo discrepa de bet365;
+  - la referencia no ve valor y lo pone solo el modelo.
+
+  Los dos backtests coinciden en que esas apuestas pierden: el modelo acierta menos que el mercado.
 - **Descartada (X)** si se cumple cualquiera de estas condiciones:
   - EV menor que `MIN_EV`;
   - solo modelo, sin precio de mercado;
@@ -132,7 +137,7 @@ El plan sale arriba en la consola y en la página. El botón "Guardar apuesta" c
 
 El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que las B, hay que recalibrar los pesos de la puntuación.
 
-> **Riesgo del Kelly completo:** solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas, sobreapuesta cada vez que el modelo exagera su ventaja, y con una banca de 10 € puede proponer el 10–20 % en una sola apuesta. Se espera que la banca tenga caídas del 50 % o más en algún momento. `KELLY_FRACTION=0.5` reduce mucho esas caídas y apenas recorta el crecimiento.
+> **Kelly fraccionado (`KELLY_FRACTION=0.25`):** el Kelly completo solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas sobreapuesta siempre ([Baker y McHale, 2013](https://doi.org/10.1287/deca.2013.0271)): con una banca de 10 € proponía el 10–20 % en una sola apuesta y caídas del 50 % o más. Su factor de encogimiento $k = s^2 / (s^2 + ((b+1)/b)^2\sigma^2)$, con una ventaja típica $s \approx 4\%$ a cuota 2 y un error de probabilidad $\sigma \approx 3$ puntos, da $k \approx 0{,}3$. Con stakes tan pequeños, muchas apuestas no llegan a `MIN_STAKE` y se quedan fuera del plan: es lo esperado con 10 €.
 
 
 ## Presupuesto de peticiones
@@ -150,7 +155,7 @@ El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que la
 1. **Modelo de equipos** (`team_model.py`):
    - Regresión ridge ponderada por recencia (semivida de 45 días) sobre puntos por 100 posesiones.
    - Variables: ataque, defensa rival, ventaja de campo y back-to-back de cada equipo; el ritmo se modela aparte.
-   - La dispersión (sd por equipo y correlación entre marcadores) sale de los residuos y se mezcla con valores NBA típicos.
+   - La dispersión (sd por equipo y correlación entre marcadores) sale de los residuos **leave-one-out** (residuo / (1 − influencia del partido)) y se mezcla con valores NBA típicos. Los residuos dentro de la muestra subestiman el error de un partido nuevo y hacían el modelo sobreconfiado. En validación walk-forward (188 partidos de 2026-27), la sd del margen pasó de 13,35 a 14,0, frente a un error real de 13,6, y la del total de 17,9 a 18,8, frente a 19,1.
    - Periodos: mitades y cuartos escalan media y sd por la fracción de minutos. "Incl. overtime" suma la prórroga esperada.
    - Líneas enteras tienen push; el stake se devuelve.
 2. **Lesiones** (`injuries.py`): parte de ESPN (gratis, sin clave, caché de 30 min), revisado en cada `report` y `predict`.
@@ -172,10 +177,10 @@ El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que la
    - Las referencias solo cubren ganador, hándicaps y totales.
    - En props y mercados por cuarto se usan las cuotas de la propia bet365 sin margen para moderar al modelo (`fuente = modelo+casa`). Así un modelo desviado no genera EVs absurdos.
    - Las escaleras "4+" se valoran con el Over 3.5 equivalente.
-5. **Probabilidad final**: `p = MODEL_WEIGHT·p_modelo + (1−MODEL_WEIGHT)·p_ref` cuando existen las dos. Si solo hay una, se usa esa; la columna `fuente` indica cuál.
+5. **Probabilidad final**: `p = MODEL_WEIGHT·p_modelo + (1−MODEL_WEIGHT)·p_ref` cuando existen las dos (`MODEL_WEIGHT=0.1`, en el rango óptimo de los dos backtests). Si solo hay una, se usa esa; la columna `fuente` indica cuál.
 6. **Valor**:
    - EV: $EV = p·cuota + p_{push} − 1$.
-   - Stake: Kelly (`KELLY_FRACTION`, por defecto completo) sobre la banca actual, corregido para el push.
+   - Stake: Kelly fraccionado (`KELLY_FRACTION`, por defecto 0,25) sobre la banca actual, corregido para el push.
 
 Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv`; la página solo incluye las selecciones no descartadas y las 150 descartadas con más EV, para que cargue rápido en el móvil.
 
@@ -214,6 +219,41 @@ El modelo va sin ajuste por lesiones (no hay partes históricos), así que es un
 También se lanza en GitHub Actions (pestaña *Actions* → *backtest* → *Run workflow*): el resumen sale en la
 página de la ejecución y el detalle por partido se descarga como artefacto. Desde GitHub no se puede ejecutar el
 informe diario porque stats.nba.com no responde a los servidores en la nube.
+
+## Backtest con cuotas reales
+
+`python -m nbavalue backtest-cuotas` descarga gratis (`/v4/historical-odds`, sin gastar cuota) el historial de bet365 y Betfair de cada partido terminado. Solo `/v4/fixtures` gasta 1 petición. El historial se guarda en `data/historical/` y cada ejecución solo descarga los partidos nuevos, a unos 11 s por partido.
+
+A diferencia de `backtest`, que usa las líneas de cierre de ESPN, este compara con los precios reales de bet365 a la hora del informe (`--decision-hours`, por defecto 7 h antes del inicio). Mide dos cosas:
+
+- **Precisión** (log loss, menor es mejor) de bet365 sin margen, Betfair, el modelo y sus mezclas.
+- **EV al cierre** de cada regla de apuesta: $EV = p_{cierre}\cdot cuota - 1$, es decir, el CLV. Predice el beneficio real con mucho menos ruido que el propio beneficio: en 98.000 partidos de fútbol, el beneficio sube uno a uno con el CLV ([Sackfield, 2026](http://open-familyoffice.com/research/closing-line-value/index.html)).
+
+Resultado con 183 partidos (8 nov – 8 dic 2026), línea principal de cada partido (modelo de equipos sin lesiones):
+
+| Mercado | n | bet365 | Betfair | Modelo | Mezcla w=0,1 | Mezcla w=0,35 (antes) |
+|---|---|---|---|---|---|---|
+| Ganador | 304 | 0,6127 | **0,6096** | 0,6282 | 0,6125 | 0,6137 |
+| Hándicap | 164 | **0,6922** | – | 0,7325 | 0,6944 | 0,7016 |
+| Total | 338 | **0,6931** | – | 0,7171 | 0,6939 | 0,6974 |
+
+- **Modelo frente a mercado:** el modelo es peor que bet365 sin margen en los tres mercados. En totales y hándicaps la diferencia es significativa (intervalo bootstrap del 95 % por encima de 0).
+- **Peso del modelo:** subir su peso empeora la mezcla; el óptimo está entre 0 y 0,1, como en `backtest`. Por eso `MODEL_WEIGHT` pasa de 0,35 a 0,1.
+- **Referencia:** Betfair es más preciso que bet365 en el mismo instante, con una diferencia pequeña pero significativa.
+- **Apostar con el modelo contra bet365:** todas las reglas pierden al cierre, entre un −2,5 % y un −9,5 %. En totales y hándicaps lo hacen peor que apostar al azar (−6,7 % y −6,9 %). Por eso `modelo+casa` no pasa de C.
+- **Apostar cuando Betfair ve valor en bet365** (peso del modelo 0–0,1): es la única regla con EV al cierre positivo, de +0,4 % a +13 %. Es lo que exige ahora la nota A/B, aunque con solo 6–19 apuestas la muestra es todavía pequeña.
+
+Qué dice la literatura y cómo se aplica:
+
+| Hallazgo | Fuente | Aplicación |
+|---|---|---|
+| El cierre de un mercado sharp es la mejor estimación de la probabilidad, y ganarle predice el beneficio. | [Pinnacle](https://www.pinnacle.com/betting-resources/en/betting-strategy/using-the-closing-line-to-test-your-skill-in-betting/7e6jwjm5ykejuwkq); [Sackfield 2026](http://open-familyoffice.com/research/closing-line-value/index.html) | El CLV es el indicador de las fases y del backtest. |
+| Las casas blandas se pueden batir con las probabilidades del consenso del mercado, sin modelo propio, pero limitan las cuentas ganadoras. | [Kaunitz et al. 2017](https://arxiv.org/abs/1710.02824) | El valor lo tiene que ver la referencia (+15 y requisito para A/B). |
+| En la NBA, la línea de apertura falla cuando falta un jugador importante; al cierre el sesgo ha desaparecido. | [Player absence and betting lines in the NBA](https://www.sciencedirect.com/science/article/pii/S1544612315000227) | Un modelo sin las alineaciones del día no gana al cierre. Los avisos de lesión restan 15. |
+| Para apostar importa más la calibración que el acierto: con un modelo NBA, elegir por calibración dio +34,7 % de ROI frente a −35,2 %. | [Walsh y Joshi 2024](https://www.sciencedirect.com/science/article/pii/S266682702400015X) | La dispersión del modelo se calcula con residuos leave-one-out. |
+| Kalshi muestra sesgo favorito-longshot: los contratos baratos ganan menos de lo que cuestan. | [Bürgi, Deng y Whelan 2025](https://cepr.org/voxeu/columns/economics-kalshi-prediction-market) | Las cuotas por encima de 3,5 restan 10 y `MAX_ODDS` baja a 4. |
+| Quitar el margen de bet365 en el ganador NBA: el método multiplicativo es el más preciso. | [vigged, 725.000 resultados](https://vigged.com/learn/de-vig-methods) | Se mantiene el método multiplicativo. |
+| Con probabilidades estimadas, el Kelly completo sobreapuesta; medio Kelly o menos rinde más. | [Baker y McHale 2013](https://doi.org/10.1287/deca.2013.0271) | `KELLY_FRACTION` pasa a 0,25. |
 
 ## Banco de pruebas y mejoras del modelo
 

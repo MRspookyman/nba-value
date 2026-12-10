@@ -26,7 +26,7 @@ def pick(**kw):
 def test_sharp_backed_pick_gets_a_with_reasons():
     score, grade, pros, cons = assess(pick(), RULES)
     assert grade == "A" and score >= 60
-    assert any("kalshi" in p for p in pros) and any("superan la probabilidad" in p for p in pros)
+    assert any("kalshi" in p for p in pros) and any("ya ve valor" in p for p in pros)
 
 
 @pytest.mark.parametrize("kw, reason", [
@@ -46,6 +46,21 @@ def test_doubts_and_model_only_value_lower_the_grade():
     no_sharp = assess(pick(p_ref=0.36), RULES)  # 1/2.60 = 38 %: el sharp no ve valor
     assert abs(hurt[0] - (a - 15)) <= 1 and any("Anunoby" in c for c in hurt[3])
     assert no_sharp[0] < a and any("no ve valor" in c for c in no_sharp[3])
+
+
+@pytest.mark.parametrize("kw", [
+    {"p_ref": 0.36},                                          # el valor lo pone solo el modelo
+    {"fuente": "modelo+casa", "casa_ref": "bet365.es"},       # sin mercado sharp
+])
+def test_value_without_sharp_backing_never_reaches_the_plan(kw):
+    score, grade, _, cons = assess(pick(EV=0.15, **kw), RULES)
+    assert grade == "C" and any("Como mucho nota C" in c for c in cons)
+
+
+def test_sharp_value_with_push_counts_the_refund():
+    # Línea entera: 45 % de ganar sin push y 10 % de push; a 2.30 el sharp ve EV = 0.45·0.9·2.30 + 0.10 − 1 > 0
+    _, _, pros, _ = assess(pick(p_ref=0.45, p_push=0.10, cuota=2.30), RULES)
+    assert any("ya ve valor" in p for p in pros)
 
 
 def test_plan_skips_correlated_and_tiny_stakes_and_caps_exposure():

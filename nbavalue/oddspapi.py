@@ -151,6 +151,25 @@ class OddsPapi:
         before = [h for h in history if h.get("active") and pd.Timestamp(h["createdAt"]) <= start]
         return max(before, key=lambda h: pd.Timestamp(h["createdAt"]))["price"] if before else None
 
+    def finished_fixtures(self, tournament_id: int, since: pd.Timestamp) -> list[dict]:
+        """Partidos terminados de la liga desde `since` (1 petición; caché 12 h)."""
+        key = f"oddspapi:finished:{tournament_id}:{since:%Y-%m-%d}"
+        data = self.store.cache_get(key, 12 * 3600)
+        if data is None:
+            data = self._get("fixtures", tournamentId=tournament_id, statusId=2,
+                             **{"from": since.strftime("%Y-%m-%dT%H:%M:%SZ")}) or []
+            self.store.cache_put(key, data)
+        return data
+
+    def price_history(self, fixture_id: str, bookmaker: str, outcome_id: str | None = None) -> dict:
+        """Historial completo de cuotas de un partido terminado (gratis). Las bolsas y mercados de predicción
+        exigen una sola casa y un solo outcomeId por llamada."""
+        params = {"fixtureId": fixture_id, "bookmakers": bookmaker}
+        if outcome_id is not None:
+            params["outcomeId"] = outcome_id
+        data = self._get("historical-odds", billable=False, **params) or {}
+        return ((data.get("bookmakers") or {}).get(bookmaker) or {}).get("markets") or {}
+
 
 def _error_body(resp: requests.Response) -> dict:
     try:
