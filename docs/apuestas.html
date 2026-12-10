@@ -49,6 +49,27 @@ details>summary::-webkit-details-marker{display:none}
 .why{margin-top:8px;color:var(--muted);font-size:14px}
 .why li{margin:4px 0}
 .why ul{margin:8px 0 0;padding-left:18px}
+.why[open]>summary{color:var(--text)}
+.an{margin-top:4px;font-size:14px}
+.an h4{font-size:13px;font-weight:600;color:var(--text);margin:16px 0 6px}
+.an ul{margin:0;padding-left:18px;color:var(--muted)}
+.an li{margin:4px 0}
+.an li b{color:var(--text);font-weight:600}
+.verdict{font-size:15px;color:var(--muted);margin-top:8px}
+.verdict b{color:var(--text)}
+.verdict.pos b,.meta.pos{color:var(--good)}
+.verdict.warn b,.meta.warn,.warnt{color:var(--warn)}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:8.5em 1fr 4em;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--raised);overflow:hidden}
+.bar i b{display:block;height:100%;background:var(--muted)}
+.an p+p{margin-top:6px}
+.bar.pay i b{background:var(--text)}
+.bar em{font-style:normal;text-align:right;color:var(--text)}
+.list>li.opt{display:block;padding:0}
+.opt>details>summary{display:flex;justify-content:space-between;gap:12px;padding:12px 0}
+.opt>details[open]{padding-bottom:16px}
+.opt .r .meta{font-size:13px}
 .more{margin-top:28px;border-top:1px solid var(--line)}
 .more>summary{display:flex;justify-content:space-between;align-items:center;min-height:52px;font-weight:600}
 .more>summary::after{content:"";width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:4px}
@@ -84,7 +105,7 @@ input{display:block;width:100%;margin-top:6px;min-height:48px;border:1px solid v
 <div id="chart"></div>
 <h2 id="pendH">Pendientes</h2><ul class="list" id="pend"></ul>
 <h2 id="histH">Historial</h2><ul class="list" id="hist"></ul>
-<details class="more" id="breakBox"><summary>Desglose</summary><div id="breaks"></div></details>
+<details class="more" id="breakBox" open><summary>Tu criterio frente al de la app</summary><div id="breaks"></div></details>
 <details class="more"><summary>Banca y copia de seguridad</summary>
   <form id="bankForm"><div class="fields" style="grid-template-columns:1fr;margin-top:4px"><label class="f">Banca inicial (€)<input id="banca" name="banca" inputmode="decimal" autocomplete="off"></label></div>
     <button type="submit" class="btn quiet">Guardar banca</button></form>
@@ -305,8 +326,12 @@ function render() {
   $('histH').hidden = !hist.length && !pend.length ? false : !hist.length;
   $('hist').innerHTML = hist.map(betRow).join('')
     || (pend.length ? '' : '<li class="meta" style="display:block">Aún no has guardado apuestas. En <a href="index.html">Hoy</a>, pulsa «Ya la he apostado» después de apostar.</li>');
-  $('breakBox').hidden = st.length < 5;
-  $('breaks').innerHTML = st.length < 5 ? '' : breakdown(st, 'mercado', 'Por mercado', mktLabel) + breakdown(st, 'nota', 'Por nota', k => `Nota ${k}`);
+  // Validación: cómo van las recomendadas frente a las que eliges tú (aceptables o solo del modelo)
+  const CATN = {recomendada: 'Recomendadas por la app', mercado: 'Aceptables (mercado, bajo el mínimo)', modelo: 'Dudosas (solo el modelo)'};
+  const withCat = st.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
+  $('breakBox').hidden = !st.length;
+  $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, 'categoria', 'Por tipo', k => CATN[k] || k)
+    + (st.length >= 5 ? breakdown(st, 'mercado', 'Por mercado', mktLabel) : '');
   if (document.activeElement !== $('banca')) $('banca').value = dec(store.banca_inicial);
 }
 
