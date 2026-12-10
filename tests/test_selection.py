@@ -90,7 +90,7 @@ def test_bankroll_and_phases():
     bets = _ledger([1.0, 1.0, -1.0, -1.0, -1.0])
     bank = bankroll_state(bets, 10.0)
     assert bank["actual"] == pytest.approx(9.0) and bank["maximo"] == pytest.approx(12.0)
-    assert phase(bets, bank, RULES)["notas"] == ("A",)  # validación
+    assert phase(bets, bank, RULES)["notas"] == ("A", "B")  # validación
 
     grown = _ledger([0.1] * 60, clv=0.02)
     assert phase(grown, bankroll_state(grown, 10.0), RULES)["notas"] == ("A", "B")

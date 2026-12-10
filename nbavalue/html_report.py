@@ -252,7 +252,7 @@ function renderTop() {
   $('kpis').innerHTML = [
     kpi(eur(b.actual), `Banca · inicial ${eur(b.inicial)}`),
     kpi(eur(b.en_juego), 'En juego ahora'),
-    kpi(m ? `${m[1]}/${m[2]}` : esc(f.notas.join('+')), m ? 'Validación (solo nota A)' : 'Notas permitidas',
+    kpi(m ? `${m[1]}/${m[2]}` : esc(f.notas.join('+')), m ? `Validación (notas ${esc(f.notas.join(' y '))})` : 'Notas permitidas',
         m ? `<div class="bar"><i style="width:${Math.min(100, m[1] / m[2] * 100)}%"></i></div>` : ''),
     kpi(cards.length, 'Partidos analizados'),
     kpi(value.length, 'Selecciones no descartadas'),

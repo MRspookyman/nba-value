@@ -208,7 +208,10 @@ def implied_dist(base: CountDist, line: float, p_over: float) -> CountDist:
 
 def market_anchor(book_markets: dict, markets: dict[str, dict], pkey: str, stat: str,
                   max_overround: float) -> tuple[float, float] | None:
-    """Línea principal del jugador (over/under con ambos lados): (línea, P(over) sin margen) más cercana al 50 %."""
+    """Línea principal del jugador (over/under con ambos lados): (línea, P(over) sin margen) más cercana al 50 %.
+
+    Solo valen líneas con P(over) entre ANCHOR_MIN_P y 1 − ANCHOR_MIN_P: una línea de cola (p. ej. 9.5 rebotes al
+    6 %) apenas dice nada de la media, y forzar la media a reproducirla dispara las probabilidades del resto."""
     best = None
     for mid, mk in book_markets.items():
         cat = markets.get(mid)
@@ -222,7 +225,8 @@ def market_anchor(book_markets: dict, markets: dict[str, dict], pkey: str, stat:
             continue
         over_oid = next(str(o["outcomeId"]) for o in cat["outcomes"] if o["outcomeName"] == "Over")
         p = fair.get(over_oid)
-        if p is not None and (best is None or abs(p - 0.5) < abs(best[1] - 0.5)):
+        if p is not None and ANCHOR_MIN_P <= p <= 1 - ANCHOR_MIN_P \
+                and (best is None or abs(p - 0.5) < abs(best[1] - 0.5)):
             best = (spec.line, p)
     return best
 
@@ -237,6 +241,10 @@ BOOK_MAX_OVERROUND = 1.15  # bet365: ~1.07 en líneas principales, más en las a
 # coincide (± THIN_REF_MAX_GAP) con la de la propia casa sin margen en esa misma línea; si se aleja, se ignoran.
 THIN_REFS = ("kalshi", "polymarket")
 THIN_REF_MAX_GAP = 0.03
+# Una cuota ≤ 1.02 en un lado es una orden de relleno (bolsas y mercados de predicción) o una línea ya decidida:
+# hace que el margen parezca razonable (14.7 + 1.01 suma 1.058) sin que haya precio real del otro lado.
+FILLER_PRICE = 1.02
+ANCHOR_MIN_P = 0.25
 
 
 def is_thin_ref(slug: str) -> bool:
@@ -254,7 +262,7 @@ def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
     prices: dict[str, float] = {}
     for oid, oc in ref_market.get("outcomes", {}).items():
         pl = (oc.get("players") or {}).get(player_key)
-        if pl and pl.get("active") and pl.get("price", 0) > 1:
+        if pl and pl.get("active") and pl.get("price", 0) > FILLER_PRICE:
             prices[oid] = pl["price"]
     if len(prices) != len(catalog["outcomes"]) or len(prices) < 2:
         return None

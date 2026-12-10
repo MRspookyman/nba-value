@@ -324,3 +324,25 @@ def test_overtime_is_not_counted_twice(run):
     reg, _, _ = _slot_dist(ctx, MarketSpec("total", "game", False, 225))
     assert sum(full.values()) == pytest.approx(ctx.pred.home_pts + ctx.pred.away_pts)
     assert sum(reg.values()) < sum(full.values())
+
+
+def test_filler_tail_quote_cannot_anchor_player_mean():
+    # Caso real (Polymarket, rebotes de Jalen Suggs): 9.5 a 14.7 con relleno 1.01 en el Under suma 1.058 y pasaba
+    # por mercado líquido; anclar la media en esa cola daba P(5+) = 67 % frente al ~43 % de bet365.
+    from nbavalue.value import REF_MAX_OVERROUND, market_anchor
+
+    def cat(line):
+        return {"playerProp": True, "marketType": "playertotals-rebounds", "period": "result", "handicap": line,
+                "marketName": "Over Under Player Rebounds (incl. overtime)",
+                "outcomes": [{"outcomeId": 1, "outcomeName": "Over"}, {"outcomeId": 2, "outcomeName": "Under"}]}
+
+    def quote(over, under):
+        return {"outcomes": {"1": {"players": {"7": {"price": over, "active": True}}},
+                             "2": {"players": {"7": {"price": under, "active": True}}}}}
+
+    catalog = {"95": cat(9.5), "75": cat(7.5), "45": cat(4.5)}
+    tail_only = {"95": quote(14.706, 1.01), "75": quote(5.2, 1.22)}  # 7.5: margen 1.01 pero P(over) 19 %
+    assert market_anchor(tail_only, catalog, "7", "rebounds", REF_MAX_OVERROUND) is None
+    with_main = {**tail_only, "45": quote(1.95, 2.00)}
+    line, p = market_anchor(with_main, catalog, "7", "rebounds", REF_MAX_OVERROUND)
+    assert line == 4.5 and p == pytest.approx(devig([1.95, 2.00])[0])

@@ -167,7 +167,7 @@ def phase(bets: pd.DataFrame, bank: dict, rules: Rules) -> dict:
     s = summary(bets) if not bets.empty else {"clv": None, "roi": 0.0, "beneficio": 0.0, "beneficio_esperado": 0.0}
     reviews = []
     if n < rules.validation_bets:
-        allowed, name = ("A",), f"Validación: {n}/{rules.validation_bets} apuestas liquidadas, solo nota A"
+        allowed, name = ("A", "B"), f"Validación: {n}/{rules.validation_bets} apuestas liquidadas, notas A y B"
     elif s["clv"] is not None and s["clv"] < 0:
         allowed, name = ("A",), "Consolidación: CLV negativo, se mantiene solo nota A"
     else:

@@ -127,8 +127,8 @@ De las selecciones permitidas por la fase actual, `report` elige las mejores (no
 El plan sale arriba en la consola y en la página. El botón "Guardar apuesta" copia el comando con el stake del plan, y `bet add <id>` sin `--stake` también usa ese stake.
 
 ### 3. Fases y revisiones (sin reducciones automáticas)
-1. **Validación** (las primeras `VALIDATION_BETS` = 50 apuestas liquidadas): solo nota A.
-2. **Crecimiento**: se abre a A y B si el CLV medio no es negativo; si es negativo, se sigue solo con A.
+1. **Validación** (las primeras `VALIDATION_BETS` = 50 apuestas liquidadas): notas A y B. La B ya exige que la referencia vea valor por sí sola, así que entra en la validación para medir su CLV desde el principio.
+2. **Crecimiento**: siguen A y B si el CLV medio no es negativo; si es negativo (**consolidación**), solo A.
 3. **Revisiones** (avisos ⚑, nunca cambian los stakes):
    - caída del 30 % desde el máximo de la banca;
    - resumen cada 50 apuestas;
