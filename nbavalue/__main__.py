@@ -192,7 +192,7 @@ def cmd_report(cfg: Config, args) -> None:
     meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {bet_slug} frente a {ref_label or 'solo modelo'} "
             f"| {len(ctxs)} partidos | {len(df)} cuotas analizadas")
     html = write_html(df, out.with_suffix(".html"), meta, min_ev, cfg.max_odds, bet_slug, cards,
-                      {"banca": bank, "fase": ph, "kelly": cfg.kelly_fraction})
+                      {"banca": bank, "fase": ph, "kelly": cfg.kelly_fraction, "peso_modelo": cfg.model_weight})
     shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, enlazada desde el panel de apuestas
 
     _print_plan(plan, bank, ph)

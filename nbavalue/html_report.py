@@ -137,6 +137,7 @@ input[type=range]{accent-color:var(--ball)}
 .pick .evp{display:inline-block;margin-top:4px;border-radius:999px;padding:1px 8px;font:700 14px "Barlow Condensed",sans-serif}
 .evp.pos{background:var(--edge-soft);color:var(--edge)}.evp.neg{background:var(--short-soft);color:var(--short)}
 .pick .stk{font-size:12px;color:var(--muted);margin-top:3px}
+.pick .prob{font:700 16px/1 "Barlow Condensed",sans-serif;margin-top:4px}.pick .prob small{font:500 11px system-ui,sans-serif;color:var(--muted);margin-left:3px}
 .pick .full{grid-column:2/-1}
 .inplan{font-size:11px;font-weight:700;color:#fff;background:var(--ball);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:2px}
 .empty{background:var(--sheet);border:1px dashed var(--line);border-radius:14px;padding:22px;margin-top:16px;color:var(--muted)}
@@ -177,10 +178,17 @@ __NOTICE__
     <button type="button" data-view="game" aria-pressed="true">Por partido</button>
     <button type="button" data-view="rank" aria-pressed="false">Ranking</button>
   </span>
+  <span class="seg" role="group" aria-label="Ordenar (hasta dos criterios a la vez)" id="sort"
+        title="Ordena por uno o dos criterios: el primero manda y el segundo desempata. Toca otra vez para invertir y una tercera para quitarlo.">
+    <button type="button" data-k="score" aria-pressed="true">Nota</button>
+    <button type="button" data-k="p" aria-pressed="false">Probabilidad</button>
+    <button type="button" data-k="cuota" aria-pressed="false">Cuota</button>
+    <button type="button" data-k="EV" aria-pressed="false">EV</button>
+  </span>
   <input id="q" type="search" placeholder="Equipo, jugador o mercado" aria-label="Buscar">
 </div>
 <div id="out"></div>
-<p class="foot">Barra de probabilidad: <b>relleno</b> = probabilidad estimada (modelo + mercado), <b>raya negra</b> = la que paga la casa con su cuota,
+<p class="foot">Barra de probabilidad: <b>relleno</b> = probabilidad media de que ocurra (modelo y mercado ponderados), <b>raya negra</b> = la que paga la casa con su cuota,
 <span style="color:var(--ball)">●</span> modelo, <span style="color:#6C5CE7">●</span> mercado sin margen. Si el relleno pasa de la raya, la cuota paga más de lo que vale.
 Las apuestas tienen riesgo: el modelo no está demostrado frente al mercado (ver README).</p>
 </main>
@@ -192,7 +200,27 @@ const rows = JSON.parse(document.getElementById('data').textContent);
 const cards = JSON.parse(document.getElementById('cards').textContent);
 const planInfo = JSON.parse(document.getElementById('planinfo').textContent);
 const $ = id => document.getElementById(id);
-const state = {view: 'game', src: new Set(['modelo+ref', 'modelo+casa', 'ref']), grades: new Set(['A', 'B', 'C'])};
+const state = {view: 'game', src: new Set(['modelo+ref', 'modelo+casa', 'ref']), grades: new Set(['A', 'B', 'C']),
+               sort: [{k: 'score', d: -1}]};
+const SORT_LABEL = {score: 'Nota', p: 'Probabilidad', cuota: 'Cuota', EV: 'EV'};
+// Con dos criterios, el primero se compara a la precisión que se muestra (probabilidad en % entero, EV en 0,1 %)
+// para que el segundo desempate de verdad: «probabilidad y cuota a la vez».
+const sortVal = (r, k, coarse) => k === 'p' ? (coarse ? Math.round(r.p * 100) : r.p)
+  : k === 'EV' ? (coarse ? Math.round(r.EV * 1000) : r.EV) : r[k];
+function byOrder(a, b) {
+  for (const [i, {k, d}] of state.sort.entries()) {
+    const coarse = i < state.sort.length - 1, x = sortVal(a, k, coarse), y = sortVal(b, k, coarse);
+    if (x !== y) return d * (x - y);
+  }
+  return b.score - a.score || b.EV - a.EV;
+}
+function sortButtons() {
+  for (const b of $('sort').querySelectorAll('button')) {
+    const i = state.sort.findIndex(s => s.k === b.dataset.k);
+    b.setAttribute('aria-pressed', i >= 0);
+    b.textContent = SORT_LABEL[b.dataset.k] + (i < 0 ? '' : (state.sort[i].d < 0 ? ' ↓' : ' ↑') + (state.sort.length > 1 ? ` ${i + 1}` : ''));
+  }
+}
 const pct = (x, d = 0) => x == null ? '–' : (x * 100).toFixed(d) + '%';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const srcLabel = r => r.fuente === 'modelo' ? 'modelo' : (r.fuente.startsWith('modelo') ? 'modelo + ' : '') + r.casa_ref;
@@ -209,14 +237,22 @@ const homeCol = (a, h) => Math.hypot(...rgb(col(a)).map((v, i) => v - rgb(col(h)
   ? `color-mix(in srgb, ${col(h)} 40%, #ffffff)` : col(h);
 const logo = t => `<span class="logo" style="--c:${col(t)}">${esc(t)}</span>`;
 
+// Probabilidad media de que ocurra: la que usa la app para el EV, media ponderada del modelo y del mercado.
+function probTitle(r) {
+  const w = planInfo.peso_modelo ?? 0;
+  if (r.p_modelo != null && r.p_ref != null)
+    return `Probabilidad media de que ocurra: ${pct(w, 0)} modelo (${pct(r.p_modelo, 1)}) + ${pct(1 - w, 0)} mercado (${pct(r.p_ref, 1)})`;
+  return `Probabilidad de que ocurra según ${r.p_ref != null ? 'el mercado' : 'el modelo'}`;
+}
+
 function meter(r) {
   const imp = 1 / r.cuota, p = r.p;
   const marks = [r.p_modelo != null ? `<i class="m" style="left:${(r.p_modelo * 100).toFixed(1)}%" title="Modelo ${pct(r.p_modelo, 1)}"></i>` : '',
                  r.p_ref != null ? `<i class="r" style="left:${(r.p_ref * 100).toFixed(1)}%" title="Mercado ${pct(r.p_ref, 1)}"></i>` : ''];
-  return `<div class="meter" role="img" aria-label="Probabilidad ${pct(p, 1)} frente a ${pct(imp, 1)} que paga la casa">
+  return `<div class="meter" role="img" aria-label="Probabilidad media ${pct(p, 1)} frente a ${pct(imp, 1)} que paga la casa">
     <div class="fill ${p < imp ? 'neg' : ''}" style="width:${(p * 100).toFixed(1)}%"></div>
     <i style="left:${(imp * 100).toFixed(1)}%" title="La casa paga como ${pct(imp, 1)}"></i>${marks.join('')}</div>
-    <div class="mlegend"><span>Estimada <b>${pct(p, 1)}</b></span><em class="bk" style="--c:var(--ink)">paga ${pct(imp, 1)}</em>
+    <div class="mlegend"><span title="${esc(probTitle(r))}">Prob. media <b>${pct(p, 1)}</b></span><em class="bk" style="--c:var(--ink)">paga ${pct(imp, 1)}</em>
     ${r.p_modelo != null ? `<em style="--c:var(--ball)">modelo ${pct(r.p_modelo, 1)}</em>` : ''}
     ${r.p_ref != null ? `<em style="--c:#6C5CE7">${esc(r.casa_ref || 'mercado')} ${pct(r.p_ref, 1)}</em>` : ''}</div>`;
 }
@@ -238,7 +274,7 @@ function ticket(r) {
     <div class="t-sel">${esc(r.seleccion)}</div><div class="mkt">${esc(r.mercado)}</div>
     ${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}
     <div class="nums"><div><b>${r.cuota.toFixed(2)}</b><span>cuota</span></div><div class="ev"><b>${r.EV >= 0 ? '+' : ''}${(r.EV * 100).toFixed(1)}%</b><span>EV</span></div>
-      <div><b>${eur(r.stake_plan)}</b><span>stake</span></div><div><b>${pct(r.p)}</b><span>acierto</span></div></div>
+      <div><b>${eur(r.stake_plan)}</b><span>stake</span></div><div title="${esc(probTitle(r))}"><b>${pct(r.p)}</b><span>prob. media</span></div></div>
     ${meter(r)}${whyHtml(r)}${saveBtn(r)}</article>`;
 }
 
@@ -267,8 +303,9 @@ function renderTop() {
     return;
   }
   const total = picks.reduce((s, r) => s + r.stake_plan, 0), gain = picks.reduce((s, r) => s + r.stake_plan * r.EV, 0);
+  const pMean = picks.reduce((s, r) => s + r.p, 0) / picks.length;
   $('plan').innerHTML = `<div class="tickets">${picks.sort((a, c) => c.score - a.score).map(ticket).join('')}</div>
-    <p class="mkt" style="margin-top:10px">${picks.length} apuestas · ${eur(total)} en total · ganancia esperada ${gain >= 0 ? '+' : ''}${eur(gain)}</p>`;
+    <p class="mkt" style="margin-top:10px">${picks.length} apuestas · ${eur(total)} en total · ganancia esperada ${gain >= 0 ? '+' : ''}${eur(gain)} · probabilidad media de acierto ${pct(pMean)}</p>`;
 }
 
 function cmpRow(label, a, h, key, fmt = v => v) {
@@ -321,6 +358,7 @@ function pickHtml(r, withGame) {
       <div class="mkt">${esc(r.mercado)} · <span class="hide-sm">${esc(srcLabel(r))}</span></div>
       ${r.contexto ? `<div class="ctx">${esc(r.contexto)}</div>` : ''}${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}</div>
     <div class="right"><div class="odds">${r.cuota.toFixed(2)}</div><span class="evp ${r.EV >= 0 ? 'pos' : 'neg'}">${r.EV >= 0 ? '+' : ''}${(r.EV * 100).toFixed(1)}%</span>
+      <div class="prob" title="${esc(probTitle(r))}">${pct(r.p)}<small>prob. media</small></div>
       <div class="stk">${stakeOf(r) > 0 ? 'stake ' + eur(stakeOf(r)) : 'sin stake'}</div></div>
     <div class="full">${meter(r)}${whyHtml(r)}${saveBtn(r)}</div></div>`;
 }
@@ -331,8 +369,9 @@ function render() {
   $('oddsOut').textContent = (+$('odds').value).toFixed(1);
   const vis = rows.filter(r => r.EV >= minEv && r.cuota <= maxOdds && state.src.has(r.fuente) && state.grades.has(r.nota)
     && (!q || `${r.partido} ${r.seleccion} ${r.mercado}`.toLowerCase().includes(q)))
-    .sort((a, b) => b.score - a.score || b.EV - a.EV);
-  $('selSub').textContent = `${vis.length} con estos filtros`;
+    .sort(byOrder);
+  $('selSub').textContent = vis.length
+    ? `${vis.length} con estos filtros · probabilidad media ${pct(vis.reduce((s, r) => s + r.p, 0) / vis.length)}` : '0 con estos filtros';
   if (!vis.length) { $('out').innerHTML = '<div class="empty">Ninguna selección cumple los filtros. Baja el EV mínimo o activa más notas.</div>'; return; }
   if (state.view === 'rank') { $('out').innerHTML = `<div class="group">${vis.map(r => pickHtml(r, true)).join('')}</div>`; return; }
   const byGame = new Map();
@@ -358,6 +397,18 @@ $('view').addEventListener('click', e => {
   for (const x of $('view').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b);
   render();
 });
+$('sort').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = state.sort.findIndex(s => s.k === b.dataset.k);
+  if (i < 0) {
+    if (state.sort.length === 1 && state.sort[0].k === 'score') state.sort = [];  // el orden por defecto se sustituye
+    state.sort.push({k: b.dataset.k, d: -1}); if (state.sort.length > 2) state.sort.shift();
+  }
+  else if (state.sort[i].d < 0) state.sort[i].d = 1;
+  else { state.sort.splice(i, 1); if (!state.sort.length) state.sort.push({k: 'score', d: -1}); }
+  sortButtons(); render();
+});
+sortButtons();
 renderTop();
 $('games').innerHTML = cards.map(gameCard).join('') || '<div class="empty">No hay partidos en el horizonte del informe.</div>';
 render();
