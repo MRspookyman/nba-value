@@ -31,8 +31,14 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 
 La página está pensada para el móvil y tiene dos pestañas abajo:
 
-- **Hoy:** solo las apuestas del plan, cada una con cuota (y la mínima aceptable), importe, lo que ganarías y el botón «Ya la he apostado». Si no hay plan, lo dice y muestra la próxima revisión. Debajo, plegados, los partidos del día con el favorito del modelo.
-- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y, plegados, el desglose y la copia de seguridad.
+- **Hoy:** la app recomienda, pero decides tú.
+  - **Recomendadas:** las apuestas del plan, con cuota (y la mínima aceptable), importe y lo que ganarías.
+  - **El mercado ve algo de valor:** Betfair ve EV ≥ 0 pero por debajo del mínimo («Aceptable»).
+  - **Solo las ve el modelo:** el modelo ve EV ≥ 5 % y no se aleja más de 15 puntos del mercado («Dudosa»; en el backtest estas pierden).
+  - Solo partido completo y props, una línea por lado de cada mercado, hasta 5 por partido y 60 en total.
+  - Cada una se despliega con **en qué se basa**: probabilidad según Betfair, bet365 sin margen, el modelo y la que paga la cuota; la predicción del partido frente a la línea; balance, últimos 10, ataque/defensa/ritmo y bajas de los dos equipos; los motivos a favor y en contra; el resultado del backtest para ese tipo de apuesta y **tu propio historial** con ese tipo.
+  - Cualquiera se puede guardar con «Ya la he apostado».
+- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de las recomendadas, aceptables y dudosas que apostaste), más la copia de seguridad.
 
 ## Registro de apuestas (en tu navegador)
 
@@ -44,7 +50,7 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
   - ganador con la oferta +20 activa: si se pierde, se mira la ventaja máxima del equipo en la jugada a jugada y se da por ganada si llegó a +20.
   Los mercados que no se saben liquidar (props, cuartos, primera canasta) se liquidan a mano en la propia página.
 - **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los mercados de ganador, hándicap y total de partido completo; la página la compara con tu cuota.
-- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; con 5 o más apuestas terminadas, el desglose por mercado y por nota.
+- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo de recomendación y, con 5 o más apuestas terminadas, por mercado.
 - `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.
 
 ## Ejecución en local (opcional)

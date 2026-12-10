@@ -216,7 +216,7 @@ def _page_state(cfg: Config, min_ev: float) -> dict:
     """Reglas de la banca que usa la página (la banca real del usuario está en su navegador)."""
     return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
             "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
-            "peso_modelo": cfg.model_weight, "min_ev": min_ev}
+            "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds}
 
 
 def _empty_index(cfg: Config, book: str, cards: list[dict]) -> None:

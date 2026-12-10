@@ -10,7 +10,7 @@ import subprocess
 import pandas as pd
 import pytest
 
-from nbavalue.html_report import write_bets_page, write_html
+from nbavalue.html_report import candidates, write_bets_page, write_html
 
 STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25, "validation_bets": 50,
          "peso_modelo": 0.35, "min_ev": 0.02}
@@ -36,18 +36,37 @@ def _embedded(html: str, script_id: str):
     return json.loads(re.search(rf'<script id="{script_id}" type="application/json">(.*?)</script>', html, re.S)[1])
 
 
-def test_report_embeds_only_plan_picks_and_state(tmp_path):
+def test_report_embeds_candidates_and_state(tmp_path):
     df = pd.DataFrame([_pick("aaa111", "A", 3.5), _pick("bbb222", "B", float("nan")),
                        {**_pick("ccc333", "X", float("nan")), "EV": -0.05}])
     html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE).read_text(
         encoding="utf-8")
     rows = {r["id"]: r for r in _embedded(html, "data")}
-    assert set(rows) == {"aaa111"}  # la página solo lleva el plan del día
-    assert C4_FIELDS <= set(rows["aaa111"])
+    assert set(rows) == {"aaa111"}  # las tres son la misma selección: se queda la del plan
+    assert C4_FIELDS <= set(rows["aaa111"]) and rows["aaa111"]["categoria"] == "recomendada"
     assert rows["aaa111"]["stake_plan"] == 3.5
-    assert json.loads(rows["aaa111"]["liquidacion"])["kind"] == "moneyline"
     assert _embedded(html, "planinfo") == STATE
-    assert "nbavalue.v1" in html and "Actualizado" in html and "'10/12 16:30'" in html
+    assert "nbavalue.v1" in html and "'10/12 16:30'" in html
+
+
+def test_candidates_classify_and_drop_noise():
+    def row(pid, sel, cuota, p_ref, p_modelo, mercado="Over Under (incl. overtime)", fuente="modelo+ref", stake=None,
+            kind="total", period="game"):
+        r = _pick(pid, "X", stake, kind=kind, outcome=sel.split()[0])
+        info = {**json.loads(r["liquidacion"]), "period": period}
+        return {**r, "seleccion": sel, "mercado": mercado, "cuota": cuota, "p_ref": p_ref, "p_modelo": p_modelo,
+                "p_extra": 0.0, "fuente": fuente, "score": 40, "liquidacion": json.dumps(info)}
+    df = pd.DataFrame([
+        row("plan", "Under 215.5", 2.04, 0.505, 0.37, stake=0.15),
+        row("mkt", "Over 220.5", 2.10, 0.48, 0.50, mercado="Handicap (incl. overtime)"),      # Betfair ve +0,8 %
+        row("mod", "Over 111.5", 2.00, 0.47, 0.56, mercado="Over Under Team 1 (incl. overtime)"),  # solo el modelo: +12 %
+        row("mod2", "Over 112.5", 2.10, 0.44, 0.53, mercado="Over Under Team 1 (incl. overtime)"),  # misma idea, otra línea
+        row("far", "Over 230.5", 3.00, 0.30, 0.50, mercado="Winner (incl. overtime)"),        # modelo a 20 puntos del mercado
+        row("q1", "Over 55.5", 2.00, 0.45, 0.60, mercado="Over Under First Quarter", period="q1"),  # cuarto: fuera
+        row("bad", "Under 230.5", 1.80, 0.40, 0.45, mercado="Over Under Team 2 (incl. overtime)"),  # nadie ve valor
+    ])
+    got = candidates(df).set_index("id")["categoria"].to_dict()
+    assert got == {"plan": "recomendada", "mkt": "mercado", "mod": "modelo"}
 
 
 def test_bets_page_has_no_python_data(tmp_path):
