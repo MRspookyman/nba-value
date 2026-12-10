@@ -67,6 +67,15 @@ details>summary::-webkit-details-marker{display:none}
 .verdict b{color:var(--text)}
 .verdict.pos b,.meta.pos{color:var(--good)}
 .verdict.warn b,.meta.warn,.warnt{color:var(--warn)}
+.meta.neg{color:var(--bad)}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
+.tag i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.tag.pos{color:var(--good)}.tag.warn{color:var(--warn)}.tag.neg{color:var(--bad)}
+.sig{list-style:none;padding:0!important}
+.sig li{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.sig li svg{flex:none;margin-top:1px}
+.sig li.pos{color:var(--good)}.sig li.neg{color:var(--bad)}
+.sig li span{color:var(--text)}
 .bars{display:grid;gap:6px}
 .bar{display:grid;grid-template-columns:8.5em 1fr 4em;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .bar i{display:block;height:8px;border-radius:4px;background:var(--raised);overflow:hidden}
@@ -110,6 +119,7 @@ _ICONS = {
     "ok": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg>',
     "aviso": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>',
     "fuera": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    "alto": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg>',
 }
 
 
@@ -212,6 +222,7 @@ function newBet(r, cuota, stake) {
           p_extra: r.p_extra || 0, p_push: r.p_push || 0, ev: evAt(r, cuota), nota: r.nota, score: r.score,
           fuente: r.fuente, liquidacion: r.liquidacion, fixture_id: r.fixture_id, market_id: r.market_id,
           outcome_id: r.outcome_id, game_id: r.game_id, inicio_utc: r.inicio_utc, categoria: r.categoria || 'recomendada',
+          semaforo: light(r),
           creada: new Date().toISOString(),
           estado: 'pendiente', beneficio: null, cuota_cierre: null, detalle: ''};
 }
@@ -223,8 +234,8 @@ function persist(store) {
 // Lo que dice cada fuente: el veredicto de la app y en qué se basa. La decisión es tuya.
 const CAT = {
   recomendada: ['Recomendada', 'pos', 'La regla del plan: Betfair, por sí solo, ve una ventaja de al menos el mínimo frente a la cuota de bet365. En el backtest (nov–dic 2026) estas apuestas ganaron al cierre un +9 % de media en 19 casos: muestra pequeña.'],
-  mercado: ['Aceptable', '', 'El mercado de referencia ve algo de valor, pero menos que el mínimo del plan: el margen es tan pequeño que el ruido puede comérselo.'],
-  modelo: ['Dudosa', 'warn', 'Solo el modelo propio ve valor; el mercado no. En el backtest, apostar con el modelo contra bet365 perdió al cierre entre un −2,5 % y un −9,5 %: el mercado acierta más que el modelo.'],
+  mercado: ['Valor de mercado', '', 'El mercado de referencia ve algo de valor, pero menos que el mínimo del plan: el margen es tan pequeño que el ruido puede comérselo.'],
+  modelo: ['Solo modelo', 'warn', 'Solo el modelo propio ve valor; el mercado no. En el backtest, apostar con el modelo contra bet365 perdió al cierre entre un −2,5 % y un −9,5 %: el mercado acierta más que el modelo.'],
 };
 const sgn = (x, d = 1) => (x > 0 ? '+' : x < 0 ? '−' : '') + dec(Math.abs(x), d);
 const refName = r => r.casa_ref === 'betfair-ex' ? 'Betfair' : r.casa_ref && !String(r.casa_ref).startsWith('bet365') ? r.casa_ref : '';
@@ -269,18 +280,55 @@ function track(r) {
   const s = summarize(mine), w = mine.filter(b => b.estado === 'ganada').length;
   return `Tus apuestas «${CAT[r.categoria][0].toLowerCase()}»: ${w} de ${s.liquidadas - mine.filter(b => b.estado === 'devuelta').length} ganadas · ROI ${pctx(s.roi, 1)} · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}.`;
 }
+// Señales a favor (✓) y alarmas (⚠ leve, ⛔ grave) con su motivo, y un semáforo que las resume.
+const GAP_ALARM = 0.10, BOOK_GAP = 0.05;
+function signals(r) {
+  const good = [], bad = [], ref = refName(r), em = r.ev_mercado;
+  const gap = r.p_modelo != null && r.p_ref != null ? Math.abs(r.p_modelo - r.p_ref) : null;
+  const info = parseInfo(r.liquidacion) || {};
+  if (ref && em != null) {
+    if (em >= planInfo.min_ev) good.push(`${ref} ve una ventaja de ${sgn(em * 100)} %, por encima del mínimo del método (${dec(planInfo.min_ev * 100, 0)} %).`);
+    else if (em >= 0) good.push(`${ref} ve algo de ventaja (${sgn(em * 100)} %), aunque menos del mínimo del método.`);
+    else bad.push([2, `${ref} no ve ventaja (${sgn(em * 100)} %): el valor lo pone solo el modelo, y en el backtest eso pierde.`]);
+  } else bad.push([2, `No hay precio de Betfair para contrastar: solo se compara con ${BOOK}, que lleva su propio margen.`]);
+  if (gap != null && ref) {
+    if (gap > GAP_ALARM) bad.push([2, `El modelo (${pctx(r.p_modelo)}) y el mercado (${pctx(r.p_ref)}) se separan ${dec(gap * 100, 0)} puntos: lo normal es que al modelo le falte información (bajas, minutos).`]);
+    else if (gap <= 0.05) good.push(`El modelo coincide con el mercado (${dec(gap * 100, 0)} puntos de diferencia).`);
+  }
+  if (ref && ref !== 'Betfair') bad.push([1, `${ref} tiene poca liquidez: un precio suelto puede ser ruido.`]);
+  if (ref && r.p_casa != null && r.p_ref != null && Math.abs(r.p_ref - r.p_casa) > BOOK_GAP)
+    bad.push([1, `${ref} y ${BOOK} se separan ${dec(Math.abs(r.p_ref - r.p_casa) * 100, 0)} puntos: comprueba que la cuota sigue igual antes de apostar.`]);
+  if (r.cuota > 3.5) bad.push([1, `Cuota ${dec(r.cuota)} alta: los no favoritos suelen estar sobrevalorados y traen rachas largas.`]);
+  else if (r.cuota >= 1.5) good.push(`Cuota ${dec(r.cuota)}: varianza razonable.`);
+  const p = r.p_ref ?? r.p;
+  if (p < 0.25) bad.push([1, `Solo ocurre un ${pctx(p)} de las veces: espera rachas largas sin ganar.`]);
+  else if (p >= 0.45) good.push(`Ocurre un ${pctx(p)} de las veces según el mercado.`);
+  if (String(info.kind || '').startsWith('player')) bad.push([1, 'Apuesta de jugador: depende de sus minutos y su papel esa noche.']);
+  if (r.aviso) bad.push([2, `${r.aviso}: el partido puede cambiar si no juega.`]);
+  if (r.p_extra) good.push(`La oferta +20 de bet365 suma ${sgn(r.p_extra * r.cuota * 100)} % de ventaja.`);
+  return {good, bad};
+}
+const LIGHT = {buena: ['Buena', 'pos'], dudas: ['Con dudas', 'warn'], evitar: ['Evitar', 'neg']};
+function light(r, s = signals(r)) {
+  const serious = s.bad.filter(b => b[0] === 2).length, mild = s.bad.length - serious;
+  if (serious >= 2 || (serious && r.categoria === 'modelo')) return 'evitar';
+  if (serious || mild >= 2) return 'dudas';
+  return 'buena';
+}
+function lightTag(r) {
+  const s = signals(r), [label, cls] = LIGHT[light(r, s)];
+  return `<span class="tag ${cls}"><i></i>${label}${s.bad.length ? ` · ${s.bad.length} alarma${s.bad.length > 1 ? 's' : ''}` : ''}</span>`;
+}
 function analysis(r) {
-  const plain = t => t.replace(/betfair-ex/g, 'Betfair').replace(/bet365\.es/g, 'bet365');
-  const split = s => (s || '').split(' | ').filter(Boolean).map(plain);
-  const c = cardOf(r), pros = split(r.a_favor), cons = split(r.en_contra);
+  const c = cardOf(r), s = signals(r);
   const list = xs => `<ul>${xs.map(t => `<li>${t}</li>`).join('')}</ul>`;
+  const sig = `<ul class="sig">${s.bad.sort((a, b) => b[0] - a[0]).map(([lvl, t]) => `<li class="${lvl === 2 ? 'neg' : 'warnt'}">${lvl === 2 ? ICON.alto : ICON.aviso}<span>${esc(t)}</span></li>`).join('')}
+    ${s.good.map(t => `<li class="pos">${ICON.ok}<span>${esc(t)}</span></li>`).join('')}</ul>`;
   return `<div class="an">${verdict(r)}
+    <h4>Señales</h4>${sig}
     <h4>Probabilidad de que ocurra</h4>${bars(r)}
-    ${r.p_extra ? '<p class="meta" style="margin-top:8px">Incluye la oferta +20 de bet365: también cobras si llega a ir 20 arriba y pierde.</p>' : ''}
     ${c ? `<h4>El partido</h4>${list(gameLines(r, c))}` : ''}
     ${r.contexto ? `<h4>El jugador</h4><p class="meta">${esc(r.contexto)}</p>` : ''}
-    ${pros.length ? `<h4>A favor</h4>${list(pros.map(esc))}` : ''}
-    ${cons.length ? `<h4>En contra</h4>${list(cons.map(t => `<span class="warnt">${esc(t)}</span>`))}` : ''}
     <h4>Historial</h4><p class="meta">${esc(CAT[r.categoria][2])}</p><p class="meta">${esc(track(r))}</p></div>`;
 }
 // Importe sugerido: el del plan; si no, Kelly con la probabilidad del mercado (0 si el mercado no ve valor)
@@ -304,7 +352,7 @@ function pickCard(r) {
     <p class="meta">${esc(r.partido)} · ${esc(when(r.inicio_utc))}</p>
     <p class="sel">${esc(selLabel(r.seleccion))}</p>
     <p class="meta">${esc(mktLabel(r.mercado))}</p>
-    ${r.aviso ? `<p class="warn">${ICON.aviso}${esc(r.aviso)}</p>` : ''}
+    <p style="margin-top:10px">${lightTag(r)}</p>
     <div class="stats"><div><span>Cuota</span><b>${dec(r.cuota)}</b><span>mínima ${dec(minOdds(r))}</span></div>
       <div><span>Apuesta</span><b>${eur(stake)}</b></div>
       <div><span>Si gana</span><b class="pos">+${eur(stake * (r.cuota - 1))}</b></div></div>
@@ -314,12 +362,12 @@ function pickCard(r) {
 }
 
 function optionRow(r) {
-  const [label, cls] = CAT[r.categoria];
-  const ev = r.categoria === 'modelo' ? r.ev_modelo : r.ev_mercado, s = suggested(r);
+  const s = suggested(r), sig = signals(r), top = sig.bad.sort((a, b) => b[0] - a[0])[0];
   return `<li class="opt"><details><summary>
-      <div><b>${esc(selLabel(r.seleccion))}</b><p class="meta">${esc(r.partido)} · ${esc(when(r.inicio_utc))} · ${esc(mktLabel(r.mercado))}</p></div>
-      <div class="r"><b>${dec(r.cuota)}</b><p class="meta ${cls}">${label} ${sgn(ev * 100, 0)} %</p></div></summary>
-    ${r.aviso ? `<p class="warn">${ICON.aviso}${esc(r.aviso)}</p>` : ''}
+      <div><b>${esc(selLabel(r.seleccion))}</b><p class="meta">${esc(r.partido)} · ${esc(when(r.inicio_utc))} · ${esc(mktLabel(r.mercado))}</p>
+        <p class="meta" style="margin-top:4px">${lightTag(r)}</p>
+        <p class="meta ${top ? (top[0] === 2 ? 'neg' : 'warn') : 'pos'}" style="margin-top:2px">${esc(top ? top[1] : sig.good[0] || '')}</p></div>
+      <div class="r"><b>${dec(r.cuota)}</b><p class="meta">mercado ${r.ev_mercado == null ? '–' : sgn(r.ev_mercado * 100, 0) + ' %'}</p></div></summary>
     ${analysis(r)}
     <p class="meta" style="margin:12px 0">${s ? `Importe que sugeriría la app con su método: ${eur(s)}.`
       : r.ev_mercado > 0 ? `Con el método, el importe no llegaría al mínimo de ${eur(planInfo.min_stake)}. Si la apuestas, es decisión tuya.`
@@ -365,12 +413,15 @@ function render() {
         : 'Ninguna cuota de bet365 tiene ventaja suficiente frente a Betfair ahora mismo.'}</p>
       <p class="meta">Próxima revisión ${nextRun()}. Abajo tienes otras opciones para juzgar tú.</p></div>`);
   }
-  const others = rows.filter(r => !plan.has(r.id));
-  const groups = [['mercado', 'El mercado ve algo de valor', 'Por debajo del mínimo del método.'],
-                  ['modelo', 'Solo las ve el modelo', 'El mercado no las respalda: más riesgo.']];
+  // Otras opciones agrupadas por semáforo y, dentro, por la ventaja que ve el mercado
+  const others = rows.filter(r => !plan.has(r.id)).map(r => [r, light(r)])
+    .sort((a, b) => (b[0].ev_mercado ?? -9) - (a[0].ev_mercado ?? -9));
+  const groups = [['buena', 'Buenas', 'El mercado ve valor y no hay alarmas graves.'],
+                  ['dudas', 'Con dudas', 'Tienen alguna alarma: mira el motivo antes de decidir.'],
+                  ['evitar', 'Mejor evitar', 'Alarmas graves: casi siempre, solo el modelo ve valor.']];
   $('options').innerHTML = groups.map(([k, t, sub]) => {
-    const xs = others.filter(r => r.categoria === k || (k === 'mercado' && r.categoria === 'recomendada'));
-    return xs.length ? `<details class="more" ${k === 'mercado' ? 'open' : ''}><summary>${t} (${xs.length})</summary><p class="meta">${sub} Toca una para ver en qué se basa.</p>
+    const xs = others.filter(([, l]) => l === k).map(([r]) => r);
+    return xs.length ? `<details class="more" ${k === 'evitar' ? '' : 'open'}><summary>${t} (${xs.length})</summary><p class="meta">${sub} Toca una para ver en qué se basa.</p>
       <ul class="list">${xs.map(optionRow).join('')}</ul></details>` : '';
   }).join('');
   $('gamesSum').textContent = `Partidos de hoy (${cards.length})`;
@@ -721,10 +772,12 @@ function render() {
   $('hist').innerHTML = hist.map(betRow).join('')
     || (pend.length ? '' : '<li class="meta" style="display:block">Aún no has guardado apuestas. En <a href="index.html">Hoy</a>, pulsa «Ya la he apostado» después de apostar.</li>');
   // Validación: cómo van las recomendadas frente a las que eliges tú (aceptables o solo del modelo)
-  const CATN = {recomendada: 'Recomendadas por la app', mercado: 'Aceptables (mercado, bajo el mínimo)', modelo: 'Dudosas (solo el modelo)'};
+  const CATN = {recomendada: 'Recomendadas por la app', mercado: 'Valor de mercado (bajo el mínimo)', modelo: 'Solo el modelo'};
+  const LUZ = {buena: 'Semáforo verde (buenas)', dudas: 'Semáforo amarillo (con dudas)', evitar: 'Semáforo rojo (evitar)'};
   const withCat = st.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
   $('breakBox').hidden = !st.length;
   $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, 'categoria', 'Por tipo', k => CATN[k] || k)
+    + (st.some(b => b.semaforo) ? breakdown(st.filter(b => b.semaforo), 'semaforo', 'Por semáforo', k => LUZ[k] || k) : '')
     + (st.length >= 5 ? breakdown(st, 'mercado', 'Por mercado', mktLabel) : '');
   if (document.activeElement !== $('banca')) $('banca').value = dec(store.banca_inicial);
 }

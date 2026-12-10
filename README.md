@@ -33,12 +33,15 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
 
 - **Hoy:** la app recomienda, pero decides tú.
   - **Recomendadas:** las apuestas del plan, con cuota (y la mínima aceptable), importe y lo que ganarías.
-  - **El mercado ve algo de valor:** Betfair ve EV ≥ 0 pero por debajo del mínimo («Aceptable»).
-  - **Solo las ve el modelo:** el modelo ve EV ≥ 5 % y no se aleja más de 15 puntos del mercado («Dudosa»; en el backtest estas pierden).
-  - Solo partido completo y props, una línea por lado de cada mercado, hasta 5 por partido y 60 en total.
-  - Cada una se despliega con **en qué se basa**: probabilidad según Betfair, bet365 sin margen, el modelo y la que paga la cuota; la predicción del partido frente a la línea; balance, últimos 10, ataque/defensa/ritmo y bajas de los dos equipos; los motivos a favor y en contra; el resultado del backtest para ese tipo de apuesta y **tu propio historial** con ese tipo.
+  - **Otras opciones**, agrupadas por **semáforo** y ordenadas por la ventaja que ve el mercado:
+    - **Buenas** (verde): sin alarmas graves y como mucho una leve.
+    - **Con dudas** (amarillo): una alarma grave o dos leves.
+    - **Mejor evitar** (rojo): dos alarmas graves, o solo el modelo ve valor.
+    - Alarmas graves: Betfair no ve ventaja o no hay precio de Betfair; modelo y mercado se separan más de 10 puntos; un titular en duda. Leves: cuota por encima de 3,5; probabilidad por debajo del 25 %; Betfair y bet365 separados más de 5 puntos; apuesta de jugador; referencia poco líquida.
+  - Entran las que el mercado ve con EV ≥ 0 y las que solo ve el modelo con EV ≥ 5 % y a menos de 15 puntos del mercado. Solo partido completo y props, una línea por lado de cada mercado, hasta 5 por partido y 60 en total.
+  - Cada una muestra su semáforo y su alarma principal sin abrirla; al abrirla, **todas las señales** (✓ a favor, alarmas con su motivo), la probabilidad según Betfair, bet365 sin margen, el modelo y la que paga la cuota; la predicción del partido frente a la línea; balance, últimos 10, ataque/defensa/ritmo y bajas; el backtest de ese tipo de apuesta y **tu propio historial** con él.
   - Cualquiera se puede guardar con «Ya la he apostado».
-- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de las recomendadas, aceptables y dudosas que apostaste), más la copia de seguridad.
+- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado por tipo y por semáforo de lo que apostaste), más la copia de seguridad.
 
 ## Registro de apuestas (en tu navegador)
 
