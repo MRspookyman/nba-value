@@ -61,7 +61,7 @@ class LineupModel:
 
     @classmethod
     def from_nba_logs(cls, team_logs: pd.DataFrame, player_logs: pd.DataFrame, asof: pd.Timestamp) -> "LineupModel":
-        """Desde los game logs de nba_api (varias temporadas concatenadas)."""
+        """Desde los game logs de nba_data (ESPN; varias temporadas concatenadas)."""
         tl = team_logs.drop_duplicates(["GAME_ID", "TEAM_ID"])
         home = tl[tl["MATCHUP"].str.contains(" vs. ", regex=False)]
         away = tl[tl["MATCHUP"].str.contains(" @ ", regex=False)]

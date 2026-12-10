@@ -1,27 +1,25 @@
-"""CLI: python -m nbavalue {report,predict,ratings,account}"""
+"""CLI: python -m nbavalue {daily,report,predict,ratings,account,show,backtest,backtest-cuotas}"""
 
 from __future__ import annotations
 
 import argparse
 import shutil
-import subprocess
 import sys
 import webbrowser
 from pathlib import Path
 
 import pandas as pd
 
-from . import nba_data
-from .bets import PENDING, SETTLE_DELAY, STATUSES, BetBook, find_pick, linescores_loader, summary
+from . import cloud, nba_data
 from .config import Config, load_config
-from .html_report import write_bets_html, write_html
+from .html_report import write_bets_page, write_html
 from .injuries import build_injuries, fetch_injuries
 from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
 from .matchup import MatchupStats
 from .oddspapi import OddsPapi, OddsPapiError
 from .player_model import PlayerModel
 from .probability import norm_cdf
-from .selection import Rules, bankroll_state, daily_plan, grade_frame, phase
+from .selection import Rules, daily_plan, grade_frame
 from .store import Store
 from .team_model import GamePrediction, TeamModel
 from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, build_contexts, check_spread_sign,
@@ -42,7 +40,7 @@ def _models(cfg: Config, refresh: bool):
 
 
 def _lineups(cfg: Config, tlogs: pd.DataFrame, plogs: pd.DataFrame, asof) -> tuple[Lineups | None, str | None]:
-    """Modelo de alineaciones con la temporada actual y las dos anteriores (si stats.nba.com responde)."""
+    """Modelo de alineaciones con la temporada actual y las dos anteriores (si ESPN responde)."""
     try:
         past = nba_data.previous_seasons(cfg.season, LINEUP_PREV_SEASONS)
         all_t = pd.concat([nba_data.team_logs(cfg, season=s) for s in past] + [tlogs])
@@ -130,7 +128,9 @@ def cmd_report(cfg: Config, args) -> None:
             break
         print(f"[aviso] {slug} no tiene cuotas NBA ahora mismo")
     if bet_slug is None:
-        sys.exit("Ninguna casa principal tiene cuotas NBA disponibles en este momento.")
+        print("Ninguna casa principal tiene cuotas NBA disponibles en este momento.")
+        _empty_index(cfg, "bet365 no tiene cuotas NBA ahora mismo. Hoy no hay plan.")
+        return
 
     refs: list[tuple[str, list[dict]]] = []
     for wanted in ([] if args.no_ref else [s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()]):
@@ -156,8 +156,10 @@ def cmd_report(cfg: Config, args) -> None:
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
         stats.warnings.append(f"Convención de hándicap invertida detectada ({disagree} vs {agree}); se corrige el signo")
-    bank, rules, ph = _bank_state(cfg, store)
-    settings = ValueSettings(cfg.model_weight, cfg.kelly_fraction, bank["actual"], sign)
+    rules = _rules(cfg)
+    bank = {"actual": cfg.initial_bankroll, "en_juego": 0.0}  # banca nominal: la real está en el navegador
+    early = cfg.early_payout_until is not None and pd.Timestamp.now(tz=LOCAL_TZ).date() <= cfg.early_payout_until
+    settings = ValueSettings(cfg.model_weight, cfg.kelly_fraction, cfg.initial_bankroll, sign, early)
     now = pd.Timestamp.now(tz="UTC")
     ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
     df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
@@ -174,28 +176,25 @@ def cmd_report(cfg: Config, args) -> None:
     _print_injuries(cards)
     if df.empty:
         print("Sin cuotas que analizar.")
-        (cfg.reports_dir / "index.html").write_text(
-            f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f'<title>Apuestas con valor NBA</title><body style="font-family:system-ui;padding:24px">'
-            f'<h1>Apuestas con valor NBA</h1><p>{pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")}: '
-            f'bet365 no tiene cuotas NBA en las próximas {args.hours:g} h. Hoy no hay plan.</p>'
-            f'<p><a href="apuestas.html">Mis apuestas</a></p></body>', encoding="utf-8")
+        _empty_index(cfg, f"bet365 no tiene cuotas NBA en las próximas {args.hours:g} h. Hoy no hay plan.")
         return
 
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     df = grade_frame(df.sort_values("EV", ascending=False), rules)
-    plan = daily_plan(df, rules, bank, ph["notas"])
+    plan = daily_plan(df, rules, bank, ("A", "B"))
     df["stake_plan"] = plan["stake"].reindex(df.index)
     stamp = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
     out = cfg.reports_dir / f"value_{stamp}.csv"
     df.to_csv(out, index=False, encoding="utf-8-sig")
     meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {bet_slug} frente a {ref_label or 'solo modelo'} "
             f"| {len(ctxs)} partidos | {len(df)} cuotas analizadas")
-    html = write_html(df, out.with_suffix(".html"), meta, min_ev, cfg.max_odds, bet_slug, cards,
-                      {"banca": bank, "fase": ph, "kelly": cfg.kelly_fraction, "peso_modelo": cfg.model_weight})
-    shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, enlazada desde el panel de apuestas
+    state = {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
+             "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
+             "peso_modelo": cfg.model_weight, "min_ev": min_ev}
+    html = write_html(df, out.with_suffix(".html"), meta, min_ev, cfg.max_odds, bet_slug, cards, state)
+    shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, la que se publica en docs/
 
-    _print_plan(plan, bank, ph)
+    _print_plan(plan, cfg.initial_bankroll)
     view = df if args.all else df[(df["EV"] >= min_ev) & (df["cuota"] <= cfg.max_odds)]
     # Sin ninguna probabilidad de mercado el EV depende solo del modelo (no ve lesiones ni minutos): se ocultan
     # salvo que se pidan con --source modelo.
@@ -210,35 +209,31 @@ def cmd_report(cfg: Config, args) -> None:
         cols = ["id", "nota", "score", "partido", "mercado", "seleccion", "cuota", "p", "EV", "stake", "fuente",
                 "casa_ref", "aviso"]
         print(view[cols].to_string(index=False, formatters={"p": pct, "EV": pct, "cuota": lambda x: f"{x:.2f}"}))
-    print("\nPara guardar una apuesta: python -m nbavalue bet add <id> [--stake <€>] [--odds <cuota real>]")
+    print("\nLas apuestas se guardan desde la página publicada (botón de cada selección, registro en el navegador)")
     print(f"\nInforme completo: {html}  (CSV: {out})")
     if not args.no_open:
         webbrowser.open(html.resolve().as_uri())
 
 
+def _empty_index(cfg: Config, msg: str) -> None:
+    (cfg.reports_dir / "index.html").write_text(
+        f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+        f'<title>Apuestas con valor NBA</title><body style="font-family:system-ui;padding:24px">'
+        f'<h1>Apuestas con valor NBA</h1><p>{pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")}: {msg}</p>'
+        f'<p><a href="apuestas.html">Mis apuestas</a></p></body>', encoding="utf-8")
+
+
 def _rules(cfg: Config) -> Rules:
     return Rules(min_ev=cfg.min_ev, max_odds=cfg.max_odds, kelly_fraction=cfg.kelly_fraction,
-                 min_stake=cfg.min_stake, max_picks=cfg.max_picks, max_exposure=cfg.max_exposure,
-                 validation_bets=cfg.validation_bets)
+                 min_stake=cfg.min_stake, max_picks=cfg.max_picks, max_exposure=cfg.max_exposure)
 
 
-def _bank_state(cfg: Config, store: Store) -> tuple[dict, Rules, dict]:
-    bets = BetBook(store).frame()
-    bank = bankroll_state(bets, cfg.initial_bankroll)
-    rules = _rules(cfg)
-    return bank, rules, phase(bets, bank, rules)
-
-
-def _print_plan(plan: pd.DataFrame, bank: dict, ph: dict) -> None:
-    print(f"\nBanca: {bank['actual']:.2f} € (inicial {bank['inicial']:.2f} €, máximo {bank['maximo']:.2f} €, "
-          f"en juego {bank['en_juego']:.2f} €) | {ph['fase']}")
-    for r in ph["revisiones"]:
-        print(f"[revisión] {r}")
+def _print_plan(plan: pd.DataFrame, bankroll: float) -> None:
     if plan.empty:
-        print("Plan del día: ninguna apuesta cumple los criterios. Hoy no se apuesta.")
+        print("\nPlan del día: ninguna apuesta cumple los criterios. Hoy no se apuesta.")
         return
-    print(f"\nPLAN DEL DÍA: {len(plan)} apuestas, {plan['stake'].sum():.2f} € en total, "
-          f"ganancia esperada {plan['ganancia_esperada'].sum():+.2f} €")
+    print(f"\nPLAN DEL DÍA (banca nominal {bankroll:.2f} €): {len(plan)} apuestas, {plan['stake'].sum():.2f} € "
+          f"en total, ganancia esperada {plan['ganancia_esperada'].sum():+.2f} €")
     for r in plan.itertuples():
         print(f"\n  [{r.nota} {r.score}] {r.id}  {r.partido} · {r.seleccion} ({r.mercado}) @ {r.cuota:.2f}"
               f"  stake {r.stake:.2f} €  EV {r.EV:+.1%}  P {r.p:.0%}")
@@ -271,80 +266,20 @@ def cmd_show(cfg: Config, args) -> None:
     webbrowser.open(reports[-1].resolve().as_uri())
 
 
-def cmd_bet(cfg: Config, args) -> None:
-    book = BetBook(Store(cfg.data_dir / "nbavalue.sqlite"))
-    if args.action == "add":
-        pick = find_pick(cfg.reports_dir, args.pick_id)
-        if pick is None:
-            sys.exit(f"No encuentro la selección {args.pick_id} en los informes de {cfg.reports_dir}")
-        stake = args.stake
-        if stake is None:
-            stake = pick.get("stake_plan") if pd.notna(pick.get("stake_plan")) else pick.get("stake")
-            if not stake or pd.isna(stake) or stake <= 0:
-                sys.exit("Esta selección no tiene stake recomendado (no tiene valor); indica --stake")
-        bet_id = book.add(pick, float(stake), args.odds)
-        price = args.odds or pick["cuota"]
-        print(f"Apuesta #{bet_id} guardada: {pick['partido']} · {pick['seleccion']} ({pick['mercado']}) "
-              f"@ {price:.2f}, {float(stake):.2f} € · nota {pick.get('nota', '?')}")
-    elif args.action == "settle":
-        book.set_result(args.bet_id, args.estado, "manual")
-        print(f"Apuesta #{args.bet_id} marcada como {args.estado}")
-    elif args.action == "remove":
-        print(f"Apuesta #{args.bet_id} borrada" if book.remove(args.bet_id) else f"No existe la apuesta #{args.bet_id}")
-
-
-def _settle_and_panel(cfg: Config, store: Store) -> tuple[pd.DataFrame, dict, dict, dict, Path]:
-    """Liquida las pendientes terminadas, completa cuotas de cierre y escribe el panel de apuestas."""
-    book = BetBook(store)
-    df = book.frame()
-    now = pd.Timestamp.now(tz="UTC")
-    due = df[(df["estado"] == PENDING) & (pd.to_datetime(df["inicio_utc"], utc=True) + SETTLE_DELAY <= now)]
-    if not due.empty:
-        tlogs, plogs = nba_data.team_logs(cfg), nba_data.player_logs(cfg)
-        if not due["game_id"].isin(tlogs["GAME_ID"]).all():  # partidos recién terminados: datos frescos
-            tlogs, plogs = nba_data.team_logs(cfg, refresh=True), nba_data.player_logs(cfg, refresh=True)
-        for note in book.settle_pending(tlogs, plogs, linescores_loader(store)):
-            print(f"[info] {note}")
-    if cfg.oddspapi_key and not df.empty:
-        book.fill_closing_odds(OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget))
-    df = book.frame()
-    s = summary(df)
-    bank = bankroll_state(df, cfg.initial_bankroll)
-    ph = phase(df, bank, _rules(cfg))
-    html = write_bets_html(df, s, cfg.reports_dir / "apuestas.html", bank, ph)
-    return df, s, bank, ph, html
-
-
-def cmd_bets(cfg: Config, args) -> None:
-    df, s, bank, ph, html = _settle_and_panel(cfg, Store(cfg.data_dir / "nbavalue.sqlite"))
-    if df.empty:
-        sys.exit("Aún no has guardado apuestas. Usa: python -m nbavalue bet add <ID>")
-    clv = "–" if s["clv"] is None else f"{s['clv']:+.1%}"
-    print(f"Apuestas: {s['apuestas']} ({s['liquidadas']} liquidadas, {s['pendientes']} pendientes, "
-          f"{s['pendiente_en_juego']:.2f} € en juego)")
-    print(f"Apostado {s['apostado']:.2f} € | beneficio {s['beneficio']:+.2f} € | ROI {s['roi']:+.1%} | "
-          f"acierto {s['acierto']:.0%} | beneficio esperado {s['beneficio_esperado']:+.2f} € | CLV medio {clv}")
-    print(f"Banca: {bank['actual']:.2f} € (inicial {bank['inicial']:.2f} €, máximo {bank['maximo']:.2f} €, "
-          f"caída {bank['caida']:.0%}) | {ph['fase']}")
-    for r in ph["revisiones"]:
-        print(f"[revisión] {r}")
-    cols = ["id", "nota", "inicio_utc", "partido", "seleccion", "cuota", "stake", "estado", "resultado", "beneficio",
-            "cuota_cierre"]
-    print(df[cols].tail(args.last).to_string(index=False))
-    print(f"\nPanel de apuestas: {html}")
-    if not args.no_open:
-        webbrowser.open(html.resolve().as_uri())
-
-
 def cmd_daily(cfg: Config, args) -> None:
-    """Ejecución diaria: liquida apuestas, genera el informe y lo publica en GitHub Pages (carpeta docs/)."""
-    print(f"=== {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')} ejecución diaria")
-    _settle_and_panel(cfg, Store(cfg.data_dir / "nbavalue.sqlite"))
+    """Ejecución diaria en GitHub Actions: informe, registro de apuestas y resultados en docs/ (GitHub Pages).
+    El commit de docs/ lo hace el workflow (.github/workflows/daily.yml)."""
+    print(f"=== {pd.Timestamp.now(tz='UTC').strftime('%Y-%m-%d %H:%M')} UTC ejecución diaria")
     report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, source=None,
                                      no_ref=False, refresh_odds=False, refresh=True, no_open=True)
     cmd_report(cfg, report_args)
-    if not args.no_publish:
-        publish(cfg)
+    site = Path("docs")
+    site.mkdir(exist_ok=True)
+    shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
+    write_bets_page(site / "apuestas.html")
+    cloud.update(cfg, site / "resultados.json")
+    (site / ".nojekyll").touch()
+    print(f"Página lista en {site}/")
 
 
 def cmd_backtest(cfg: Config, args) -> None:
@@ -402,32 +337,6 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     print(backtest_cuotas.strategies(rows).round(3).to_string(index=False))
 
 
-def publish(cfg: Config) -> None:
-    """Copia la página del día y el panel a docs/ y los sube al repositorio (GitHub Pages sirve docs/)."""
-    git = ["git", "-C", str(Path.cwd())]
-    # Trae antes los cambios de GitHub (código o página subidos desde otro sitio) para que el push no falle.
-    if subprocess.run([*git, "pull", "--ff-only", "--quiet"]).returncode != 0:
-        print("[aviso] git pull no pudo avanzar sin conflictos; se intentará integrar después del commit")
-    site = Path("docs")
-    site.mkdir(exist_ok=True)
-    for name in ("index.html", "apuestas.html"):
-        src = cfg.reports_dir / name
-        if src.exists():
-            shutil.copyfile(src, site / name)
-    (site / ".nojekyll").touch()
-    subprocess.run([*git, "add", "docs"], check=True)
-    if subprocess.run([*git, "diff", "--cached", "--quiet"]).returncode == 0:
-        print("Publicación: sin cambios")
-        return
-    stamp = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
-    subprocess.run([*git, "commit", "-m", f"Informe diario {stamp}", "--", "docs"], check=True)
-    if subprocess.run([*git, "push"]).returncode != 0:
-        # Alguien subió algo mientras tanto: se integra (en docs/ manda la página recién generada) y se reintenta.
-        subprocess.run([*git, "pull", "--rebase", "-X", "theirs"], check=True)
-        subprocess.run([*git, "push"], check=True)
-    print("Publicación: subida a GitHub")
-
-
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -456,24 +365,7 @@ def main() -> None:
     sub.add_parser("account", help="Cuota usada y casas disponibles en OddsPapi (no consume peticiones)")
     sub.add_parser("show", help="Abre en el navegador el último informe HTML")
 
-    bet = sub.add_parser("bet", help="Guarda, liquida o borra una apuesta")
-    bet_sub = bet.add_subparsers(dest="action", required=True)
-    add = bet_sub.add_parser("add", help="Guarda una apuesta a partir del ID del informe")
-    add.add_argument("pick_id", help="ID de la selección (columna id del informe)")
-    add.add_argument("--stake", type=float, help="Importe apostado en € (por defecto, el del plan del día)")
-    add.add_argument("--odds", type=float, help="Cuota a la que apostaste, si no es la del informe")
-    st = bet_sub.add_parser("settle", help="Liquida a mano una apuesta")
-    st.add_argument("bet_id", type=int)
-    st.add_argument("estado", choices=list(STATUSES))
-    rm = bet_sub.add_parser("remove", help="Borra una apuesta")
-    rm.add_argument("bet_id", type=int)
-
-    bets = sub.add_parser("bets", help="Liquida las apuestas terminadas y muestra el balance")
-    bets.add_argument("--last", type=int, default=20, help="Apuestas a listar en consola")
-    bets.add_argument("--no-open", action="store_true", help="No abre el panel en el navegador")
-
-    daily = sub.add_parser("daily", help="Ejecución diaria: liquida, genera el informe y lo publica en GitHub Pages")
-    daily.add_argument("--no-publish", action="store_true", help="No sube la página a GitHub")
+    sub.add_parser("daily", help="Ejecución diaria (GitHub Actions): informe, registro y resultados en docs/")
 
     bt = sub.add_parser("backtest", help="Backtest del modelo con resultados y líneas de cierre de ESPN")
     bt.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
@@ -493,7 +385,7 @@ def main() -> None:
         args.hours = cfg.hours_ahead
     try:
         {"report": cmd_report, "predict": cmd_predict, "ratings": cmd_ratings, "account": cmd_account,
-         "show": cmd_show, "bet": cmd_bet, "bets": cmd_bets, "daily": cmd_daily,
+         "show": cmd_show, "daily": cmd_daily,
          "backtest": cmd_backtest, "backtest-cuotas": cmd_backtest_odds}[args.cmd](cfg, args)
     except OddsPapiError as exc:
         sys.exit(f"Error OddsPapi: {exc}")

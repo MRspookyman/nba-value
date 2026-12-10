@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import pandas as pd
 import requests
 
+from .espn import athlete_id
 from .nba_data import match_team
 from .player_model import PlayerModel
 from .store import Store
@@ -71,16 +72,21 @@ def build_injuries(raw: list[dict], teams: pd.DataFrame, player_logs: pd.DataFra
     logs = player_logs[(player_logs["GAME_DATE"] < asof) & (player_logs["MIN"] > 0)]
     team_games = (logs.drop_duplicates(["TEAM_ID", "GAME_ID"]).sort_values("GAME_DATE")
                   .groupby("TEAM_ID")["GAME_ID"].apply(lambda s: set(s.tail(RECENT_TEAM_GAMES))))
+    known = set(teams["team_id"].astype(int))
     out: dict[int, list[Injury]] = {}
     for team in raw:
-        tid = match_team(team.get("displayName", ""), teams)
+        tid = int(team["id"]) if str(team.get("id") or "").isdigit() and int(team["id"]) in known else \
+            match_team(team.get("displayName", ""), teams)
         if tid is None:
             continue
         for item in team.get("injuries") or []:
-            name = (item.get("athlete") or {}).get("displayName") or ""
+            athlete = item.get("athlete") or {}
+            name = athlete.get("displayName") or ""
             status = item.get("status") or "?"
             weight = STATUS_WEIGHT.get(status.lower(), 0.5)
-            pid = players.find(name, {tid})
+            pid = athlete_id(athlete)  # id de ESPN, el mismo de los game logs
+            if pid is None:
+                pid = players.find(name, {tid})
             impact, recent = 0.0, False
             if pid is not None:
                 mine = logs[logs["PLAYER_ID"] == pid]

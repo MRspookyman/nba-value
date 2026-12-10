@@ -1,18 +1,10 @@
-"""Liquidación de apuestas con resultados oficiales y balance."""
+"""Liquidación de una apuesta con el resultado final (la usa el backtest con cuotas reales)."""
 
 from __future__ import annotations
 
-import json
-
-import pandas as pd
 import pytest
-from test_value import ASOF, _evaluate, _synthetic_logs
 
-from nbavalue.bets import LOST, VOID, WON, BetBook, game_result, grade, summary
-from nbavalue.matchup import MatchupStats
-from nbavalue.player_model import PlayerModel
-from nbavalue.store import Store
-from nbavalue.team_model import TeamModel
+from nbavalue.bets import LOST, VOID, WON, grade
 
 HOME, AWAY = 1, 2
 # Local 110 (28+27+25+25 +5 en la prórroga), visitante 108 (30+25+25+25 +3)
@@ -57,25 +49,3 @@ def test_player_markets(info, expected):
 
 def test_period_bet_without_line_score_is_left_for_manual():
     assert grade(team("total", "Over", 57.5, period="q1", ot=False), {**GAME, "quarters": None}) is None
-
-
-def test_saved_bet_is_settled_and_counted(tmp_path):
-    tlogs, plogs = _synthetic_logs()
-    data = (tlogs, plogs, TeamModel(tlogs, ASOF), PlayerModel(plogs, ASOF), MatchupStats(tlogs, ASOF))
-    _, df, _ = _evaluate(data)
-    pick = df[(df["mercado"] == "Winner (incl. overtime)") & df["seleccion"].str.contains("Boston")].iloc[0]
-    assert json.loads(pick["liquidacion"])["team"] == 1
-
-    book = BetBook(Store(tmp_path / "t.sqlite"))
-    bet_id = book.add(pick, stake=10, odds=1.50)
-    # Partido x1 ya jugado: BOS 112 - LAL 100
-    final = pd.DataFrame([
-        {"TEAM_ID": 1, "GAME_ID": "x1", "GAME_DATE": pd.Timestamp("2026-12-09"), "PTS": 112},
-        {"TEAM_ID": 2, "GAME_ID": "x1", "GAME_DATE": pd.Timestamp("2026-12-09"), "PTS": 100}])
-    assert game_result("x1", final, plogs, lambda d: pd.DataFrame())["pts"] == {1: 112, 2: 100}
-    book.settle_pending(final, plogs, lambda d: pd.DataFrame(), now=pd.Timestamp("2026-12-10T06:00Z"))
-    bets = book.frame()
-    row = bets[bets["id"] == bet_id].iloc[0]
-    assert row["estado"] == WON and row["beneficio"] == pytest.approx(5.0)
-    s = summary(bets)
-    assert s["roi"] == pytest.approx(0.5) and s["pendientes"] == 0

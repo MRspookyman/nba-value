@@ -8,15 +8,17 @@
 body{margin:0;background:var(--court);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
 .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
 h1{font:700 44px/1 "Barlow Condensed",sans-serif;margin:0}
-h2{font:700 26px/1 "Barlow Condensed",sans-serif;margin:30px 0 10px}
+h2{font:700 26px/1 "Barlow Condensed",sans-serif;margin:30px 0 10px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h2 small{font:500 14px Barlow,sans-serif;color:var(--muted)}
 .sub{color:var(--muted);margin:6px 0 22px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.kpi{background:var(--sheet);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi{background:var(--sheet);padding:12px 14px}
 .kpi b{display:block;font:700 30px/1.1 "Barlow Condensed",sans-serif}
 .kpi span{color:var(--muted);font-size:13px}
 .pos{color:var(--edge)} .neg{color:var(--short)}
-.chart{background:var(--sheet);border:1px solid var(--line);border-radius:10px;padding:10px}
-table{width:100%;border-collapse:collapse;background:var(--sheet);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.chart{background:var(--sheet);padding:10px}
+.tw{overflow-x:auto;border-radius:14px;box-shadow:0 2px 10px rgba(15,28,51,.07)}
+table{width:100%;border-collapse:collapse;background:var(--sheet)}
 th{font-weight:600;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px}
 td{padding:8px 12px;border-bottom:1px solid var(--court)}
 td.num,th.num{text-align:right;white-space:nowrap}
@@ -26,7 +28,7 @@ td.num{font:500 18px "Barlow Condensed",sans-serif}
 .chip.won{background:#D7EFE4;color:var(--edge)} .chip.lost{background:#F3DAD5;color:var(--short)}
 .chip.void{background:var(--court);color:var(--muted)} .chip.pend{background:#FBE7D9;color:#9A4A15}
 .note{color:var(--muted);font-size:13px;margin-top:8px;max-width:75ch}
-.phase{font-weight:600;margin:-12px 0 8px}
+.phase{font-weight:600;margin:0 0 8px}
 .review{color:#9A4A15;margin:4px 0}
 .top{background:linear-gradient(135deg,#0F1C33,#1B3157);color:#fff;padding:22px 0 26px;margin-bottom:22px}
 .brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -35,25 +37,330 @@ td.num{font:500 18px "Barlow Condensed",sans-serif}
 .nav a{text-decoration:none;color:#fff;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);font-weight:600;font-size:14px}
 .nav a.on{background:#fff;color:#0F1C33}
 .top .sub{color:#B8C4D6;margin:8px 0 0}
-.kpi,.chart,table{border:0;box-shadow:0 2px 10px rgba(15,28,51,.07);border-radius:14px}
-@media (max-width:760px){.hide-sm{display:none}h1{font-size:34px}.nav{margin-left:0}}
+.kpi,.chart{box-shadow:0 2px 10px rgba(15,28,51,.07);border-radius:14px}
+.bet{background:var(--sheet);border-radius:14px;padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;box-shadow:0 1px 6px rgba(15,28,51,.05)}
+.bet .sel{font-weight:600}
+.bet .right{text-align:right}
+.bet .odds{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin-top:4px;white-space:nowrap}
+.bet .pl{font:700 20px/1.1 "Barlow Condensed",sans-serif}
+.acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.btn{border:1px solid var(--line);background:var(--sheet);border-radius:8px;padding:5px 11px;font:600 13px Barlow,sans-serif;color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--ink)}
+.btn.won{color:var(--edge);border-color:#A9D8C2}.btn.lost{color:var(--short);border-color:#E6B8AE}
+.btn.ghost{border-color:transparent;color:var(--muted);margin-left:auto}
+.btn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--sheet);border-radius:14px;padding:12px 14px;box-shadow:0 2px 10px rgba(15,28,51,.07)}
+.tools form{display:flex;gap:8px;align-items:center;margin-right:auto}
+.tools input[name=banca]{width:110px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:600 15px Barlow,sans-serif;color:var(--ink)}
+.empty{background:var(--sheet);border:1px dashed var(--line);border-radius:14px;padding:22px;color:var(--muted)}
+:focus-visible{outline:2px solid var(--ball);outline-offset:2px}
+@media (max-width:760px){.hide-sm{display:none}h1{font-size:34px}.nav{margin-left:0}.kpis{grid-template-columns:repeat(2,1fr);gap:8px}.kpi b{font-size:24px}td,th{padding:7px 8px}}
 </style></head><body>
 <header class="top"><div class="wrap" style="padding-top:0;padding-bottom:0">
 <div class="brand"><h1>Valor <span>NBA</span></h1><nav class="nav"><a href="index.html">Informe</a><a class="on" href="apuestas.html">Mis apuestas</a></nav></div>
-<p class="sub">0 apuestas · 0 liquidadas · actualizado 10/12/2026 11:19</p></div></header>
-<div class="wrap" style="padding-top:0">
-<p class="phase">Validación: 0/50 apuestas liquidadas, notas A y B</p>
-
-<div class="kpis"><div class="kpi"><b class="">10.00 €</b><span>Banca (inicial 10.00 €, máx. 10.00 €)</span></div><div class="kpi"><b class="">+0.00 €</b><span>Beneficio</span></div><div class="kpi"><b class="">+0.0%</b><span>ROI (beneficio / apostado)</span></div><div class="kpi"><b class="">0.00 €</b><span>Apostado en liquidadas</span></div><div class="kpi"><b class="">0%</b><span>Acierto (sin devueltas)</span></div><div class="kpi"><b class="">+0.00 €</b><span>Beneficio esperado</span></div><div class="kpi"><b class="">–</b><span>CLV medio</span></div><div class="kpi"><b class="">0</b><span>Pendientes (0.00 € en juego)</span></div></div>
+<p class="sub" id="meta">Cargando…</p></div></header>
+<main class="wrap" style="padding-top:0">
+<p class="phase" id="phase"></p>
+<div id="reviews"></div>
+<section class="kpis" id="kpis" aria-label="Resumen"></section>
 <h2>Beneficio acumulado</h2>
-<div class="chart"><p class="note">Aún no hay apuestas liquidadas.</p></div>
+<div class="chart" id="chart"></div>
 <p class="note">La línea naranja es el beneficio real. La gris discontinua es el que esperaba la app (suma de EV × stake).
 A corto plazo la real oscila mucho alrededor de la esperada; lo importante es que con cientos de apuestas no se quede
 sistemáticamente por debajo. El CLV compara tu cuota con la de cierre de la casa: si es positivo de media, estás
 consiguiendo mejores precios que el mercado final, que es la mejor señal temprana de que el método funciona.</p>
-<h2>Por nota de la selección</h2><p class="note">Aún no hay apuestas liquidadas.</p>
+<h2>Por nota de la selección</h2><div id="byGrade"></div>
 <p class="note">Si la nota funciona, el ROI y el CLV deberían ser mejores en A que en B, y en B que en C.</p>
-<h2>Por origen de la probabilidad</h2><p class="note">Aún no hay apuestas liquidadas.</p>
-<h2>Por tipo de mercado</h2><p class="note">Aún no hay apuestas liquidadas.</p>
-<h2>Todas las apuestas</h2><table><thead><tr><th class="num">#</th><th>Apuesta</th><th class="num">Cuota</th><th class="num">Stake</th><th class="num hide-sm">EV</th><th class="num hide-sm">Cierre (CLV)</th><th>Estado</th><th class="num">Beneficio</th></tr></thead><tbody></tbody></table>
-</div></body></html>
+<h2>Por mercado</h2><div id="byMarket"></div>
+<h2>Todas las apuestas <small id="listSub"></small></h2>
+<div id="list"></div>
+<h2>Tu banca y copia de seguridad</h2>
+<div class="tools">
+  <form id="bankForm"><label for="banca">Banca inicial</label><input id="banca" name="banca" inputmode="decimal" autocomplete="off"> €
+    <button type="submit" class="btn dark">Guardar</button></form>
+  <button type="button" class="btn" id="export">Exportar copia (JSON)</button>
+  <label class="btn" for="import">Importar copia</label><input type="file" id="import" accept="application/json,.json" hidden>
+</div>
+<p class="note">Tus apuestas se guardan <b>solo en este navegador y en este dispositivo</b> (almacenamiento local): no se envían a
+ningún servidor. Si borras los datos del navegador o cambias de móvil se pierden, así que exporta una copia de vez en cuando
+e impórtala donde quieras seguir (se combinan sin duplicar). La página solo descarga los resultados públicos
+(resultados.json) para liquidar sola las apuestas de ganador, hándicap y totales del partido; las demás se marcan a mano.</p>
+</main>
+<script>
+const STORE_KEY = 'nbavalue.v1', RULES_KEY = 'nbavalue.reglas';
+const SETTLED = ['ganada', 'perdida', 'devuelta'];
+/* grading:start */
+const AUTO_KINDS = ['moneyline', 'spread', 'total', 'team_total'];
+const round2 = x => Math.round(x * 100) / 100;
+const parseInfo = x => { if (x && typeof x === 'object') return x; try { return JSON.parse(x); } catch { return null; } };
+// Puntos del equipo: con prórroga si ot; si no, la suma de los 4 cuartos. null si faltan datos.
+function gamePoints(game, team, ot) {
+  const k = String(team);
+  if (ot) return game.pts && game.pts[k] != null ? +game.pts[k] : null;
+  const q = game.quarters && game.quarters[k];
+  return Array.isArray(q) && q.length === 4 ? q.reduce((s, v) => s + +v, 0) : null;
+}
+const cmpLine = (value, line, over) => value === line ? 'devuelta' : (value > line) === over ? 'ganada' : 'perdida';
+// [estado, detalle] con las reglas de bet365 (como bets.grade); null si no se puede liquidar sola (queda a mano).
+function gradeBet(info, game) {
+  if (!info || !game || !AUTO_KINDS.includes(info.kind) || info.period !== 'game') return null;
+  const hp = gamePoints(game, info.home, info.ot), ap = gamePoints(game, info.away, info.ot);
+  if (hp == null || ap == null) return null;
+  const detail = `${ap}-${hp} (visitante-local${info.ot ? '' : ', sin prórroga'})`;
+  const home = String(info.team) === String(info.home), mine = home ? hp : ap, theirs = home ? ap : hp;
+  if (info.kind === 'moneyline') {
+    if (mine === theirs) return ['devuelta', detail];
+    if (mine > theirs) return ['ganada', detail];
+    if (!info.early20) return ['perdida', detail];
+    // Oferta +20: perdió, pero se cobra si llegó a ir 20 arriba
+    const lead = game.max_lead ? game.max_lead[String(info.team)] : null;
+    if (lead == null) return null;
+    return lead >= 20 ? ['ganada', `${detail} · oferta +20 (llegó a +${lead})`] : ['perdida', `${detail} · ventaja máx. +${lead}`];
+  }
+  if (info.kind === 'spread') return [cmpLine(mine - theirs + +info.line, 0, true), detail];
+  if (info.kind === 'total') return [cmpLine(hp + ap, +info.line, info.outcome === 'Over'), detail];
+  return [cmpLine(mine, +info.line, info.outcome === 'Over'), detail];  // team_total
+}
+function setResult(b, estado, detalle) {
+  b.estado = estado;
+  b.detalle = detalle || '';
+  b.beneficio = estado === 'ganada' ? round2(b.stake * (b.cuota - 1)) : estado === 'perdida' ? -b.stake
+    : estado === 'devuelta' ? 0 : null;
+}
+// Liquida las pendientes con resultados.json y completa la cuota de cierre. Devuelve cuántas apuestas cambió.
+function applyResults(store, res) {
+  let n = 0;
+  for (const b of store.apuestas) {
+    let changed = false;
+    const close = res.cierre ? res.cierre[`${b.fixture_id}|${b.market_id}|${b.outcome_id}`] : null;
+    if (b.cuota_cierre == null && close > 0) { b.cuota_cierre = +close; changed = true; }
+    if (b.estado === 'pendiente') {
+      const g = gradeBet(parseInfo(b.liquidacion), res.partidos ? res.partidos[b.game_id] : null);
+      if (g) { setResult(b, g[0], g[1]); changed = true; }
+    }
+    n += changed;
+  }
+  return n;
+}
+/* grading:end */
+function loadStore() {
+  try { const s = JSON.parse(localStorage.getItem(STORE_KEY)); return s && Array.isArray(s.apuestas) ? s : null; }
+  catch { return null; }
+}
+const saveStore = s => localStorage.setItem(STORE_KEY, JSON.stringify(s));
+const eur = x => (+x).toFixed(2).replace('.', ',') + ' €';
+const fmtPct = (x, d = 1) => (x >= 0 ? '+' : '') + (x * 100).toFixed(d).replace('.', ',') + '%';
+// Kelly completo con push (stake devuelto), como probability.kelly
+function kellyFrac(pWin, pPush, price) {
+  const b = price - 1, pLose = 1 - pWin - pPush;
+  if (b <= 0 || pWin + pLose <= 0) return 0;
+  return Math.max(0, (pWin * b - pLose) / (b * (pWin + pLose)));
+}
+const bySettleOrder = (a, b) => (Date.parse(a.inicio_utc) || 0) - (Date.parse(b.inicio_utc) || 0)
+  || String(a.creada).localeCompare(String(b.creada));
+function bankState(store) {
+  const ini = +store.banca_inicial;
+  let cur = ini, peak = ini;
+  for (const b of store.apuestas.filter(b => SETTLED.includes(b.estado)).sort(bySettleOrder)) {
+    cur += +b.beneficio || 0;
+    peak = Math.max(peak, cur);
+  }
+  const open = store.apuestas.filter(b => b.estado === 'pendiente').reduce((s, b) => s + +b.stake, 0);
+  return {inicial: ini, actual: round2(cur), maximo: round2(peak), caida: peak > 0 ? (peak - cur) / peak : 0,
+          en_juego: round2(open), disponible: round2(cur - open)};
+}
+function summarize(bets) {
+  const st = bets.filter(b => SETTLED.includes(b.estado)), dec = st.filter(b => b.estado !== 'devuelta');
+  const sum = (xs, f) => xs.reduce((s, b) => s + f(b), 0);
+  const staked = sum(st, b => +b.stake), profit = sum(st, b => +b.beneficio || 0);
+  const clvs = st.filter(b => b.cuota_cierre > 0).map(b => b.cuota / b.cuota_cierre - 1);
+  return {apuestas: bets.length, liquidadas: st.length, pendientes: bets.length - st.length,
+          apostado: round2(staked), beneficio: round2(profit), roi: staked ? profit / staked : 0,
+          acierto: dec.length ? dec.filter(b => b.estado === 'ganada').length / dec.length : 0,
+          beneficio_esperado: round2(sum(st, b => (+b.ev || 0) * b.stake)),
+          clv: clvs.length ? clvs.reduce((s, x) => s + x, 0) / clvs.length : null};
+}
+// Notas permitidas según la experiencia acumulada y avisos de revisión (como selection.phase).
+function phaseOf(bets, bank, rules) {
+  const s = summarize(bets), n = s.liquidadas, v = rules.validation_bets ?? 50, reviews = [];
+  let notas = ['A', 'B'], fase, validacion = null;
+  if (bank.actual <= 0.5 * bank.inicial) {
+    notas = [];
+    fase = `Pausa: la banca (${eur(bank.actual)}) ha caído a la mitad de la inicial. Revisa el CLV y el estudio antes de seguir`;
+  } else if (n < v) {
+    fase = `Validación: ${n}/${v} apuestas liquidadas, notas A y B`;
+    validacion = [n, v];
+  } else if (s.clv != null && s.clv < 0) {
+    notas = [];
+    fase = `Pausa: CLV medio ${fmtPct(s.clv)} tras ${n} apuestas; la ventaja no se confirma`;
+  } else fase = 'Crecimiento: CLV no negativo, se permiten notas A y B';
+  if (bank.caida >= 0.30)
+    reviews.push(`La banca está un ${Math.round(bank.caida * 100)}% por debajo de su máximo (${eur(bank.maximo)}). Revisa en el panel qué nota y tipo de mercado están perdiendo.`);
+  if (n && n % 50 === 0)
+    reviews.push(`Revisión de ${n} apuestas: ROI ${fmtPct(s.roi)}, CLV ${s.clv == null ? '–' : fmtPct(s.clv)}. Compara con el beneficio esperado.`);
+  if (n >= 30 && s.clv != null && s.clv < -0.02)
+    reviews.push(`Tus cuotas quedan un ${(Math.abs(s.clv) * 100).toFixed(1).replace('.', ',')}% por debajo del cierre: apuesta antes (cuando sale el informe) o sube MIN_EV.`);
+  if (n >= 50 && s.beneficio < s.beneficio_esperado - 3 * Math.max(1, bank.inicial * 0.1))
+    reviews.push('El beneficio real va muy por debajo del esperado: el modelo puede estar sobrestimando su ventaja.');
+  return {fase, notas, revisiones: reviews, liquidadas: n, validacion, pausa: !notas.length};
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = s => parseFloat(String(s).replace(',', '.'));
+const signed = x => (x > 0 ? '+' : x < 0 ? '−' : '') + eur(Math.abs(x));
+const cls = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+const when = iso => iso ? new Date(iso).toLocaleString('es-ES', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '';
+const STATUS = {ganada: 'won', perdida: 'lost', devuelta: 'void', pendiente: 'pend'};
+// Reglas que guardó el último informe abierto en este navegador; si no, las de por defecto
+const RULES = (() => {
+  const d = {validation_bets: 50};
+  try { return {...d, ...JSON.parse(localStorage.getItem(RULES_KEY) || '{}')}; } catch { return d; }
+})();
+let store = loadStore() || {banca_inicial: RULES.banca_nominal || 100, apuestas: []};
+let results = null, resultsNote = 'cargando resultados…';
+
+function persist() {
+  try { saveStore(store); return true; }
+  catch { alert('No se pudo guardar en este navegador (¿modo privado o almacenamiento lleno?).'); return false; }
+}
+
+function chart(st) {
+  if (!st.length) return '<p class="note">Aún no hay apuestas liquidadas.</p>';
+  const real = [0], exp = [0];
+  for (const b of st) { real.push(real.at(-1) + (+b.beneficio || 0)); exp.push(exp.at(-1) + (+b.ev || 0) * b.stake); }
+  // Se dibuja al ancho real del contenedor para que el texto no encoja en el móvil
+  const w = Math.max(300, ($('chart').clientWidth || 640) - 20), h = 240, pad = 30;
+  const lo = Math.min(...real, ...exp), hi = Math.max(...real, ...exp), span = (hi - lo) || 1;
+  const x = i => pad + i * (w - 2 * pad) / Math.max(real.length - 1, 1), y = v => h - pad - (v - lo) * (h - 2 * pad) / span;
+  const pts = vals => vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Beneficio acumulado real y esperado">
+    <line x1="${pad}" x2="${w - pad}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#C8D2DE"/>
+    <text x="${pad}" y="${(y(0) - 6).toFixed(1)}" font-size="13" fill="#5A6B82">0 €</text>
+    <polyline points="${pts(exp)}" fill="none" stroke="#5A6B82" stroke-width="2" stroke-dasharray="6 5"/>
+    <polyline points="${pts(real)}" fill="none" stroke="#E36F26" stroke-width="3"/>
+    <text x="${w - pad}" y="${Math.max(16, y(real.at(-1)) - 8).toFixed(1)}" font-size="15" text-anchor="end" fill="#13233F">${signed(real.at(-1))}</text>
+    <text x="${w - pad}" y="${h - 8}" font-size="13" text-anchor="end" fill="#5A6B82">${st.length} apuestas liquidadas</text></svg>`;
+}
+
+function breakdown(st, key, label) {
+  if (!st.length) return '<p class="note">Aún no hay apuestas liquidadas.</p>';
+  const groups = new Map();
+  for (const b of st) { const k = b[key] || 'sin dato'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+  const rows = [...groups].map(([k, bs]) => [k, summarize(bs)]).sort((a, b) => b[1].apostado - a[1].apostado);
+  return `<div class="tw"><table><thead><tr><th>${label}</th><th class="num">Apuestas</th><th class="num hide-sm">Apostado</th>
+    <th class="num">Beneficio</th><th class="num">ROI</th><th class="num">CLV</th></tr></thead><tbody>${rows.map(([k, s]) =>
+    `<tr><td>${esc(k)}</td><td class="num">${s.liquidadas}</td><td class="num hide-sm">${eur(s.apostado)}</td>
+     <td class="num ${cls(s.beneficio)}">${signed(s.beneficio)}</td><td class="num">${fmtPct(s.roi)}</td>
+     <td class="num">${s.clv == null ? '–' : fmtPct(s.clv)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function betCard(b) {
+  const info = parseInfo(b.liquidacion);
+  const auto = info && AUTO_KINDS.includes(info.kind) && info.period === 'game';
+  const clv = b.cuota_cierre > 0 ? ` · cierre ${(+b.cuota_cierre).toFixed(2)} (CLV ${fmtPct(b.cuota / b.cuota_cierre - 1)})` : '';
+  const acts = b.estado === 'pendiente'
+    ? `<button type="button" class="btn won" data-act="ganada">✓ Ganada</button><button type="button" class="btn lost" data-act="perdida">✗ Perdida</button>
+       <button type="button" class="btn" data-act="devuelta">Devuelta</button>`
+    : b.detalle === 'manual' ? '<button type="button" class="btn" data-act="reabrir">Reabrir</button>' : '';
+  return `<article class="bet" data-uid="${esc(b.uid)}">
+    <div><div class="mkt">${esc(b.partido)} · ${when(b.inicio_utc)}</div><div class="sel">${esc(b.seleccion)}</div>
+      <div class="mkt">${esc(b.mercado)}${b.nota ? ` · nota ${esc(b.nota)}` : ''} · EV ${fmtPct(+b.ev || 0)}${clv}</div>
+      ${b.detalle ? `<div class="mkt">${b.detalle === 'manual' ? 'Marcada a mano' : `Resultado: ${esc(b.detalle)}`}</div>` : ''}
+      ${b.estado === 'pendiente' && !auto ? '<div class="mkt">Este mercado no se liquida solo: márcalo cuando acabe.</div>' : ''}</div>
+    <div class="right"><span class="chip ${STATUS[b.estado] || ''}">${esc(b.estado)}</span>
+      <div class="odds">${(+b.cuota).toFixed(2)} · ${eur(b.stake)}</div>
+      ${b.beneficio != null ? `<div class="pl ${cls(b.beneficio)}">${signed(+b.beneficio)}</div>` : ''}</div>
+    <div class="acts">${acts}<button type="button" class="btn ghost" data-act="borrar">Borrar</button></div></article>`;
+}
+
+function render() {
+  const bets = store.apuestas, bank = bankState(store), s = summarize(bets), ph = phaseOf(bets, bank, RULES);
+  const st = bets.filter(b => SETTLED.includes(b.estado)).sort(bySettleOrder);
+  $('meta').textContent = `${s.apuestas} apuestas · ${s.liquidadas} liquidadas · ${resultsNote}`;
+  $('phase').textContent = ph.fase;
+  $('reviews').innerHTML = ph.revisiones.map(t => `<p class="review">⚑ ${esc(t)}</p>`).join('');
+  const kpis = [
+    [eur(bank.actual), `Banca (inicial ${eur(bank.inicial)}, máx. ${eur(bank.maximo)})`, cls(bank.actual - bank.inicial)],
+    [signed(s.beneficio), 'Beneficio', cls(s.beneficio)],
+    [fmtPct(s.roi), 'ROI (beneficio / apostado)', cls(s.roi)],
+    [eur(s.apostado), 'Apostado en liquidadas', ''],
+    [`${Math.round(s.acierto * 100)}%`, 'Acierto (sin devueltas)', ''],
+    [signed(s.beneficio_esperado), 'Beneficio esperado (Σ EV × stake)', cls(s.beneficio_esperado)],
+    [s.clv == null ? '–' : fmtPct(s.clv), 'CLV medio (tu cuota / cierre − 1)', cls(s.clv || 0)],
+    [String(s.pendientes), `Pendientes (${eur(bank.en_juego)} en juego)`, ''],
+  ];
+  $('kpis').innerHTML = kpis.map(([v, t, c]) => `<div class="kpi"><b class="${c}">${v}</b><span>${t}</span></div>`).join('');
+  $('chart').innerHTML = chart(st);
+  $('byGrade').innerHTML = breakdown(st, 'nota', 'Nota');
+  $('byMarket').innerHTML = breakdown(st, 'mercado', 'Mercado');
+  const list = [...bets].sort((a, b) => (a.estado === 'pendiente') !== (b.estado === 'pendiente')
+    ? (a.estado === 'pendiente' ? -1 : 1) : -bySettleOrder(a, b));
+  $('listSub').textContent = s.pendientes ? 'pendientes primero' : '';
+  $('list').innerHTML = list.map(betCard).join('')
+    || '<div class="empty">Aún no has guardado apuestas. Guárdalas desde el <a href="index.html">Informe</a> con «Guardar apuesta».</div>';
+  if (document.activeElement !== $('banca')) $('banca').value = (+store.banca_inicial).toFixed(2);
+}
+
+$('list').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  const uid = btn.closest('.bet').dataset.uid, b = store.apuestas.find(x => x.uid === uid), act = btn.dataset.act;
+  if (!b) return;
+  if (act === 'borrar') {
+    if (!confirm(`¿Borrar la apuesta «${b.seleccion}» (${b.partido})?`)) return;
+    store.apuestas = store.apuestas.filter(x => x !== b);
+  } else if (act === 'reabrir') setResult(b, 'pendiente', '');
+  else setResult(b, act, 'manual');
+  if (persist()) render();
+});
+$('bankForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = num($('banca').value);
+  if (!(v > 0)) { $('banca').focus(); return; }
+  store.banca_inicial = round2(v);
+  $('banca').blur();
+  if (persist()) render();
+});
+$('export').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(store, null, 1)], {type: 'application/json'}));
+  a.download = `nbavalue-apuestas-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+// Importar combina por uid: no duplica y una liquidada sustituye a su copia pendiente.
+$('import').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { data = null; }
+  if (!data || !Array.isArray(data.apuestas)) { alert('Ese archivo no es una copia de Mis apuestas.'); return; }
+  if (!loadStore() && data.banca_inicial > 0) store.banca_inicial = +data.banca_inicial;
+  const idx = new Map(store.apuestas.map((b, i) => [b.uid, i]));
+  let added = 0, updated = 0;
+  for (const b of data.apuestas) {
+    if (!b || !b.uid) continue;
+    if (!idx.has(b.uid)) { idx.set(b.uid, store.apuestas.push(b) - 1); added++; }
+    else if (store.apuestas[idx.get(b.uid)].estado === 'pendiente' && b.estado !== 'pendiente') {
+      store.apuestas[idx.get(b.uid)] = b; updated++;
+    }
+  }
+  if (results) applyResults(store, results);
+  if (persist()) { render(); alert(`Copia importada: ${added} apuestas nuevas, ${updated} actualizadas.`); }
+});
+window.addEventListener('storage', e => { if (e.key === STORE_KEY) { store = loadStore() || store; render(); } });
+
+render();
+fetch('resultados.json', {cache: 'no-store'})
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(res => {
+    results = res;
+    const n = applyResults(store, res);
+    if (n) persist();
+    resultsNote = `resultados del ${when(res.generado)}${n ? ` · ${n} actualizadas ahora` : ''}`;
+    render();
+  })
+  .catch(() => { resultsNote = 'no se pudieron cargar los resultados: liquida a mano'; render(); });
+</script>
+</body></html>

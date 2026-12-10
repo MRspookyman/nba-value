@@ -1,11 +1,12 @@
-"""Resultados, estadísticas de equipo y líneas de apuestas de partidos pasados desde la API pública de ESPN.
+"""Datos NBA desde la API pública de ESPN: calendario, resultados, cajas de equipos y jugadores y líneas de cierre.
 
-Sirve para el backtest: ESPN responde también desde servidores en la nube (GitHub Actions), donde stats.nba.com
-no responde. Cada partido terminado se guarda en la caché local para siempre.
+ESPN responde también desde servidores en la nube (GitHub Actions), donde stats.nba.com no responde. Cada partido
+terminado se guarda en la caché local para siempre.
 """
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -17,6 +18,8 @@ from .store import Store
 BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 REGULAR_SEASON = 2
+FOREVER = 10 * 365 * 86400
+_STATE = {"pre": 1, "in": 2, "post": 3}
 
 
 def _get(url: str, **params) -> dict:
@@ -41,7 +44,7 @@ def season_dates(season: str, today: date | None = None) -> list[date]:
 
 def _event_ids(store: Store, day: date) -> list[str]:
     key = f"espn:scoreboard:{day:%Y%m%d}"
-    cached = store.cache_get(key, 10 * 365 * 86400)
+    cached = store.cache_get(key, FOREVER)
     if cached is not None:
         return cached
     data = _get(f"{BASE}/scoreboard", dates=f"{day:%Y%m%d}", limit=100)
@@ -177,34 +180,33 @@ def parse_players(data: dict) -> list[dict]:
 
 def _summary(store: Store, event_id: str) -> dict | None:
     key = f"espn:summary2:{event_id}"
-    cached = store.cache_get(key, 10 * 365 * 86400)
+    cached = store.cache_get(key, FOREVER)
     if cached is not None:
         return cached or None
-    parsed = parse_summary(event_id, _get(f"{BASE}/summary", event=event_id))
+    raw = _get(f"{BASE}/summary", event=event_id)
+    parsed = parse_summary(event_id, raw)
     store.cache_put(key, parsed or {})
+    _put_result(store, event_id, raw)
     return parsed
 
 
-def season_games(store: Store, season: str, log=print) -> list[dict]:
-    """Todos los partidos terminados de la temporada regular con estadísticas y líneas."""
+def season_games(store: Store, season: str, log=print, skip=frozenset()) -> list[dict]:
+    """Partidos terminados de la temporada regular con estadísticas y líneas (sin los de `skip`)."""
     days = season_dates(season)
     ids: list[str] = []
     for i, d in enumerate(days):
-        ids += _event_ids(store, d)
+        ids += [e for e in _event_ids(store, d) if e not in skip]
         if log and i % 30 == 29:
             log(f"  calendario ESPN: {d} ({len(ids)} partidos)")
     games: list[dict] = []
     # La caché SQLite no admite varios hilos: se descargan en paralelo y se guardan desde el hilo principal.
-    todo = [e for e in ids if store.cache_get(f"espn:summary2:{e}", 10 * 365 * 86400) is None]
-    if log:
+    todo = [e for e in ids if store.cache_get(f"espn:summary2:{e}", FOREVER) is None]
+    if log and todo:
         log(f"  {len(ids)} partidos; {len(todo)} sin descargar")
-
-    def fetch(e: str):
-        return e, _get(f"{BASE}/summary", event=e)
-
     with ThreadPoolExecutor(8) as pool:
-        for n, (e, raw) in enumerate(pool.map(fetch, todo), 1):
+        for n, (e, raw) in enumerate(pool.map(_fetch_summary, todo), 1):
             store.cache_put(f"espn:summary2:{e}", parse_summary(e, raw) or {})
+            _put_result(store, e, raw)
             if log and n % 200 == 0:
                 log(f"  descargados {n}/{len(todo)}")
     for e in ids:
@@ -214,16 +216,164 @@ def season_games(store: Store, season: str, log=print) -> list[dict]:
     return games
 
 
-def team_logs_from_games(games: list[dict]) -> pd.DataFrame:
-    """Game logs por equipo con el mismo formato que nba_api (lo que necesita TeamModel)."""
+def _fetch_summary(event_id: str) -> tuple[str, dict]:
+    return event_id, _get(f"{BASE}/summary", event=event_id)
+
+
+# ------------------------------------------------------------- resultados para liquidar
+def parse_result(data: dict) -> dict | None:
+    """Resultado de un partido terminado: puntos, cuartos, prórroga y máxima ventaja de cada equipo.
+
+    Claves por id de equipo como texto (formato JSON). None si el partido no ha terminado."""
+    comp = ((data.get("header") or {}).get("competitions") or [{}])[0]
+    if not (((comp.get("status") or {}).get("type") or {}).get("completed")):
+        return None
+    side, pts, quarters, overtime = {}, {}, {}, {}
+    for c in comp.get("competitors") or []:
+        tid = str((c.get("team") or {}).get("id"))
+        lines = [_num(x.get("displayValue", x.get("value"))) for x in c.get("linescores") or []]
+        score = _num(c.get("score"))
+        if len(lines) < 4 or None in lines or score is None:
+            return None
+        side[c.get("homeAway")] = tid
+        pts[tid], quarters[tid], overtime[tid] = int(score), [int(v) for v in lines[:4]], int(sum(lines[4:]))
+    if set(side) != {"home", "away"}:
+        return None
+    h, a = side["home"], side["away"]
+    margins = []
+    hs = as_ = 0.0
+    for p in data.get("plays") or []:  # marcador tras cada jugada; si falta, sigue el anterior
+        hs = _num(p.get("homeScore")) if _num(p.get("homeScore")) is not None else hs
+        as_ = _num(p.get("awayScore")) if _num(p.get("awayScore")) is not None else as_
+        margins.append(hs - as_)
+    if not margins:  # sin jugada a jugada: ventaja al final de cada periodo (cota inferior de la máxima)
+        ch = ca = 0
+        for qh, qa in zip(quarters[h] + [overtime[h]], quarters[a] + [overtime[a]]):
+            ch, ca = ch + qh, ca + qa
+            margins.append(ch - ca)
+    return {"inicio_utc": pd.Timestamp(comp.get("date")).isoformat(), "pts": pts, "quarters": quarters,
+            "overtime": overtime,
+            "max_lead": {h: int(max(0, max(margins))), a: int(max(0, -min(margins)))}}
+
+
+def _put_result(store: Store, event_id: str, raw: dict) -> None:
+    res = parse_result(raw)
+    if res is not None:
+        store.cache_put(f"espn:result:{event_id}", res)
+
+
+def results(store: Store, event_ids: list[str]) -> dict[str, dict]:
+    """Resultados de los partidos terminados de la lista (los terminados se guardan para siempre)."""
+    out = {e: r for e in event_ids if (r := store.cache_get(f"espn:result:{e}", FOREVER)) is not None}
+    todo = [e for e in event_ids if e not in out]
+    with ThreadPoolExecutor(8) as pool:
+        for e, raw in pool.map(_fetch_summary, todo):
+            res = parse_result(raw)
+            if res is not None:
+                store.cache_put(f"espn:result:{e}", res)
+                out[e] = res
+    return out
+
+
+# ------------------------------------------------------------- calendario
+def teams() -> list[dict]:
+    """Los 30 equipos: id, abreviatura y apodo ("Lakers", "Trail Blazers")."""
+    data = _get(f"{BASE}/teams")
+    out = []
+    for lg in (data.get("sports") or [{}])[0].get("leagues") or []:
+        for t in lg.get("teams") or []:
+            t = t.get("team") or {}
+            out.append({"id": int(t["id"]), "abbr": t.get("abbreviation"), "nick": t.get("name")})
+    return out
+
+
+def season_events(season: str) -> list[dict]:
+    """Todos los partidos de la temporada publicados (de septiembre a junio, un mes por petición)."""
+    start = int(season[:4])
+    months = [(start, m) for m in range(9, 13)] + [(start + 1, m) for m in range(1, 7)]
+    seen, out = set(), []
+    for y, m in months:
+        for ev in _get(f"{BASE}/scoreboard", dates=f"{y}{m:02d}", limit=1000).get("events") or []:
+            if ev["id"] in seen:
+                continue
+            seen.add(ev["id"])
+            comp = (ev.get("competitions") or [{}])[0]
+            st = (ev.get("status") or comp.get("status") or {}).get("type") or {}
+            row = {"event_id": str(ev["id"]), "date_utc": ev.get("date") or comp.get("date"),
+                   "season_type": (ev.get("season") or {}).get("type"),
+                   "state": _STATE.get(st.get("state"), 1), "completed": bool(st.get("completed"))}
+            for c in comp.get("competitors") or []:
+                team = c.get("team") or {}
+                side = c.get("homeAway")
+                row.update({f"{side}_id": int(team.get("id") or 0), f"{side}_abbr": team.get("abbreviation"),
+                            f"{side}_nick": team.get("name")})
+            out.append(row)
+    return out
+
+
+_ATHLETE_ID = re.compile(r"/(?:id|full)/(\d+)")
+
+
+def athlete_id(athlete: dict) -> int | None:
+    """Id de ESPN de un jugador del parte de lesiones (viene en el enlace de su ficha o en la foto)."""
+    if athlete.get("id"):
+        return int(athlete["id"])
+    hrefs = [ln.get("href") or "" for ln in athlete.get("links") or []] + [(athlete.get("headshot") or {}).get("href") or ""]
+    for h in hrefs:
+        if m := _ATHLETE_ID.search(h):
+            return int(m.group(1))
+    return None
+
+
+# ------------------------------------------------------------- game logs
+def _et_date(date_utc: str) -> pd.Timestamp:
+    return pd.Timestamp(date_utc).tz_convert("America/New_York").tz_localize(None).normalize()
+
+
+def player_logs_from_games(games: list[dict], players: pd.DataFrame) -> pd.DataFrame:
+    """Game logs de jugadores (los que jugaron) con columnas al estilo nba_api e ids de ESPN.
+
+    players: caja de jugadores con el formato de export() (event_id, team_id, player_id, name, MIN, PTS, …)."""
+    cols = ["GAME_ID", "GAME_DATE", "TEAM_ID", "PLAYER_ID", "PLAYER_NAME", "STARTER"] + PLAYER_STATS
+    if players.empty:
+        return pd.DataFrame(columns=cols)
+    p = players.rename(columns={"event_id": "GAME_ID", "team_id": "TEAM_ID", "player_id": "PLAYER_ID",
+                                "name": "PLAYER_NAME", "starter": "STARTER", "3PTM": "FG3M", "3PTA": "FG3A",
+                                "PM": "PLUS_MINUS"})
+    for c in PLAYER_STATS:
+        p[c] = pd.to_numeric(p[c], errors="coerce").fillna(0.0) if c in p else 0.0
+    p["REB"] = p["OREB"] + p["DREB"]
+    p["GAME_ID"] = p["GAME_ID"].astype(str)
+    p["TEAM_ID"], p["PLAYER_ID"] = p["TEAM_ID"].astype(int), p["PLAYER_ID"].astype(int)
+    p["STARTER"] = p["STARTER"].astype(bool) if "STARTER" in p else False
+    dates = {g["event_id"]: _et_date(g["date_utc"]) for g in games}
+    p["GAME_DATE"] = pd.to_datetime(p["GAME_ID"].map(dates))
+    p = p[(p["MIN"] > 0) & p["GAME_DATE"].notna()]
+    return p[cols].reset_index(drop=True)
+
+
+PLAYER_STATS = ["MIN", "PTS", "FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA", "OREB", "DREB", "REB", "AST", "STL",
+                "BLK", "TOV", "PF", "PLUS_MINUS"]
+TEAM_FROM_PLAYERS = ["FGM", "FG3M", "FTM", "DREB", "REB", "AST", "STL", "BLK", "PF"]
+
+
+def team_logs_from_games(games: list[dict], player_logs: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Game logs por equipo con el formato de nba_api: GAME_ID, GAME_DATE (fecha del este), TEAM_ID, MATCHUP
+    ("BOS vs. LAL" en casa, "LAL @ BOS" fuera), PTS, WL, FGA, FTA, OREB, TOV y, si se dan los game logs de
+    jugadores, sus sumas por equipo (REB, AST, FG3M, STL, BLK, …)."""
     rows = []
     for g in games:
-        d = pd.Timestamp(g["date_utc"]).tz_convert("America/New_York").tz_localize(None).normalize()
+        d = _et_date(g["date_utc"])
         h, a = g["teams"]["home"], g["teams"]["away"]
         for me, opp, sep in ((h, a, " vs. "), (a, h, " @ ")):
             rows.append({"GAME_ID": g["event_id"], "GAME_DATE": d, "TEAM_ID": me["id"],
-                         "MATCHUP": f"{me['abbr']}{sep}{opp['abbr']}", "PTS": me["pts"], **g["box"][str(me["id"])]})
-    return pd.DataFrame(rows)
+                         "MATCHUP": f"{me['abbr']}{sep}{opp['abbr']}", "PTS": me["pts"],
+                         "WL": "W" if me["pts"] > opp["pts"] else "L", **g["box"][str(me["id"])]})
+    df = pd.DataFrame(rows)
+    if player_logs is not None and not df.empty:
+        sums = player_logs.groupby(["GAME_ID", "TEAM_ID"])[TEAM_FROM_PLAYERS].sum().reset_index()
+        df = df.merge(sums, on=["GAME_ID", "TEAM_ID"], how="left")
+    return df
 
 
 # ------------------------------------------------------------- exportación a CSV

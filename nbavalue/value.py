@@ -58,12 +58,26 @@ class ValueSettings:
     kelly_fraction: float
     bankroll: float
     spread_sign: int = 1  # +1: el hándicap del catálogo aplica al resultado "1" (participant1)
+    early_payout: bool = False  # oferta de bet365: el ganador NBA se paga si el equipo llega a +20
 
 
 @dataclass
 class RunStats:
     counts: Counter = field(default_factory=Counter)
     warnings: list[str] = field(default_factory=list)
+
+
+# Oferta "20 puntos de ventaja - NBA" de bet365: la apuesta sencilla al ganador se paga si el equipo llega a +20 en
+# algún momento, aunque luego pierda. Probabilidad de ese caso (ir +20 y perder) según la cuota, medida con
+# 2.547 partidos con jugada a jugada de ESPN y cuota de cierre (2022-23, 2025-26 y 2026-27; ver ESTUDIO.md).
+EARLY_PAYOUT_LEAD = 20
+EARLY_PAYOUT_P = ((1.3, 0.0079), (1.6, 0.0080), (2.0, 0.0115), (2.5, 0.0152), (3.5, 0.0165), (5.0, 0.0163),
+                  (8.0, 0.0071), (math.inf, 0.0101))
+
+
+def early_payout_prob(price: float) -> float:
+    """P(el equipo llega a +20 y aun así pierde): lo que la oferta añade a la probabilidad de cobrar."""
+    return next(p for top, p in EARLY_PAYOUT_P if price <= top)
 
 
 def adjust_for_injuries(pred: GamePrediction, home: int, away: int, injuries: dict[int, list[Injury]],
@@ -405,15 +419,19 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         continue
                     row["casa_ref"] = fair_book if fair is not None else ""
                     row["ref_fiable"] = ref_check if row["fuente"] in ("ref", "modelo+ref") else ""
+                    row["p_casa"] = book_fair
                     row["aviso"] = warning
                     row["contexto"] = context
                     stats.counts[f"valorado: {row['fuente']}"] += 1
                     row["link"] = book.get("fixturePath") or ""
+                    settle = _settle_info(ctx, cat, spec, outcome, pid, settings.spread_sign)
+                    if row["p_extra"]:
+                        settle["early20"] = True
                     row.update({
                         "id": pick_id(f["fixtureId"], mid, oid, pkey), "bookmaker": bet_slug,
                         "fixture_id": f["fixtureId"], "market_id": mid, "outcome_id": oid, "player_key": pkey,
                         "game_id": ctx.game_id, "inicio_utc": ctx.start.isoformat(),
-                        "liquidacion": json.dumps(_settle_info(ctx, cat, spec, outcome, pid, settings.spread_sign)),
+                        "liquidacion": json.dumps(settle),
                     })
                     rows.append(row)
     return pd.DataFrame(rows)
@@ -501,8 +519,12 @@ def _price_row(ctx: GameContext, cat: dict, spec: MarketSpec | None, outcome: st
         source = "ref"
     else:
         return None  # sin modelo, la propia casa sin margen no aporta información
-    ev = expected_value(p_win, push, price)
-    stake = s.bankroll * s.kelly_fraction * kelly(p_win, push, price)
+    # Oferta +20: cobra también si el equipo va +20 y pierde (solo ganador del partido con prórroga, pre-partido)
+    extra = early_payout_prob(price) if s.early_payout and spec is not None and spec.kind == "moneyline" \
+        and spec.period == "game" and spec.overtime and outcome in ("1", "2") else 0.0
+    p_paid = min(p_win + extra, 1.0 - push)
+    ev = expected_value(p_paid, push, price)
+    stake = s.bankroll * s.kelly_fraction * kelly(p_paid, push, price)
     return {
         "inicio": ctx.start.tz_convert(LOCAL_TZ).strftime("%d/%m %H:%M"),
         "partido": ctx.label,
@@ -513,7 +535,8 @@ def _price_row(ctx: GameContext, cat: dict, spec: MarketSpec | None, outcome: st
         "p_ref": fair,
         "p": p_win,
         "p_push": push,
-        "cuota_justa": (1 - push) / p_win if p_win > 0 else math.inf,
+        "p_extra": p_paid - p_win,
+        "cuota_justa": (1 - push) / p_paid if p_paid > 0 else math.inf,
         "EV": ev,
         "stake": round(stake, 2),
         "fuente": source,

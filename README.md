@@ -1,90 +1,60 @@
 # nbavalue: apuestas con valor en la NBA (bet365 frente a modelo y mercado sharp)
 
-Todo funciona con recursos gratuitos:
+Todo funciona con recursos gratuitos y **nada se ejecuta ni se instala en tu ordenador**: el cálculo diario corre en GitHub Actions y la página (con tu registro de apuestas) en tu navegador.
 
 | Dato | Fuente | Coste |
 |---|---|---|
-| Game logs de equipos y jugadores, y calendario | stats.nba.com vía `nba_api` | Gratis, sin clave (se cachea 6 h) |
-| Cuotas de bet365 y de la referencia (Betfair Exchange, Kalshi o Polymarket) | [OddsPapi](https://oddspapi.io) plan Free | 250 peticiones/mes, solo pre-partido |
+| Resultados, cajas de equipos y jugadores, calendario, jugada a jugada y lesiones | ESPN (`site.api.espn.com`) | Gratis, sin clave |
+| Cuotas de bet365 y de la referencia (Betfair Exchange) | [OddsPapi](https://oddspapi.io) plan Free | 250 peticiones/mes, solo pre-partido |
 
-## Puesta en marcha
+## Puesta en marcha (una sola vez)
 
-```bash
-pip install -r requirements.txt
-copy .env.example .env      # pon tu ODDSPAPI_KEY (registro gratis en https://oddspapi.io/us/sign-up)
-python -m nbavalue account  # casas y props que incluye tu plan (no gasta peticiones)
-python -m nbavalue report   # informe de apuestas con valor; se abre en el navegador
-```
+1. Regístrate gratis en [OddsPapi](https://oddspapi.io/us/sign-up) y copia tu clave.
+2. En GitHub, en el repositorio: **Settings → Secrets and variables → Actions → New repository secret**, nombre `ODDSPAPI_KEY` y la clave como valor.
+3. Listo. Para la primera página sin esperar a la hora programada: pestaña **Actions → daily → Run workflow**.
 
-Cada `report` genera `reports/value_AAAAMMDD_HHMM.html`, una página que funciona sin servidor:
+GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/** (página del día) y **https://mrspookyman.github.io/nba-value/apuestas.html** (tus apuestas), para verlo desde el móvil.
 
-- Filtros en vivo: EV mínimo, cuota máxima, origen de la probabilidad y buscador por equipo, jugador o mercado.
-- Dos vistas: agrupado por partido o ranking global por EV.
-- Para cada selección, una barra muestra la cuota justa (punto blanco) frente a la de la casa (punto naranja).
-- `python -m nbavalue show` vuelve a abrir el último informe sin gastar peticiones; `--no-open` evita que se abra solo.
-- Se guarda también un CSV con las mismas filas, útil para Excel.
+## Ejecución diaria en la nube
 
-Otros comandos (no usan OddsPapi):
+El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:00 y 22:00 UTC** (18:00 y 23:00 en Madrid en invierno; 19:00 y 0:00 con el horario de verano) y cuando lo lanzas a mano desde *Actions*. En cada ejecución:
 
-- `python -m nbavalue predict --hours 48`: marcador, spread, total y probabilidad de victoria del modelo.
-- `python -m nbavalue ratings`: ratings ofensivo, defensivo y neto, y ritmo, ajustados por rival.
-- `python -m nbavalue backtest-cuotas`: compara modelo, bet365 y Betfair con las cuotas históricas reales de OddsPapi y mide el EV al cierre de cada regla (ver "Backtest con cuotas reales").
+1. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair, y genera el informe con el plan del día;
+2. escribe en `docs/` la página del día (`index.html`), la página de tus apuestas (`apuestas.html`) y `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, ver abajo);
+3. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
 
-Opciones de `report`:
+- **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:00 los partidos de esa noche empiezan en 1,5–5,5 h.
+- **Ajustes:** los parámetros del plan (`MIN_EV`, `KELLY_FRACTION`, `INITIAL_BANKROLL`, `EARLY_PAYOUT_UNTIL`…) están en el bloque `env` del workflow; cámbialos ahí.
+- **Caché:** `data/` (estadísticas ESPN, catálogos y cuotas de OddsPapi) se guarda entre ejecuciones con `actions/cache`; nunca se sube al repositorio.
+- **Si falla:** GitHub te avisa por correo y el detalle está en la pestaña *Actions*. Sin el secreto `ODDSPAPI_KEY` la ejecución se para con un error que lo indica. Si ESPN u OddsPapi fallan al pedir resultados o cuotas de cierre, se conserva el `resultados.json` anterior y se reintenta en la siguiente ejecución.
+- **Privacidad:** la página es pública para quien tenga el enlace, pero tus apuestas no: solo existen en tu navegador.
 
-- `--min-ev 0.05`: EV mínimo para mostrar una selección.
-- `--all`: muestra todas las selecciones, también las que no tienen valor.
-- `--source modelo+ref`: filtra por el origen de la probabilidad (`modelo+ref`, `modelo+casa`, `modelo` o `ref`).
-- `--no-ref`: no pide la referencia y ahorra una petición.
-- `--refresh-odds`: ignora la caché de cuotas.
+La página del día muestra el plan como tarjetas con una barra de probabilidad (estimada frente a la que paga la casa), una tarjeta por partido con el marcador previsto, la probabilidad de victoria, las bajas y una comparativa visual de los dos equipos, y debajo todas las selecciones con filtros (EV mínimo, cuota máxima, origen de la probabilidad, buscador; vista por partido o ranking por EV).
 
-## Ejecución diaria y página en el móvil
+## Registro de apuestas (en tu navegador)
 
-`python -m nbavalue daily` hace en una sola ejecución lo que harías a mano cada día:
-1. liquida las apuestas terminadas;
-2. descarga estadísticas, lesiones y cuotas, y genera el informe con el plan del día;
-3. trae los cambios de GitHub (`git pull`), copia `index.html` (informe) y `apuestas.html` (panel) a `docs/` y los sube.
+- **Guardar:** cada selección de la página tiene un botón para guardar la apuesta, con el stake del plan y la cuota del informe (puedes cambiar los dos si bet365 te dio otra cosa).
+- **Dónde se guarda:** en el `localStorage` del navegador, por dispositivo y navegador. No va al repositorio ni a ningún servidor. Si borras los datos del navegador o cambias de móvil se pierde: usa **Exportar** para descargar una copia (JSON) e **Importar** para recuperarla o pasarla a otro dispositivo.
+- **Liquidación automática:** la página lee `resultados.json` y liquida cada apuesta pendiente cuyo partido ya terminó, con las mismas reglas que `nbavalue/bets.py`:
+  - prórroga incluida o no, según el mercado (sin prórroga = suma de los cuatro cuartos);
+  - ganador empatado a tiempo reglamentario, push en líneas enteras de hándicap o total: devuelta;
+  - ganador con la oferta +20 activa: si se pierde, se mira la ventaja máxima del equipo en la jugada a jugada y se da por ganada si llegó a +20.
+  Los mercados que no se saben liquidar (props, cuartos, primera canasta) se liquidan a mano en la propia página.
+- **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los mercados de ganador, hándicap y total de partido completo; la página la compara con tu cuota.
+- **Panel:** banca, beneficio, ROI, acierto, beneficio esperado y CLV medio, con el desglose por nota, origen y mercado.
+- `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.
 
-La página muestra arriba la banca y la fase, el plan del día como tarjetas con una barra de probabilidad (estimada frente a la que paga la casa), una tarjeta por partido con el marcador previsto, la probabilidad de victoria, las bajas y una comparativa visual de los dos equipos, y debajo todas las selecciones con filtros.
+## Ejecución en local (opcional)
 
-GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/**, para verlo desde el móvil.
+No hace falta, pero sigue siendo posible: `pip install -r requirements.txt`, copia `.env.example` a `.env` con tu `ODDSPAPI_KEY` y usa:
 
-Para programarlo todos los días a las 18:00 (una vez):
+- `python -m nbavalue report`: informe en `reports/value_AAAAMMDD_HHMM.html` (y CSV); `--no-open` evita que se abra solo. Opciones: `--min-ev 0.05`, `--all`, `--source modelo+ref`, `--no-ref` (ahorra una petición), `--refresh-odds`.
+- `python -m nbavalue show`: vuelve a abrir el último informe sin gastar peticiones.
+- `python -m nbavalue account`: casas y props que incluye tu plan (no gasta peticiones).
+- `python -m nbavalue predict --hours 48` y `python -m nbavalue ratings`: predicciones y ratings del modelo (sin OddsPapi).
+- `python -m nbavalue backtest-cuotas`: ver "Backtest con cuotas reales".
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install_task.ps1 -Time 18:00
-```
-
-- **PC apagado a esa hora:** la tarea se lanza en cuanto se encienda.
-- **Registro:** la salida se guarda en `data\daily.log`.
-- **Coste:** cada ejecución gasta unas 4 peticiones de OddsPapi, unas 120 al mes.
-- **Privacidad:** la página es pública para quien tenga el enlace. `.env` (la clave) y `data/` (tu base de datos) no se suben nunca.
-
-## Registro de apuestas
-
-Cada selección del informe tiene un **ID** de 6 caracteres. Aparece en la columna `id` de la consola y en el botón "Guardar apuesta" de la página, que copia el comando.
-
-```bash
-python -m nbavalue bet add c8e586 --stake 2              # guarda la apuesta a la cuota del informe
-python -m nbavalue bet add c8e586 --stake 2 --odds 6.50  # ...o a la cuota que te dieron realmente
-python -m nbavalue bets                                   # liquida las terminadas y abre el panel
-python -m nbavalue bet settle 7 ganada                    # liquidar a mano (ganada|perdida|devuelta)
-python -m nbavalue bet remove 7                           # borrar
-```
-
-- **Liquidación automática** 3 horas después del inicio, con los resultados oficiales de stats.nba.com:
-  - marcador final y por cuartos;
-  - prórroga incluida o no, según el mercado;
-  - push en líneas enteras;
-  - prop de un jugador que no juega: devuelta, como hace bet365;
-  - los mercados que no se saben liquidar (p. ej. primera canasta) se marcan para hacerlo a mano.
-- **CLV**: compara tu cuota con la de cierre de la casa (último precio antes del inicio). Se obtiene gratis de `/v4/historical-odds`, sin gastar peticiones.
-- **Panel** `reports/apuestas.html`:
-  - indicadores: beneficio, ROI, acierto, beneficio esperado (suma de EV × stake) y CLV medio;
-  - gráfica del beneficio acumulado real frente al esperado;
-  - desglose por origen de la probabilidad y por tipo de mercado;
-  - listado con el resultado de cada apuesta.
-- Las apuestas se guardan en `data/nbavalue.sqlite`, tabla `bets`.
+Ojo: cada `report` local gasta peticiones del mismo presupuesto mensual que usa la nube.
 
 ## Sistema a largo plazo (banca inicial 10 €)
 
@@ -94,10 +64,9 @@ Cada cuota recibe una puntuación de 0 a 100 y una nota. En la página, "Por qu�
 | Criterio | Puntos |
 |---|---|
 | EV (hasta un +10 %) | hasta +25 |
-| Origen: modelo + mercado sharp / solo sharp | +30 / +20 |
-| Referencia Kalshi/Polymarket contrastada con bet365 (en vez de Betfair) | +20 / +12 |
-| Referencia Kalshi/Polymarket sin poder contrastar | +8 y como mucho nota B |
-| La referencia **por sí sola** ya ve valor (EV con su probabilidad sin margen > 0) | +15 |
+| Origen: modelo + Betfair / solo Betfair | +30 / +20 |
+| Referencia Kalshi/Polymarket (si se añaden a `REF_BOOKMAKER`) | +8 y como mucho nota C |
+| Betfair **por sí solo** ve un EV ≥ `MIN_EV` (con su probabilidad sin margen y la oferta +20 si aplica) | +15 |
 | Modelo y mercado discrepan más de 12 puntos de probabilidad | −20 |
 | Cuota entre 1,5 y 3,5 / por encima de 3,5 | +10 / −10 |
 | Probabilidad ≥ 45 % / < 20 % | +5 / −5 |
@@ -107,47 +76,57 @@ Cada cuota recibe una puntuación de 0 a 100 y una nota. En la página, "Por qu�
 - **Nota:** A ≥ 60, B ≥ 40, C ≥ 20.
 - **Como mucho C** (se ve en el informe, nunca entra en el plan):
   - origen `modelo+casa`: no hay mercado sharp y el valor sale solo de que el modelo discrepa de bet365;
-  - la referencia no ve valor y lo pone solo el modelo.
+  - Betfair por sí solo no llega a `MIN_EV` y el resto lo pone el modelo;
+  - la referencia es Kalshi o Polymarket: su ventaja frente a bet365 no está validada.
 
-  Los dos backtests coinciden en que esas apuestas pierden: el modelo acierta menos que el mercado.
+  Los backtests coinciden en que el modelo acierta menos que el mercado y solo la regla de Betfair gana al cierre.
 - **Descartada (X)** si se cumple cualquiera de estas condiciones:
   - EV menor que `MIN_EV`;
   - solo modelo, sin precio de mercado;
   - cuota fuera de 1,30–`MAX_ODDS`;
-  - discrepancia modelo/mercado mayor de 18 puntos.
+  - discrepancia modelo/mercado mayor de 18 puntos;
+  - Betfair y bet365 sin margen discrepan más de 12 puntos (precio erróneo o retirado).
 
 ### 2. Plan del día
-De las selecciones permitidas por la fase actual, `report` elige las mejores (nota, puntuación y EV) con estas reglas:
+La nube no conoce tus apuestas, así que calcula el plan sobre la **banca nominal** `INITIAL_BANKROLL` sin nada en juego; la página lo reajusta con tu registro (banca actual = `INITIAL_BANKROLL` + beneficio liquidado, apuestas abiertas y notas permitidas por la fase). De las selecciones permitidas se eligen las mejores (nota, puntuación y EV) con estas reglas:
 - **Sin correlación:** una sola apuesta por familia en cada partido (lado: ganador o hándicap; puntos: totales; o el mismo jugador) y como mucho 2 por partido.
 - **Límite diario:** como mucho `MAX_PICKS_DAY` apuestas.
-- **Stake:** Kelly sobre la **banca actual**, que es `INITIAL_BANKROLL` más el beneficio de las apuestas liquidadas.
+- **Stake:** Kelly fraccionado (`KELLY_FRACTION`) sobre la banca.
 - **Mínimo de la casa:** se descartan las apuestas cuyo stake Kelly no llega a `MIN_STAKE`.
 - **Tope de exposición:** si el total de las apuestas abiertas supera `MAX_EXPOSURE` × banca, todos los stakes se escalan a la baja.
 
-El plan sale arriba en la consola y en la página. El botón "Guardar apuesta" copia el comando con el stake del plan, y `bet add <id>` sin `--stake` también usa ese stake.
+El plan sale arriba en la página; el botón de cada selección la guarda en tu registro con el stake del plan.
 
-### 3. Fases y revisiones (sin reducciones automáticas)
-1. **Validación** (las primeras `VALIDATION_BETS` = 50 apuestas liquidadas): notas A y B. La B ya exige que la referencia vea valor por sí sola, así que entra en la validación para medir su CLV desde el principio.
-2. **Crecimiento**: siguen A y B si el CLV medio no es negativo; si es negativo (**consolidación**), solo A.
-3. **Revisiones** (avisos ⚑, nunca cambian los stakes):
+### 3. Fases, pausas y revisiones (calculadas en la página con tu registro)
+1. **Validación** (las primeras `VALIDATION_BETS` = 50 apuestas liquidadas): notas A y B.
+2. **Crecimiento**: siguen A y B si el CLV medio no es negativo.
+3. **Pausa** (no se propone ninguna apuesta):
+   - tras la validación, si el CLV medio es negativo: la ventaja del backtest no aparece en tus apuestas;
+   - si la banca cae a la mitad de la inicial, el riesgo máximo aceptado.
+4. **Revisiones** (avisos ⚑, nunca cambian los stakes):
    - caída del 30 % desde el máximo de la banca;
    - resumen cada 50 apuestas;
    - CLV por debajo de −2 % después de 30 apuestas;
    - beneficio real muy por debajo del esperado.
 
-El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que las B, hay que recalibrar los pesos de la puntuación.
+El panel de apuestas desglosa ROI y CLV **por nota**. Si las A no rinden mejor que las B, hay que recalibrar los pesos de la puntuación.
 
-> **Kelly fraccionado (`KELLY_FRACTION=0.25`):** el Kelly completo solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas sobreapuesta siempre ([Baker y McHale, 2013](https://doi.org/10.1287/deca.2013.0271)): con una banca de 10 € proponía el 10–20 % en una sola apuesta y caídas del 50 % o más. Su factor de encogimiento $k = s^2 / (s^2 + ((b+1)/b)^2\sigma^2)$, con una ventaja típica $s \approx 4\%$ a cuota 2 y un error de probabilidad $\sigma \approx 3$ puntos, da $k \approx 0{,}3$. Con stakes tan pequeños, muchas apuestas no llegan a `MIN_STAKE` y se quedan fuera del plan: es lo esperado con 10 €.
+> **Kelly fraccionado (`KELLY_FRACTION`, 0,25 por defecto en local; el workflow usa 0,5 como el plan de [ESTUDIO.md](ESTUDIO.md)):** el Kelly completo solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas sobreapuesta siempre ([Baker y McHale, 2013](https://doi.org/10.1287/deca.2013.0271)): con una banca de 10 € proponía el 10–20 % en una sola apuesta y caídas del 50 % o más. Su factor de encogimiento $k = s^2 / (s^2 + ((b+1)/b)^2\sigma^2)$, con una ventaja típica $s \approx 4\%$ a cuota 2 y un error de probabilidad $\sigma \approx 3$ puntos, da $k \approx 0{,}3$. Con stakes tan pequeños, muchas apuestas no llegan a `MIN_STAKE` y se quedan fuera del plan: es lo esperado con 10 €.
+
+### 4. Oferta "20 puntos de ventaja - NBA" de bet365
+
+bet365.es paga la apuesta sencilla pre-partido al **ganador** si el equipo llega a +20 en cualquier momento, aunque luego pierda ([condiciones](https://www.bet365.es/promos/es-es/home/nba-early-payout-offer); solo clientes elegibles, compruébalo en *Ofertas*). Con `EARLY_PAYOUT_UNTIL=AAAA-MM-DD` (último día de la oferta) el informe suma esa probabilidad al cobro: entre un 0,8 % y un 1,7 % según la cuota, medida en 2.547 partidos. En cuotas de 2,5 a 5 vale de +3 % a +7 % de EV. No basta por sí sola (el margen de bet365 en el ganador ronda el 6 %), pero suma a las señales de Betfair. Si haces *cash out* total, la oferta no se aplica.
 
 
 ## Presupuesto de peticiones
 
 `report` usa `/v4/odds-by-tournaments`, que devuelve **todos los partidos NBA con todos sus mercados en una sola petición por casa**:
 
-- Cada ejecución gasta unas **4 peticiones**: bet365 y las 3 referencias. Con `--no-ref` se queda en 1.
+- Cada informe gasta **2 peticiones**: bet365 y Betfair. Cada referencia extra de `REF_BOOKMAKER` suma una; con `--no-ref` se queda en 1.
+- Las cuotas de cierre de `resultados.json` gastan **1 petición al día** (`/v4/fixtures`, lista de partidos terminados); el historial de cada partido (`/v4/historical-odds`) es gratis, aunque tarda 5 s por partido.
 - El catálogo de mercados y el de equipos se cachean (7 y 30 días).
 - Repetir el informe en menos de `ODDS_CACHE_MINUTES` minutos no gasta nada.
-- Con 240 peticiones al mes puedes lanzarlo unas 3 o 4 veces al día.
+- Con las dos ejecuciones diarias de la nube son unas 150 peticiones al mes, por debajo de las 240 de `MONTHLY_REQUEST_BUDGET`.
 - `MONTHLY_REQUEST_BUDGET` corta las llamadas antes de llegar al límite. El consumo real se lee de `/v4/account`, que es gratuito.
 
 ## Cómo se calcula el valor
@@ -170,17 +149,17 @@ El panel `bets` desglosa ROI y CLV **por nota**. Si las A no rinden mejor que la
    - La media se multiplica por lo que **concede la defensa rival** en esa estadística respecto a la media de la liga (`matchup.py`), encogido hacia 1 con 15 partidos de prior.
    - Cubre puntos, rebotes, asistencias, triples, robos, tapones, pérdidas, combinados (PRA, P+R, P+A, A+R, R+T), escalas "20+" y doble/triple-doble.
    - Cada prop muestra la media del jugador, la de sus últimos 5 partidos, sus minutos y lo que concede el rival (con su puesto en la liga).
-4. **Referencia**: las casas de `REF_BOOKMAKER` (por defecto Betfair Exchange, Kalshi y Polymarket). Para cada selección se usa la primera que tenga un precio fiable. Sus cuotas sin margen (método multiplicativo) son la probabilidad de mercado, que ya incluye lesiones y alineaciones que el modelo no ve. Se descartan los mercados cuya suma de probabilidades supera 1,06: en las bolsas son órdenes de relleno (1.01 en ambos lados) sin liquidez.
+4. **Referencia**: las casas de `REF_BOOKMAKER` (por defecto solo Betfair Exchange, la única con CLV positivo en el backtest). Para cada selección se usa la primera que tenga un precio fiable. Sus cuotas sin margen (método multiplicativo) son la probabilidad de mercado, que ya incluye lesiones y alineaciones que el modelo no ve. Se descartan los mercados cuya suma de probabilidades supera 1,06: en las bolsas son órdenes de relleno (1.01 en ambos lados) sin liquidez.
 
    - Pinnacle no cotiza la NBA en OddsPapi.
-   - **Kalshi y Polymarket** tienen poca liquidez: un precio suelto puede ser ruido. Solo se usan si su probabilidad coincide (±3 puntos) con la de bet365 sin margen en esa misma línea; si se aleja, se ignoran y la selección pasa a `modelo+casa`. Si no hay precio de bet365 con el que compararlo, la selección no puede ser nota A. Betfair Exchange va siempre primero.
-   - Las referencias solo cubren ganador, hándicaps y totales.
+   - **Kalshi y Polymarket** (opcionales) tienen poca liquidez: solo se usan si su probabilidad coincide (±3 puntos) con la de bet365 sin margen en esa misma línea, y nunca pasan de nota C.
+   - En la práctica Betfair solo tiene precio fiable en el ganador del partido.
    - En props y mercados por cuarto se usan las cuotas de la propia bet365 sin margen para moderar al modelo (`fuente = modelo+casa`). Así un modelo desviado no genera EVs absurdos.
    - Las escaleras "4+" se valoran con el Over 3.5 equivalente.
-5. **Probabilidad final**: `p = MODEL_WEIGHT·p_modelo + (1−MODEL_WEIGHT)·p_ref` cuando existen las dos (`MODEL_WEIGHT=0.1`, en el rango óptimo de los dos backtests). Si solo hay una, se usa esa; la columna `fuente` indica cuál.
+5. **Probabilidad final**: `p = MODEL_WEIGHT·p_modelo + (1−MODEL_WEIGHT)·p_ref` cuando existen las dos (`MODEL_WEIGHT=0` por defecto: en [ESTUDIO.md](ESTUDIO.md) cualquier peso del modelo diluye la ventaja de Betfair). Si solo hay una, se usa esa; la columna `fuente` indica cuál.
 6. **Valor**:
-   - EV: $EV = p·cuota + p_{push} − 1$.
-   - Stake: Kelly fraccionado (`KELLY_FRACTION`, por defecto 0,25) sobre la banca actual, corregido para el push.
+   - EV: $EV = (p + p_{+20})·cuota + p_{push} − 1$, donde $p_{+20}$ es la probabilidad de ir +20 y perder (solo con la oferta activa, en el ganador).
+   - Stake: Kelly fraccionado (`KELLY_FRACTION`) sobre la banca actual, corregido para el push y la oferta.
 
 Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv`; la página solo incluye las selecciones no descartadas y las 150 descartadas con más EV, para que cargue rápido en el móvil.
 
@@ -217,8 +196,7 @@ resultados y con las líneas de cierre de ESPN (gratis, sin clave). Mide:
 
 El modelo va sin ajuste por lesiones (no hay partes históricos), así que es una cota pesimista.
 También se lanza en GitHub Actions (pestaña *Actions* → *backtest* → *Run workflow*): el resumen sale en la
-página de la ejecución y el detalle por partido se descarga como artefacto. Desde GitHub no se puede ejecutar el
-informe diario porque stats.nba.com no responde a los servidores en la nube.
+página de la ejecución y el detalle por partido se descarga como artefacto.
 
 ## Backtest con cuotas reales
 
@@ -282,7 +260,7 @@ pasa de −6,8 % a −3,2 %, todavía negativo. Los totales no mejoran con ningu
 debería ser 0–0,1 en mercados de equipo.
 
 En producción (`nbavalue/lineup.py`): el modelo de alineaciones usa la temporada actual y las dos anteriores de
-stats.nba.com; la plantilla de cada equipo son los jugadores de sus últimos 10 partidos, con sus minutos medios
+ESPN; la plantilla de cada equipo son los jugadores de sus últimos 10 partidos, con sus minutos medios
 reducidos según la probabilidad de baja del parte de ESPN; los minutos de los ausentes se reparten entre el
 resto. Solo cambia el margen, no el total.
 

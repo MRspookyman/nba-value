@@ -33,7 +33,8 @@ class OddsPapi:
     def __init__(self, api_key: str, store: Store, monthly_budget: int):
         if not api_key:
             raise OddsPapiError(
-                "Falta ODDSPAPI_KEY. Regístrate gratis en https://oddspapi.io/us/sign-up y ponla en .env"
+                "Falta ODDSPAPI_KEY. Regístrate gratis en https://oddspapi.io/us/sign-up y guárdala como secreto del "
+                "repositorio (Settings → Secrets and variables → Actions) o, para ejecutarlo en local, en .env"
             )
         self.api_key = api_key
         self.store = store
@@ -137,19 +138,6 @@ class OddsPapi:
             data = data or []
             self.store.cache_put(key, data)
         return data
-
-    def closing_price(self, fixture_id: str, bookmaker: str, market_id: str, outcome_id: str, player_key: str,
-                      start: pd.Timestamp) -> float | None:
-        """Última cuota activa antes del inicio (cuota de cierre). /historical-odds es gratis, pero en el plan
-        gratuito solo responde con partidos ya terminados."""
-        params = {"fixtureId": fixture_id, "bookmakers": bookmaker, "outcomeId": outcome_id}
-        if player_key != "0":
-            params["playerId"] = player_key
-        data = self._get("historical-odds", billable=False, **params) or {}
-        history = ((((((data.get("bookmakers") or {}).get(bookmaker) or {}).get("markets") or {}).get(market_id)
-                     or {}).get("outcomes") or {}).get(outcome_id) or {}).get("players", {}).get(player_key) or []
-        before = [h for h in history if h.get("active") and pd.Timestamp(h["createdAt"]) <= start]
-        return max(before, key=lambda h: pd.Timestamp(h["createdAt"]))["price"] if before else None
 
     def finished_fixtures(self, tournament_id: int, since: pd.Timestamp) -> list[dict]:
         """Partidos terminados de la liga desde `since` (1 petición; caché 12 h)."""

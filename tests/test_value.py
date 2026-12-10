@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -278,6 +279,14 @@ def test_doubtful_player_props_are_flagged(data):
     assert "Duda: Nikola Jokic" in _row(df, "Winner (incl. overtime)", "Boston")["aviso"]
 
 
+def test_injury_matches_player_and_team_by_espn_id(data):
+    _, plogs, _, pm, _ = data
+    raw = [{"id": "1", "displayName": "Somewhere Else", "injuries": [{"status": "Out", "athlete": {
+        "displayName": "N. Jokic Jr", "links": [{"href": "https://www.espn.com/nba/player/_/id/99/nikola-jokic"}]}}]}]
+    inj = build_injuries(raw, _teams(), plogs, pm, ASOF)[1][0]
+    assert inj.player_id == 99 and inj.impact > 2
+
+
 def test_opponent_defense_scales_player_projection(data):
     _, _, _, pm, mu = data
     reb = ["REB"]
@@ -287,13 +296,27 @@ def test_opponent_defense_scales_player_projection(data):
     assert weak.over(11.5)[0] > normal.over(11.5)[0]
 
 
-def _evaluate_refs(data, refs):
+def _evaluate_refs(data, refs, early_payout=False):
     tlogs, plogs, tm, pm, mu = data
     stats = RunStats()
     ctxs = build_contexts(_odds("bet365", BET_PRICES), PARTICIPANTS, _schedule(), _teams(), tm,
                           pd.Timestamp("2026-12-09T12:00:00Z"), 36, stats)
-    settings = ValueSettings(model_weight=0.35, kelly_fraction=0.25, bankroll=100)
+    settings = ValueSettings(model_weight=0.35, kelly_fraction=0.25, bankroll=100, early_payout=early_payout)
     return evaluate(_odds("bet365", BET_PRICES), "bet365", refs, MARKETS, ctxs, pm, mu, settings, stats), stats
+
+
+def test_early_payout_only_adds_value_to_the_winner_market(data):
+    refs = [("betfair-ex", _odds("betfair-ex", REF_PRICES))]
+    plain, _ = _evaluate_refs(data, refs)
+    offer, _ = _evaluate_refs(data, refs, early_payout=True)
+    w0, w1 = _row(plain, "Winner (incl. overtime)", "Lakers"), _row(offer, "Winner (incl. overtime)", "Lakers")
+    # 3.10 está en el tramo 2.5-3.5: 1.65 % de ir +20 y perder
+    assert w1["p_extra"] == pytest.approx(0.0165) and w1["p"] == pytest.approx(w0["p"])
+    assert w1["EV"] == pytest.approx(w0["EV"] + 0.0165 * 3.10)
+    assert json.loads(w1["liquidacion"]).get("early20") and not json.loads(w0["liquidacion"]).get("early20")
+    total = _row(offer, "Over Under (incl. overtime)", "Over")
+    assert total["p_extra"] == 0 and "early20" not in json.loads(total["liquidacion"])
+    assert w1["p_casa"] == pytest.approx(devig([1.45, 3.10])[1])
 
 
 def test_thin_reference_far_from_book_is_ignored(data):

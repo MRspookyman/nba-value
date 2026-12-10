@@ -100,3 +100,33 @@ def test_players_and_export_roundtrip(tmp_path):
     espn.export([g], tmp_path, "2025-26")
     games, players = espn.load_export(tmp_path, "2025-26")
     assert games[0]["box"] == g["box"] and games[0]["total"] == 226.5 and len(players) == 2
+
+
+def test_result_has_overtime_and_max_lead_from_play_by_play():
+    raw = _summary(home_pts=120, away_pts=118)
+    comp = raw["header"]["competitions"][0]
+    comp["status"] = {"type": {"completed": True}}
+    comp["competitors"][0]["linescores"] = [{"displayValue": v} for v in ("30", "25", "28", "27", "10")]
+    comp["competitors"][1]["linescores"] = [{"displayValue": v} for v in ("20", "35", "30", "25", "8")]
+    # el visitante llega a ir 22 arriba; una jugada sin marcador mantiene el anterior
+    raw["plays"] = [{"homeScore": 2, "awayScore": 0}, {"homeScore": 10, "awayScore": 32}, {"text": "timeout"},
+                    {"homeScore": 120, "awayScore": 118}]
+    r = espn.parse_result(raw)
+    assert r["pts"] == {"2": 120, "13": 118} and r["quarters"]["2"] == [30, 25, 28, 27]
+    assert r["overtime"] == {"2": 10, "13": 8} and r["max_lead"] == {"2": 2, "13": 22}
+    assert r["inicio_utc"] == "2025-12-10T00:30:00+00:00"
+    comp["status"] = {"type": {"completed": False}}
+    assert espn.parse_result(raw) is None
+
+
+def test_player_logs_and_team_sums_from_export_format():
+    g = espn.parse_summary("401", _summary())
+    players = pd.DataFrame([
+        {"event_id": "401", "team_id": 2, "player_id": 11, "name": "A", "starter": True, "MIN": 30, "PTS": 20,
+         "3PTM": 3, "OREB": 2, "DREB": 6, "AST": 5},
+        {"event_id": "401", "team_id": 2, "player_id": 12, "name": "B", "starter": False, "MIN": 0}])
+    pl = espn.player_logs_from_games([g], players)
+    assert list(pl["PLAYER_ID"]) == [11] and pl.iloc[0]["REB"] == 8 and pl.iloc[0]["FG3M"] == 3
+    assert pl.iloc[0]["GAME_DATE"] == pd.Timestamp("2025-12-09")
+    tl = espn.team_logs_from_games([g], pl).set_index("TEAM_ID")
+    assert tl.loc[2, "REB"] == 8 and tl.loc[2, "WL"] == "W" and tl.loc[13, "WL"] == "L"

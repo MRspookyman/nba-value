@@ -1,4 +1,4 @@
-"""Nota de las selecciones, plan del día y fases de la banca."""
+"""Nota de las selecciones y plan del día."""
 
 from __future__ import annotations
 
@@ -7,10 +7,9 @@ import json
 import pandas as pd
 import pytest
 
-from nbavalue.selection import Rules, assess, bankroll_state, daily_plan, grade_frame, phase
+from nbavalue.selection import Rules, assess, daily_plan, grade_frame
 
-RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0,
-              validation_bets=50)
+RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0)
 TOTAL = json.dumps({"kind": "total", "period": "game"})
 SIDE = json.dumps({"kind": "spread", "period": "game"})
 PROP = json.dumps({"kind": "player_ou", "player_id": 7})
@@ -18,7 +17,7 @@ PROP = json.dumps({"kind": "player_ou", "player_id": 7})
 
 def pick(**kw):
     base = {"id": "aaa", "partido": "NYK @ CHA", "mercado": "Over Under", "seleccion": "Over 212.5", "cuota": 2.60,
-            "p": 0.42, "p_modelo": 0.50, "p_ref": 0.40, "EV": 0.09, "fuente": "modelo+ref", "casa_ref": "kalshi",
+            "p": 0.42, "p_modelo": 0.50, "p_ref": 0.40, "EV": 0.09, "fuente": "modelo+ref", "casa_ref": "betfair-ex",
             "aviso": "", "liquidacion": TOTAL, "stake": 0.5}
     return pd.Series({**base, **kw})
 
@@ -26,7 +25,7 @@ def pick(**kw):
 def test_sharp_backed_pick_gets_a_with_reasons():
     score, grade, pros, cons = assess(pick(), RULES)
     assert grade == "A" and score >= 60
-    assert any("kalshi" in p for p in pros) and any("ya ve valor" in p for p in pros)
+    assert any("betfair-ex" in p for p in pros) and any("ya ve valor" in p for p in pros)
 
 
 @pytest.mark.parametrize("kw, reason", [
@@ -45,7 +44,7 @@ def test_doubts_and_model_only_value_lower_the_grade():
     hurt = assess(pick(aviso="Duda: OG Anunoby (Day-To-Day)"), RULES)
     no_sharp = assess(pick(p_ref=0.36), RULES)  # 1/2.60 = 38 %: el sharp no ve valor
     assert abs(hurt[0] - (a - 15)) <= 1 and any("Anunoby" in c for c in hurt[3])
-    assert no_sharp[0] < a and any("no ve valor" in c for c in no_sharp[3])
+    assert no_sharp[0] < a and any("solo da EV" in c for c in no_sharp[3])
 
 
 @pytest.mark.parametrize("kw", [
@@ -80,37 +79,25 @@ def test_plan_skips_correlated_and_tiny_stakes_and_caps_exposure():
     assert daily_plan(graded, RULES, {"actual": 10.0, "en_juego": 10.0}, ("A",)).empty
 
 
-def _ledger(profits, clv=0.0):
-    return pd.DataFrame([{"id": i, "inicio_utc": f"2026-12-{1 + i % 28:02d}T00:00:00+00:00", "estado": "ganada",
-                          "stake": 1.0, "beneficio": p, "cuota": 2.0, "cuota_cierre": 2.0 / (1 + clv), "ev": 0.05}
-                         for i, p in enumerate(profits)])
+@pytest.mark.parametrize("check", ["confirmada", "sin contrastar"])
+def test_thin_reference_never_reaches_the_plan(check):
+    _, grade, _, cons = assess(pick(casa_ref="kalshi", ref_fiable=check), RULES)
+    assert grade == "C" and any("no está validada" in c for c in cons)
 
 
-def test_bankroll_and_phases():
-    bets = _ledger([1.0, 1.0, -1.0, -1.0, -1.0])
-    bank = bankroll_state(bets, 10.0)
-    assert bank["actual"] == pytest.approx(9.0) and bank["maximo"] == pytest.approx(12.0)
-    assert phase(bets, bank, RULES)["notas"] == ("A", "B")  # validación
-
-    grown = _ledger([0.1] * 60, clv=0.02)
-    assert phase(grown, bankroll_state(grown, 10.0), RULES)["notas"] == ("A", "B")
-    bad = _ledger([0.1] * 60, clv=-0.03)
-    ph = phase(bad, bankroll_state(bad, 10.0), RULES)
-    assert ph["notas"] == ("A",) and any("por debajo del cierre" in r for r in ph["revisiones"])
-
-    crash = _ledger([5.0] + [-1.0] * 8)  # máximo 15 €, ahora 7 €
-    assert any("por debajo de su máximo" in r for r in phase(crash, bankroll_state(crash, 10.0), RULES)["revisiones"])
+def test_reference_far_from_bet365_is_discarded():
+    # Betfair 40 % frente a bet365 sin margen 25 %: precio erróneo, no una ventaja
+    _, grade, _, cons = assess(pick(p_casa=0.25), RULES)
+    assert grade == "X" and any("precio erróneo" in c for c in cons)
 
 
-def test_unconfirmed_thin_reference_is_capped_at_b():
-    _, grade, _, cons = assess(pick(ref_fiable="sin contrastar"), RULES)
-    assert grade == "B" and any("poca liquidez" in c for c in cons)
-
-
-def test_confirmed_thin_reference_scores_below_sharp():
-    sharp, _, _, _ = assess(pick(casa_ref="betfair-ex", ref_fiable="sharp"), RULES)
-    thin, grade, pros, _ = assess(pick(ref_fiable="confirmada"), RULES)
-    assert thin == sharp - 10 and grade == "A" and any("contrastado" in p for p in pros)
+def test_early_payout_value_counts_towards_the_reference_minimum():
+    # Ganador a 3.00 con Betfair 33.8 %: EV +1.4 % sin la oferta (nota C), +6.4 % con ella (1.65 % de ir +20 y perder)
+    base = dict(cuota=3.0, p=0.338, p_ref=0.338, p_modelo=None, EV=0.064, liquidacion=SIDE)
+    without = assess(pick(**base), RULES)
+    with_offer = assess(pick(p_extra=0.0165, **base), RULES)
+    assert without[1] == "C" and with_offer[1] in ("A", "B")
+    assert any("Oferta +20" in p for p in with_offer[2])
 
 
 def test_page_rows_keep_useful_rows_only():
