@@ -1,198 +1,89 @@
 <!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Valor NBA · 10/12/2026 16:30</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D1014">
+<title>Hoy · Valor NBA</title>
 <style>
-:root{--bg:#EEF2F6;--ink:#13233F;--muted:#5A6B82;--line:#D5DDE7;--sheet:#FFFFFF;--edge:#14855B;--edge-soft:#DDF2E8;
-  --short:#C0412B;--short-soft:#F8E1DC;--ball:#E8702A;--ball-soft:#FDEBDF;--navy:#0F1C33}
+:root{color-scheme:dark;--bg:#0D1014;--surface:#161B22;--raised:#202733;--line:#29313D;--text:#E9EDF2;--muted:#97A3B4;
+  --good:#4ADE80;--good-ink:#05230F;--bad:#F87171;--warn:#FBBF24;--focus:#7DD3FC}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-variant-numeric:tabular-nums;padding-bottom:calc(72px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+::selection{background:rgba(74,222,128,.3)}
+main{max-width:560px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 16px 24px}
+h1{font-size:30px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em}
+h2{font-size:15px;font-weight:600;margin:32px 0 4px}
+p{margin:0}
 a{color:inherit}
-.cond{font-family:"Barlow Condensed",sans-serif}
-.top{background:linear-gradient(135deg,var(--navy),#1B3157);color:#fff;padding:22px 0 64px}
-.wrap{max-width:1120px;margin:0 auto;padding:0 18px}
-.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.brand h1{font:700 40px/1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.3px}
-.brand h1 span{color:var(--ball)}
-.nav{margin-left:auto;display:flex;gap:6px}
-.nav a{text-decoration:none;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);font-weight:600;font-size:14px}
-.nav a.on{background:#fff;color:var(--navy)}
-.meta{color:#B8C4D6;margin:8px 0 0;font-size:14px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:-44px}
-.kpi{background:var(--sheet);border-radius:14px;padding:12px 14px;box-shadow:0 2px 10px rgba(15,28,51,.08)}
-.kpi b{display:block;font:700 28px/1.1 "Barlow Condensed",sans-serif}
-.kpi span{color:var(--muted);font-size:13px}
-.kpi .bar{height:6px;border-radius:3px;background:var(--bg);margin-top:6px;overflow:hidden}
-.kpi .bar i{display:block;height:100%;background:var(--ball)}
-h2.sec{font:700 28px/1 "Barlow Condensed",sans-serif;margin:30px 0 12px;display:flex;align-items:baseline;gap:10px}
-h2.sec small{font:500 14px Barlow,sans-serif;color:var(--muted)}
-.review{background:var(--ball-soft);color:#8A3F10;border-radius:10px;padding:8px 12px;margin:8px 0;font-size:14px}
-/* plan */
-.tickets{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.ticket{background:var(--sheet);border-radius:16px;padding:14px 16px;box-shadow:0 2px 12px rgba(15,28,51,.08);border-top:5px solid var(--edge);position:relative}
-.ticket.gB{border-top-color:#5FB08E}.ticket.gC{border-top-color:var(--ball)}
-.t-top{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
-.t-top .when{margin-left:auto}
-.t-sel{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:8px 0 2px}
-.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 10px;text-align:center}
-.nums div{background:var(--bg);border-radius:10px;padding:6px 2px}
-.nums b{display:block;font:700 22px/1.1 "Barlow Condensed",sans-serif}
-.nums span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
-.nums .ev b{color:var(--edge)}
-.noplan{background:var(--sheet);border-radius:16px;padding:22px;display:flex;gap:16px;align-items:center;box-shadow:0 2px 12px rgba(15,28,51,.06)}
-.noplan .ico{font-size:34px}
-.noplan p{margin:2px 0;color:var(--muted)}
-/* medidor de probabilidad */
-.meter{position:relative;height:12px;border-radius:6px;background:var(--bg);margin:14px 0 4px}
-.meter .fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#8FD3B5,var(--edge))}
-.meter .fill.neg{background:linear-gradient(90deg,#F0B3A6,var(--short))}
-.meter i{position:absolute;top:-5px;width:3px;height:22px;margin-left:-1.5px;background:var(--ink);border-radius:2px}
-.meter i.m{background:var(--ball);width:9px;height:9px;top:1.5px;margin-left:-4.5px;border-radius:50%;border:2px solid #fff}
-.meter i.r{background:#6C5CE7;width:9px;height:9px;top:1.5px;margin-left:-4.5px;border-radius:50%;border:2px solid #fff}
-.mlegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
-.mlegend em{font-style:normal;display:inline-flex;align-items:center;gap:4px}
-.mlegend em::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
-.mlegend em.bk::before{width:3px;height:11px;border-radius:1px}
-/* insignias */
-.badge{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:8px;font:700 17px "Barlow Condensed",sans-serif;padding:0 6px}
-.g-A{background:var(--edge);color:#fff}.g-B{background:var(--edge-soft);color:var(--edge)}.g-C{background:var(--ball-soft);color:#9A4A15}.g-X{background:var(--short-soft);color:var(--short)}
-.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;background:var(--bg);color:var(--muted)}
-.chip.out{background:var(--short-soft);color:var(--short)}.chip.val{background:var(--edge-soft);color:var(--edge)}.chip.b2b{background:var(--ball-soft);color:#9A4A15}
-.why summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:6px}
-.why ul{margin:4px 0 0;padding:0;list-style:none;font-size:13px}
-.why li{padding:2px 0}.why .pro{color:var(--edge)}.why .con{color:var(--short)}
-.save{margin-top:8px;border:1px solid var(--line);background:var(--sheet);border-radius:8px;padding:4px 10px;font:600 12px Barlow,sans-serif;color:var(--muted);cursor:pointer}
-.save:hover{border-color:var(--ink);color:var(--ink)}
-.warn{color:var(--short);font-size:13px;font-weight:600;margin-top:4px}
-.ctx{color:var(--muted);font-size:12px;margin-top:2px}
-.mkt{color:var(--muted);font-size:13px}
-.save.done{border-color:var(--edge);color:var(--edge)}
-.saveform{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;background:var(--bg);border-radius:10px;padding:8px 10px}
-.saveform label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
-.saveform input,.setup input{width:84px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--sheet)}
-.saveform .evnow{font:700 15px "Barlow Condensed",sans-serif;color:var(--edge)}
-.saveform .evnow.neg{color:var(--short)}
-.go{border:0;background:var(--ink);color:#fff;border-radius:8px;padding:7px 14px;font:600 13px Barlow,sans-serif;cursor:pointer}
-.cancel{border:0;background:none;color:var(--muted);font:600 13px Barlow,sans-serif;cursor:pointer;padding:7px 4px}
-.setup{background:var(--sheet);border-radius:16px;padding:14px 16px;margin-top:12px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;box-shadow:0 2px 12px rgba(15,28,51,.08);border-left:5px solid var(--ball)}
-.setup div{flex:1 1 260px}
-.setup p{margin:2px 0 0;color:var(--muted);font-size:13px}
-.setup label{display:flex;align-items:center;gap:6px;font-weight:600}
-.setup input{width:110px}
-/* partidos */
-.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
-.gcard{background:var(--sheet);border-radius:16px;box-shadow:0 2px 12px rgba(15,28,51,.06);overflow:hidden}
-.gcard[open]{grid-column:1/-1}
-.gcard summary{list-style:none;cursor:pointer;padding:14px 16px}
-.gcard summary::-webkit-details-marker{display:none}
-.match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
-.tm{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed",sans-serif}
-.tm.h{justify-content:flex-end}
-.logo{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 13px "Barlow Condensed",sans-serif;background:var(--c);flex:none}
-.tm small{display:block;font:500 12px Barlow,sans-serif;color:var(--muted)}
-.score{font:700 30px/1 "Barlow Condensed",sans-serif;text-align:center;white-space:nowrap}
-.score small{display:block;font:500 12px Barlow,sans-serif;color:var(--muted);margin-top:3px}
-.wp{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:12px 0 4px;background:var(--bg)}
-.wp div{height:100%}
-.wpl{display:flex;justify-content:space-between;font:600 13px Barlow,sans-serif}
-.facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.more{color:var(--muted);font-size:12px;margin-top:8px;text-align:center}
-.gcard[open] .more{display:none}
-.gbody{border-top:1px solid var(--bg);padding:14px 16px 16px;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px}
-.cmpt{font:600 13px Barlow,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin:0 0 8px}
-.cmp{display:grid;grid-template-columns:1fr auto 1fr;gap:4px 10px;align-items:center;font-size:13px}
-.cmp .lab{text-align:center;color:var(--muted);font-size:12px;white-space:nowrap}
-.cmp .side{display:flex;align-items:center;gap:6px}
-.cmp .side.a{flex-direction:row-reverse}
-.cmp .side .b{height:8px;border-radius:4px;background:var(--c);opacity:.85}
-.cmp .side span{font:600 15px "Barlow Condensed",sans-serif;white-space:nowrap}
-.cmp .side small{color:var(--muted);font:400 11px Barlow,sans-serif}
-.inj h4{font:700 17px "Barlow Condensed",sans-serif;margin:4px 0 6px;display:flex;align-items:center;gap:6px}
-.inj ul{margin:0 0 10px;padding:0;list-style:none}
-.inj li{padding:5px 0;border-bottom:1px solid var(--bg);font-size:14px}
-.inj .imp{float:right;font:600 14px "Barlow Condensed",sans-serif;color:var(--short)}
-.inj .nota{color:var(--muted);font-size:12px}
-/* selecciones */
-.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;background:var(--sheet);border-radius:14px;padding:12px 16px;position:sticky;top:0;z-index:3;box-shadow:0 2px 12px rgba(15,28,51,.08)}
-.controls label{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:14px}
-.controls output{font:700 18px "Barlow Condensed",sans-serif;color:var(--ink);min-width:44px}
-input[type=search]{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-width:200px;flex:1}
-input[type=range]{accent-color:var(--ball)}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.seg button{border:0;background:none;padding:6px 11px;font:500 14px Barlow,sans-serif;color:var(--muted);cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
-:focus-visible{outline:2px solid var(--ball);outline-offset:2px}
-.group h3{font:700 22px "Barlow Condensed",sans-serif;margin:22px 0 8px;display:flex;gap:10px;align-items:baseline}
-.group h3 small{font:400 14px Barlow,sans-serif;color:var(--muted)}
-.group h3 a{margin-left:auto;font:500 13px Barlow,sans-serif;color:var(--muted)}
-.pick{background:var(--sheet);border-radius:14px;padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;box-shadow:0 1px 6px rgba(15,28,51,.05)}
-.pick .sel{font-weight:600}
-.pick .right{text-align:right}
-.pick .odds{font:700 24px/1 "Barlow Condensed",sans-serif}
-.pick .evp{display:inline-block;margin-top:4px;border-radius:999px;padding:1px 8px;font:700 14px "Barlow Condensed",sans-serif}
-.evp.pos{background:var(--edge-soft);color:var(--edge)}.evp.neg{background:var(--short-soft);color:var(--short)}
-.pick .stk{font-size:12px;color:var(--muted);margin-top:3px}
-.pick .prob{font:700 16px/1 "Barlow Condensed",sans-serif;margin-top:4px}.pick .prob small{font:500 11px system-ui,sans-serif;color:var(--muted);margin-left:3px}
-.pick .full{grid-column:2/-1}
-.inplan{font-size:11px;font-weight:700;color:#fff;background:var(--ball);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:2px}
-.empty{background:var(--sheet);border:1px dashed var(--line);border-radius:14px;padding:22px;margin-top:16px;color:var(--muted)}
-.foot{color:var(--muted);font-size:12px;margin:34px 0 10px}
-@media (max-width:760px){.kpis{grid-template-columns:repeat(3,1fr);gap:8px}.kpi{padding:9px 10px}.kpi b{font-size:21px}.kpi span{font-size:11px;line-height:1.25;display:block}h2.sec{flex-wrap:wrap;font-size:25px}h2.sec small{flex-basis:100%}.score{font-size:26px}.tm{font-size:19px}.logo{width:32px;height:32px;font-size:11px}.brand h1{font-size:32px}.nav{margin-left:0}.gbody{grid-template-columns:1fr}.pick{grid-template-columns:auto minmax(0,1fr)}.pick .right{grid-column:2;text-align:left;display:flex;gap:10px;align-items:center}.pick .full{grid-column:1/-1}.tickets,.games{grid-template-columns:1fr}.hide-sm{display:none}}
-</style>
-</head>
-<body>
-<header class="top"><div class="wrap">
-  <div class="brand"><h1>Valor <span>NBA</span></h1>
-    <nav class="nav"><a class="on" href="index.html">Informe</a><a href="apuestas.html">Mis apuestas</a></nav></div>
-  <p class="meta">10/12/2026 16:30 | bet365.es frente a betfair-ex | 13 partidos | 21596 cuotas analizadas (45 en esta página)</p>
-</div></header>
-<main class="wrap">
-<section class="kpis" id="kpis" aria-label="Resumen"></section>
-<div id="setup"></div>
-<h2 class="sec">Plan del día <small id="planSub"></small></h2>
-<div id="reviews"></div>
-<section id="plan" aria-label="Plan del día"></section>
-<h2 class="sec">Partidos <small>predicción del modelo · toca una tarjeta para ver la ficha</small></h2>
-<section class="games" id="games"></section>
-<h2 class="sec">Todas las selecciones <small id="selSub"></small></h2>
-<div class="controls" role="region" aria-label="Filtros">
-  <label>EV mín. <input id="ev" type="range" min="-10" max="20" step="0.5" value="3"><output id="evOut"></output></label>
-  <label>Cuota máx. <input id="odds" type="range" min="1.2" max="15" step="0.1" value="5"><output id="oddsOut"></output></label>
-  <span class="seg" role="group" aria-label="Nota" id="grade">
-    <button type="button" data-g="A" aria-pressed="true">A</button>
-    <button type="button" data-g="B" aria-pressed="true">B</button>
-    <button type="button" data-g="C" aria-pressed="true">C</button>
-    <button type="button" data-g="X" aria-pressed="false" title="Descartadas por alguna condición eliminatoria">Descartadas</button>
-  </span>
-  <span class="seg" role="group" aria-label="Origen de la probabilidad" id="src">
-    <button type="button" data-src="modelo+ref" aria-pressed="true">Modelo + sharp</button>
-    <button type="button" data-src="modelo+casa" aria-pressed="true">Modelo + bet365.es</button>
-    <button type="button" data-src="ref" aria-pressed="true">Solo sharp</button>
-  </span>
-  <span class="seg" role="group" aria-label="Vista" id="view">
-    <button type="button" data-view="game" aria-pressed="true">Por partido</button>
-    <button type="button" data-view="rank" aria-pressed="false">Ranking</button>
-  </span>
-  <span class="seg" role="group" aria-label="Ordenar (hasta dos criterios a la vez)" id="sort"
-        title="Ordena por uno o dos criterios: el primero manda y el segundo desempata. Toca otra vez para invertir y una tercera para quitarlo.">
-    <button type="button" data-k="score" aria-pressed="true">Nota</button>
-    <button type="button" data-k="p" aria-pressed="false">Probabilidad</button>
-    <button type="button" data-k="cuota" aria-pressed="false">Cuota</button>
-    <button type="button" data-k="EV" aria-pressed="false">EV</button>
-  </span>
-  <input id="q" type="search" placeholder="Equipo, jugador o mercado" aria-label="Buscar">
-</div>
-<div id="out"></div>
-<p class="foot">Barra de probabilidad: <b>relleno</b> = probabilidad media de que ocurra (modelo y mercado ponderados), <b>raya negra</b> = la que paga la casa con su cuota,
-<span style="color:var(--ball)">●</span> modelo, <span style="color:#6C5CE7">●</span> mercado sin margen. Si el relleno pasa de la raya, la cuota paga más de lo que vale.
-Las apuestas que guardas se quedan solo en este navegador (ver <a href="apuestas.html">Mis apuestas</a>, con copia de seguridad).
-Las apuestas tienen riesgo: el modelo no está demostrado frente al mercado (ver README).</p>
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.sub,.meta{color:var(--muted);font-size:14px}
+.sub{margin-top:6px}
+.bank{text-align:right;font-size:13px;color:var(--muted);white-space:nowrap}
+.bank b{display:block;font-size:18px;color:var(--text);font-weight:600}
+.card{background:var(--surface);border-radius:16px;padding:16px;margin-top:16px}
+.card h3{font-size:18px;margin:0 0 6px}
+.card p+p{margin-top:8px}
+.sel{font-size:24px;font-weight:700;line-height:1.2;margin:6px 0 2px;letter-spacing:-.01em}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
+.stats span{display:block;font-size:12px;color:var(--muted)}
+.stats b{font-size:18px;font-weight:600}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;border:0;border-radius:12px;
+  background:var(--good);color:var(--good-ink);font:600 16px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;text-decoration:none}
+.btn.quiet{background:var(--raised);color:var(--text)}
+.btn:active{transform:scale(.98)}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.links{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:4px}
+.why[open]{flex-basis:100%;order:2}
+.link{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--muted);font-size:14px;text-decoration:none;
+  background:none;border:0;padding:0;font-family:inherit;cursor:pointer}
+.warn{display:flex;gap:8px;align-items:flex-start;color:var(--warn);font-size:14px;margin-top:10px}
+.warn svg,.done svg,.link svg{flex:none}
+.done{display:flex;align-items:center;gap:8px;min-height:48px;color:var(--good);font-weight:600}
+.done a{margin-left:auto;color:var(--muted);font-weight:400;font-size:14px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+details>summary{list-style:none;cursor:pointer}
+details>summary::-webkit-details-marker{display:none}
+.why{margin-top:8px;color:var(--muted);font-size:14px}
+.why li{margin:4px 0}
+.why ul{margin:8px 0 0;padding-left:18px}
+.more{margin-top:28px;border-top:1px solid var(--line)}
+.more>summary{display:flex;justify-content:space-between;align-items:center;min-height:52px;font-weight:600}
+.more>summary::after{content:"";width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:4px}
+.more[open]>summary::after{transform:rotate(-135deg)}
+.list{list-style:none;margin:0;padding:0}
+.list>li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list>li:last-child{border-bottom:0}
+.list .r{text-align:right;white-space:nowrap}
+label.f{display:block;font-size:13px;color:var(--muted)}
+input{display:block;width:100%;margin-top:6px;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--bg);
+  color:var(--text);font:600 18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:0 14px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 10px}
+.hint{font-size:14px;color:var(--muted);min-height:20px;margin-bottom:12px}
+.hint.bad{color:var(--warn)}
+.foot{color:var(--muted);font-size:13px;margin-top:28px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;background:rgba(13,16,20,.94);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nav a{flex:1;max-width:240px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 8px;color:var(--muted);
+  text-decoration:none;font-size:12px;font-weight:600}
+.nav a[aria-current=page]{color:var(--text)}
+.nav svg{width:24px;height:24px}
+@media (min-width:700px){main{padding-top:48px}}
+</style></head><body>
+<main>
+<header class="head"><div><h1>Hoy</h1><p class="sub" id="when"></p></div><p class="bank" id="bank"></p></header>
+<div id="notice"></div>
+<section id="plan" aria-label="Apuestas de hoy" aria-live="polite"></section>
+<details class="more" id="gamesBox"><summary id="gamesSum">Partidos de hoy</summary>
+  <p class="meta">Favorito y su probabilidad de ganar según el modelo.</p><ul class="list" id="games"></ul></details>
+<p class="foot">Solo se propone una apuesta cuando Betfair, el mercado de referencia, ve más probabilidad de la que paga bet365.
+Lo que guardas se queda en este dispositivo.</p>
 </main>
-<script id="data" type="application/json">[{"id":"629919","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"CHI @ ORL","mercado":"Handicap (incl. overtime)","seleccion":"Orlando Magic -16.5","cuota":3.9,"p":0.2665289256,"p_modelo":0.2296770231,"p_ref":0.2665289256,"p_push":0.0,"p_extra":0.0,"EV":0.0394628099,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"B","score":45,"a_favor":"EV +3.9%: gana 4 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.9% sin contar el modelo","en_contra":"Cuota 3.90: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -16.5, \"outcome\": \"1\", \"home\": 19, \"away\": 4, \"team\": 19}","fixture_id":"id1100013277265464","market_id":"11390","outcome_id":"11390","game_id":"401937108"},{"id":"e37972","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 206.5","cuota":3.35,"p":0.3099547511,"p_modelo":0.2078217021,"p_ref":0.3099547511,"p_push":0.0,"p_extra":0.0,"EV":0.0383484163,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"A","score":65,"a_favor":"EV +3.8%: gana 4 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.8% sin contar el modelo | Cuota 3.35 en zona de baja varianza","en_contra":"","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 206.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11218","outcome_id":"11219","game_id":"401937116"},{"id":"75a8bc","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 230.5","cuota":2.5,"p":0.4135338346,"p_modelo":0.3467626306,"p_ref":0.4135338346,"p_push":0.0,"p_extra":0.0,"EV":0.0338345865,"stake_plan":0.11,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"B","score":48,"a_favor":"EV +3.4%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.4% sin contar el modelo | Cuota 2.50 en zona de baja varianza","en_contra":"Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 230.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11266","outcome_id":"11267","game_id":"401937111"},{"id":"7d64f2","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 210.5","cuota":2.62,"p":0.3939393939,"p_modelo":0.2737237608,"p_ref":0.3939393939,"p_push":0.0,"p_extra":0.0,"EV":0.0321212121,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"B","score":43,"a_favor":"EV +3.2%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.2% sin contar el modelo | Cuota 2.62 en zona de baja varianza","en_contra":"Modelo (27%) y mercado (39%) discrepan 12 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 210.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11226","outcome_id":"11227","game_id":"401937116"},{"id":"3b9ee9","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 215.5","cuota":2.04,"p":0.5050505051,"p_modelo":0.3684080388,"p_ref":0.5050505051,"p_push":0.0,"p_extra":0.0,"EV":0.0303030303,"stake_plan":0.15,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"B","score":48,"a_favor":"EV +3.0%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.0% sin contar el modelo | Cuota 2.04 en zona de baja varianza | Se acierta 51% de las veces","en_contra":"Modelo (37%) y mercado (51%) discrepan 14 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 215.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11236","outcome_id":"11237","game_id":"401937116"},{"id":"b321aa","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 211.5","cuota":2.5,"p":0.4120603015,"p_modelo":0.2916791167,"p_ref":0.4120603015,"p_push":0.0,"p_extra":0.0,"EV":0.0301507538,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"B","score":43,"a_favor":"EV +3.0%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.0% sin contar el modelo | Cuota 2.50 en zona de baja varianza","en_contra":"Modelo (29%) y mercado (41%) discrepan 12 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 211.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11228","outcome_id":"11229","game_id":"401937116"},{"id":"635d1d","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 215.5","cuota":7.0,"p":0.1530054645,"p_modelo":0.1169002939,"p_ref":0.1530054645,"p_push":0.0,"p_extra":0.0,"EV":0.0710382514,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":43,"a_favor":"EV +7.1%: gana 7 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +7.1% sin contar el modelo","en_contra":"Cuota 7.00 por encima de 5.0: demasiada varianza | Se acierta solo 15% de las veces: rachas largas sin ganar | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 215.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11236","outcome_id":"11237","game_id":"401937111"},{"id":"1259f0","inicio":"11\/12 02:00","inicio_utc":"2026-12-11T01:00:00+00:00","partido":"TOR @ MIL","mercado":"Over Under (incl. overtime)","seleccion":"Over 246.5","cuota":6.5,"p":0.1607396871,"p_modelo":0.1748209062,"p_ref":0.1607396871,"p_push":0.0,"p_extra":0.0,"EV":0.0448079659,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":51,"a_favor":"EV +4.5%: gana 4 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +4.5% sin contar el modelo","en_contra":"Cuota 6.50 por encima de 5.0: demasiada varianza | Se acierta solo 16% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 246.5, \"outcome\": \"Over\", \"home\": 15, \"away\": 28}","fixture_id":"id1100013277265472","market_id":"11298","outcome_id":"11298","game_id":"401937112"},{"id":"cb3f12","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 196.5","cuota":7.25,"p":0.1439688716,"p_modelo":0.0893067913,"p_ref":0.1439688716,"p_push":0.0,"p_extra":0.0,"EV":0.0437743191,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":51,"a_favor":"EV +4.4%: gana 4 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +4.4% sin contar el modelo","en_contra":"Cuota 7.25 por encima de 5.0: demasiada varianza | Se acierta solo 14% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 196.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11198","outcome_id":"11199","game_id":"401937116"},{"id":"c25811","inicio":"11\/12 04:30","inicio_utc":"2026-12-11T03:30:00+00:00","partido":"HOU @ LAC","mercado":"Over Under (incl. overtime)","seleccion":"Over 241.5","cuota":6.75,"p":0.1530054645,"p_modelo":0.1941520287,"p_ref":0.1530054645,"p_push":0.0,"p_extra":0.0,"EV":0.0327868852,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":48,"a_favor":"EV +3.3%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.3% sin contar el modelo","en_contra":"Cuota 6.75 por encima de 5.0: demasiada varianza | Se acierta solo 15% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 241.5, \"outcome\": \"Over\", \"home\": 12, \"away\": 10}","fixture_id":"id1100013277265482","market_id":"11288","outcome_id":"11288","game_id":"401937117"},{"id":"a9bcf5","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"DEN @ GS","mercado":"Over Under (incl. overtime)","seleccion":"Over 251.5","cuota":6.5,"p":0.1584852735,"p_modelo":0.0780052911,"p_ref":0.1584852735,"p_push":0.0,"p_extra":0.0,"EV":0.0301542777,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":48,"a_favor":"EV +3.0%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.0% sin contar el modelo","en_contra":"Cuota 6.50 por encima de 5.0: demasiada varianza | Se acierta solo 16% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 251.5, \"outcome\": \"Over\", \"home\": 9, \"away\": 7}","fixture_id":"id1100013277265476","market_id":"11308","outcome_id":"11308","game_id":"401937114"},{"id":"5aa5a2","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"CHI @ ORL","mercado":"Handicap (incl. overtime)","seleccion":"Orlando Magic -23.5","cuota":8.0,"p":0.1283863369,"p_modelo":0.1056904965,"p_ref":0.1283863369,"p_push":0.0,"p_extra":0.0,"EV":0.0270906949,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +2.7% por debajo del mínimo (3%) | betfair-ex (12.8%) solo da EV +2.7% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 8.00 por encima de 5.0: demasiada varianza | Se acierta solo 13% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -23.5, \"outcome\": \"1\", \"home\": 19, \"away\": 4, \"team\": 19}","fixture_id":"id1100013277265464","market_id":"11362","outcome_id":"11362","game_id":"401937108"},{"id":"ec3cc0","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"CHI @ ORL","mercado":"Winner (incl. overtime)","seleccion":"Chicago Bulls","cuota":3.65,"p":0.2647058824,"p_modelo":0.3220706242,"p_ref":0.2647058824,"p_push":0.0,"p_extra":0.0163,"EV":0.0256714706,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Oferta +20 de bet365: cobras también si va 20 arriba y pierde (+5.9% de EV)","en_contra":"EV +2.6% por debajo del mínimo (3%) | betfair-ex (26.5%) solo da EV +2.6% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 3.65: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"moneyline\", \"period\": \"game\", \"ot\": true, \"line\": 0.0, \"outcome\": \"2\", \"home\": 19, \"away\": 4, \"team\": 4, \"early20\": true}","fixture_id":"id1100013277265464","market_id":"111","outcome_id":"112","game_id":"401937108"},{"id":"16dd4f","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 209.5","cuota":2.75,"p":0.3728395062,"p_modelo":0.2563328178,"p_ref":0.3728395062,"p_push":0.0,"p_extra":0.0,"EV":0.025308642,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.75 en zona de baja varianza","en_contra":"EV +2.5% por debajo del mínimo (3%) | betfair-ex (37.3%) solo da EV +2.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 209.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11224","outcome_id":"11225","game_id":"401937116"},{"id":"2830b8","inicio":"11\/12 04:30","inicio_utc":"2026-12-11T03:30:00+00:00","partido":"HOU @ LAC","mercado":"Handicap (incl. overtime)","seleccion":"Houston Rockets -19.5","cuota":4.75,"p":0.2156862745,"p_modelo":0.196097126,"p_ref":0.2156862745,"p_push":0.0,"p_extra":0.0,"EV":0.0245098039,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +2.5% por debajo del mínimo (3%) | betfair-ex (21.6%) solo da EV +2.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 4.75: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -19.5, \"outcome\": \"2\", \"home\": 12, \"away\": 10, \"team\": 10}","fixture_id":"id1100013277265482","market_id":"11534","outcome_id":"11535","game_id":"401937117"},{"id":"9e03c4","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 201.5","cuota":4.75,"p":0.2156862745,"p_modelo":0.1401781271,"p_ref":0.2156862745,"p_push":0.0,"p_extra":0.0,"EV":0.0245098039,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +2.5% por debajo del mínimo (3%) | betfair-ex (21.6%) solo da EV +2.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 4.75: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 201.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11208","outcome_id":"11209","game_id":"401937116"},{"id":"35eeea","inicio":"11\/12 04:30","inicio_utc":"2026-12-11T03:30:00+00:00","partido":"HOU @ LAC","mercado":"Handicap (incl. overtime)","seleccion":"Houston Rockets -17.5","cuota":3.9,"p":0.262295082,"p_modelo":0.2388617388,"p_ref":0.262295082,"p_push":0.0,"p_extra":0.0,"EV":0.0229508197,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +2.3% por debajo del mínimo (3%) | betfair-ex (26.2%) solo da EV +2.3% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 3.90: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -17.5, \"outcome\": \"2\", \"home\": 12, \"away\": 10, \"team\": 10}","fixture_id":"id1100013277265482","market_id":"11526","outcome_id":"11527","game_id":"401937117"},{"id":"0512de","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 225.5","cuota":3.3,"p":0.3099547511,"p_modelo":0.2547577672,"p_ref":0.3099547511,"p_push":0.0,"p_extra":0.0,"EV":0.0228506787,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.30 en zona de baja varianza","en_contra":"EV +2.3% por debajo del mínimo (3%) | betfair-ex (31.0%) solo da EV +2.3% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 225.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11256","outcome_id":"11257","game_id":"401937111"},{"id":"e0dc18","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 231.5","cuota":2.35,"p":0.4336734694,"p_modelo":0.3665622504,"p_ref":0.4336734694,"p_push":0.0,"p_extra":0.0,"EV":0.0191326531,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.35 en zona de baja varianza","en_contra":"EV +1.9% por debajo del mínimo (3%) | betfair-ex (43.4%) solo da EV +1.9% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 231.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11268","outcome_id":"11269","game_id":"401937111"},{"id":"2031bb","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Handicap (incl. overtime)","seleccion":"Minnesota Timberwolves -24.5","cuota":7.75,"p":0.1314837153,"p_modelo":0.2033166415,"p_ref":0.1314837153,"p_push":0.0,"p_extra":0.0,"EV":0.0189987937,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +1.9% por debajo del mínimo (3%) | betfair-ex (13.1%) solo da EV +1.9% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 7.75 por encima de 5.0: demasiada varianza | Se acierta solo 13% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -24.5, \"outcome\": \"2\", \"home\": 23, \"away\": 16, \"team\": 16}","fixture_id":"id1100013277265480","market_id":"11554","outcome_id":"11555","game_id":"401937116"},{"id":"951957","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"CHI @ ORL","mercado":"Handicap (incl. overtime)","seleccion":"Orlando Magic -15.5","cuota":3.5,"p":0.2903930131,"p_modelo":0.2523627843,"p_ref":0.2903930131,"p_push":0.0,"p_extra":0.0,"EV":0.0163755459,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.50 en zona de baja varianza","en_contra":"EV +1.6% por debajo del mínimo (3%) | betfair-ex (29.0%) solo da EV +1.6% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -15.5, \"outcome\": \"1\", \"home\": 19, \"away\": 4, \"team\": 19}","fixture_id":"id1100013277265464","market_id":"11394","outcome_id":"11394","game_id":"401937108"},{"id":"7f0a6c","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Handicap (incl. overtime)","seleccion":"Minnesota Timberwolves -17.5","cuota":3.75,"p":0.2708333333,"p_modelo":0.3744967796,"p_ref":0.2708333333,"p_push":0.0,"p_extra":0.0,"EV":0.015625,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +1.6% por debajo del mínimo (3%) | betfair-ex (27.1%) solo da EV +1.6% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 3.75: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -17.5, \"outcome\": \"2\", \"home\": 23, \"away\": 16, \"team\": 16}","fixture_id":"id1100013277265480","market_id":"11526","outcome_id":"11527","game_id":"401937116"},{"id":"216448","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 229.5","cuota":2.6,"p":0.3904282116,"p_modelo":0.3273729515,"p_ref":0.3904282116,"p_push":0.0,"p_extra":0.0,"EV":0.0151133501,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.60 en zona de baja varianza","en_contra":"EV +1.5% por debajo del mínimo (3%) | betfair-ex (39.0%) solo da EV +1.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 229.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11264","outcome_id":"11265","game_id":"401937111"},{"id":"8b432b","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Handicap (incl. overtime)","seleccion":"Minnesota Timberwolves -17","cuota":3.65,"p":0.2703696671,"p_modelo":0.3744967796,"p_ref":0.2781316348,"p_push":0.0279075327,"p_extra":0.0,"EV":0.0147568177,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +1.5% por debajo del mínimo (3%) | betfair-ex (27.8%) solo da EV +1.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 3.65: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -17.0, \"outcome\": \"2\", \"home\": 23, \"away\": 16, \"team\": 16}","fixture_id":"id1100013277265480","market_id":"11524","outcome_id":"11525","game_id":"401937116"},{"id":"e76827","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 234.5","cuota":2.05,"p":0.4949494949,"p_modelo":0.427923917,"p_ref":0.4949494949,"p_push":0.0,"p_extra":0.0,"EV":0.0146464646,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":30,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.05 en zona de baja varianza | Se acierta 49% de las veces","en_contra":"EV +1.5% por debajo del mínimo (3%) | betfair-ex (49.5%) solo da EV +1.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 234.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11274","outcome_id":"11275","game_id":"401937111"},{"id":"f23956","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Handicap (incl. overtime)","seleccion":"Minnesota Timberwolves -19.5","cuota":4.5,"p":0.2250922509,"p_modelo":0.3207356142,"p_ref":0.2250922509,"p_push":0.0,"p_extra":0.0,"EV":0.0129151292,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +1.3% por debajo del mínimo (3%) | betfair-ex (22.5%) solo da EV +1.3% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 4.50: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -19.5, \"outcome\": \"2\", \"home\": 23, \"away\": 16, \"team\": 16}","fixture_id":"id1100013277265480","market_id":"11534","outcome_id":"11535","game_id":"401937116"},{"id":"26ddf8","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 233.5","cuota":2.15,"p":0.4710327456,"p_modelo":0.4071953593,"p_ref":0.4710327456,"p_push":0.0,"p_extra":0.0,"EV":0.012720403,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":30,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.15 en zona de baja varianza | Se acierta 47% de las veces","en_contra":"EV +1.3% por debajo del mínimo (3%) | betfair-ex (47.1%) solo da EV +1.3% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 233.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11272","outcome_id":"11273","game_id":"401937111"},{"id":"734a6d","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 214.5","cuota":2.1,"p":0.4822335025,"p_modelo":0.34857298,"p_ref":0.4822335025,"p_push":0.0,"p_extra":0.0,"EV":0.0126903553,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.10 en zona de baja varianza | Se acierta 48% de las veces","en_contra":"EV +1.3% por debajo del mínimo (3%) | betfair-ex (48.2%) solo da EV +1.3% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Modelo (35%) y mercado (48%) discrepan 13 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 214.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11234","outcome_id":"11235","game_id":"401937116"},{"id":"ca4305","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 216.5","cuota":1.9,"p":0.5326633166,"p_modelo":0.3886001784,"p_ref":0.5326633166,"p_push":0.0,"p_extra":0.0,"EV":0.0120603015,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 1.90 en zona de baja varianza | Se acierta 53% de las veces","en_contra":"EV +1.2% por debajo del mínimo (3%) | betfair-ex (53.3%) solo da EV +1.2% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Modelo (39%) y mercado (53%) discrepan 14 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 216.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11238","outcome_id":"11239","game_id":"401937116"},{"id":"196bad","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 232.5","cuota":2.25,"p":0.4486215539,"p_modelo":0.3867235568,"p_ref":0.4486215539,"p_push":0.0,"p_extra":0.0,"EV":0.0093984962,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.25 en zona de baja varianza","en_contra":"EV +0.9% por debajo del mínimo (3%) | betfair-ex (44.9%) solo da EV +0.9% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 232.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11270","outcome_id":"11271","game_id":"401937111"},{"id":"c1cd56","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Handicap (incl. overtime)","seleccion":"Minnesota Timberwolves -15.5","cuota":3.1,"p":0.3255813953,"p_modelo":0.4308185131,"p_ref":0.3255813953,"p_push":0.0,"p_extra":0.0,"EV":0.0093023256,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.10 en zona de baja varianza","en_contra":"EV +0.9% por debajo del mínimo (3%) | betfair-ex (32.6%) solo da EV +0.9% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -15.5, \"outcome\": \"2\", \"home\": 23, \"away\": 16, \"team\": 16}","fixture_id":"id1100013277265480","market_id":"11518","outcome_id":"11519","game_id":"401937116"},{"id":"527d53","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Winner (incl. overtime)","seleccion":"Sacramento Kings","cuota":4.2,"p":0.2239858907,"p_modelo":0.1698650542,"p_ref":0.2239858907,"p_push":0.0,"p_extra":0.0163,"EV":0.0092007407,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Oferta +20 de bet365: cobras también si va 20 arriba y pierde (+6.8% de EV)","en_contra":"EV +0.9% por debajo del mínimo (3%) | betfair-ex (22.4%) solo da EV +0.9% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 4.20: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"moneyline\", \"period\": \"game\", \"ot\": true, \"line\": 0.0, \"outcome\": \"1\", \"home\": 23, \"away\": 16, \"team\": 23, \"early20\": true}","fixture_id":"id1100013277265480","market_id":"111","outcome_id":"111","game_id":"401937116"},{"id":"fcd358","inicio":"11\/12 04:30","inicio_utc":"2026-12-11T03:30:00+00:00","partido":"HOU @ LAC","mercado":"Handicap (incl. overtime)","seleccion":"Houston Rockets -15","cuota":3.1,"p":0.3173523339,"p_modelo":0.2862774515,"p_ref":0.3255813953,"p_push":0.0252749745,"p_extra":0.0,"EV":0.0090672095,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.10 en zona de baja varianza","en_contra":"EV +0.9% por debajo del mínimo (3%) | betfair-ex (32.6%) solo da EV +0.9% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -15.0, \"outcome\": \"2\", \"home\": 12, \"away\": 10, \"team\": 10}","fixture_id":"id1100013277265482","market_id":"11516","outcome_id":"11517","game_id":"401937117"},{"id":"e86d43","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"NY @ CHA","mercado":"Over Under (incl. overtime)","seleccion":"Over 228.5","cuota":7.0,"p":0.1439688716,"p_modelo":0.1900014316,"p_ref":0.1439688716,"p_push":0.0,"p_extra":0.0,"EV":0.0077821012,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +0.8% por debajo del mínimo (3%) | betfair-ex (14.4%) solo da EV +0.8% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 7.00 por encima de 5.0: demasiada varianza | Se acierta solo 14% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 228.5, \"outcome\": \"Over\", \"home\": 30, \"away\": 18}","fixture_id":"id1100013277265462","market_id":"11262","outcome_id":"11262","game_id":"401937107"},{"id":"d36e74","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"NO @ BKN","mercado":"Over Under (incl. overtime)","seleccion":"Under 221.5","cuota":3.25,"p":0.3099547511,"p_modelo":0.2597681829,"p_ref":0.3099547511,"p_push":0.0,"p_extra":0.0,"EV":0.0073529412,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.25 en zona de baja varianza","en_contra":"EV +0.7% por debajo del mínimo (3%) | betfair-ex (31.0%) solo da EV +0.7% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 221.5, \"outcome\": \"Under\", \"home\": 17, \"away\": 3}","fixture_id":"id1100013277265468","market_id":"11248","outcome_id":"11249","game_id":"401937110"},{"id":"1669cd","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 213.5","cuota":2.2,"p":0.4572864322,"p_modelo":0.3291435423,"p_ref":0.4572864322,"p_push":0.0,"p_extra":0.0,"EV":0.0060301508,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.20 en zona de baja varianza | Se acierta 46% de las veces","en_contra":"EV +0.6% por debajo del mínimo (3%) | betfair-ex (45.7%) solo da EV +0.6% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Modelo (33%) y mercado (46%) discrepan 13 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 213.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11232","outcome_id":"11233","game_id":"401937116"},{"id":"6d862e","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"NO @ BKN","mercado":"Over Under (incl. overtime)","seleccion":"Under 211.5","cuota":6.75,"p":0.1489361702,"p_modelo":0.1199786292,"p_ref":0.1489361702,"p_push":0.0,"p_extra":0.0,"EV":0.0053191489,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +0.5% por debajo del mínimo (3%) | betfair-ex (14.9%) solo da EV +0.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 6.75 por encima de 5.0: demasiada varianza | Se acierta solo 15% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 211.5, \"outcome\": \"Under\", \"home\": 17, \"away\": 3}","fixture_id":"id1100013277265468","market_id":"11228","outcome_id":"11229","game_id":"401937110"},{"id":"6ca869","inicio":"11\/12 02:00","inicio_utc":"2026-12-11T01:00:00+00:00","partido":"POR @ DAL","mercado":"Over Under (incl. overtime)","seleccion":"Over 246.5","cuota":6.75,"p":0.1489361702,"p_modelo":0.1132926387,"p_ref":0.1489361702,"p_push":0.0,"p_extra":0.0,"EV":0.0053191489,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +0.5% por debajo del mínimo (3%) | betfair-ex (14.9%) solo da EV +0.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 6.75 por encima de 5.0: demasiada varianza | Se acierta solo 15% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 246.5, \"outcome\": \"Over\", \"home\": 6, \"away\": 22}","fixture_id":"id1100013277539224","market_id":"11298","outcome_id":"11298","game_id":"401938765"},{"id":"83578d","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 228.5","cuota":2.72,"p":0.3694581281,"p_modelo":0.3084381834,"p_ref":0.3694581281,"p_push":0.0,"p_extra":0.0,"EV":0.0049261084,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.72 en zona de baja varianza","en_contra":"EV +0.5% por debajo del mínimo (3%) | betfair-ex (36.9%) solo da EV +0.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 228.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11262","outcome_id":"11263","game_id":"401937111"},{"id":"2b8d86","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"IND @ WSH","mercado":"Over Under (incl. overtime)","seleccion":"Over 252.5","cuota":6.25,"p":0.1607396871,"p_modelo":0.097168666,"p_ref":0.1607396871,"p_push":0.0,"p_extra":0.0,"EV":0.0046230441,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":25,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +0.5% por debajo del mínimo (3%) | betfair-ex (16.1%) solo da EV +0.5% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 6.25 por encima de 5.0: demasiada varianza | Se acierta solo 16% de las veces: rachas largas sin ganar","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 252.5, \"outcome\": \"Over\", \"home\": 27, \"away\": 11}","fixture_id":"id1100013277265466","market_id":"11310","outcome_id":"11310","game_id":"401937109"},{"id":"f40a17","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 212.5","cuota":2.3,"p":0.4364089776,"p_modelo":0.3101650124,"p_ref":0.4364089776,"p_push":0.0,"p_extra":0.0,"EV":0.0037406484,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 2.30 en zona de baja varianza","en_contra":"EV +0.4% por debajo del mínimo (3%) | betfair-ex (43.6%) solo da EV +0.4% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Modelo (31%) y mercado (44%) discrepan 13 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 212.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11230","outcome_id":"11231","game_id":"401937116"},{"id":"102cef","inicio":"11\/12 04:30","inicio_utc":"2026-12-11T03:30:00+00:00","partido":"HOU @ LAC","mercado":"Handicap (incl. overtime)","seleccion":"Houston Rockets -16","cuota":3.4,"p":0.2879944458,"p_modelo":0.2620198276,"p_ref":0.295154185,"p_push":0.0242576239,"p_extra":0.0,"EV":0.0034387397,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.40 en zona de baja varianza","en_contra":"EV +0.3% por debajo del mínimo (3%) | betfair-ex (29.5%) solo da EV +0.3% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -16.0, \"outcome\": \"2\", \"home\": 12, \"away\": 10, \"team\": 10}","fixture_id":"id1100013277265482","market_id":"11520","outcome_id":"11521","game_id":"401937117"},{"id":"faf84c","inicio":"11\/12 01:00","inicio_utc":"2026-12-11T00:00:00+00:00","partido":"CHI @ ORL","mercado":"Handicap (incl. overtime)","seleccion":"Orlando Magic -16","cuota":3.7,"p":0.264689273,"p_modelo":0.2296770231,"p_ref":0.2708333333,"p_push":0.0226857612,"p_extra":0.0,"EV":0.0020360713,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":20,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad","en_contra":"EV +0.2% por debajo del mínimo (3%) | betfair-ex (27.1%) solo da EV +0.2% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Cuota 3.70: los precios de los no favoritos sobrestiman su probabilidad (sesgo favorito-longshot, también en Kalshi y Polymarket)","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -16.0, \"outcome\": \"1\", \"home\": 19, \"away\": 4, \"team\": 19}","fixture_id":"id1100013277265464","market_id":"11392","outcome_id":"11392","game_id":"401937108"},{"id":"88c3a0","inicio":"11\/12 01:30","inicio_utc":"2026-12-11T00:30:00+00:00","partido":"CLE @ MIA","mercado":"Over Under (incl. overtime)","seleccion":"Under 235.5","cuota":1.91,"p":0.523929471,"p_modelo":0.4488533607,"p_ref":0.523929471,"p_push":0.0,"p_extra":0.0,"EV":0.0007052897,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"Duda: Giannis Antetokounmpo (Day-To-Day)","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":30,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 1.91 en zona de baja varianza | Se acierta 52% de las veces","en_contra":"EV +0.1% por debajo del mínimo (3%) | betfair-ex (52.4%) solo da EV +0.1% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C | Duda: Giannis Antetokounmpo (Day-To-Day)","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 235.5, \"outcome\": \"Under\", \"home\": 14, \"away\": 5}","fixture_id":"id1100013277265470","market_id":"11276","outcome_id":"11277","game_id":"401937111"},{"id":"ea7ddc","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Handicap (incl. overtime)","seleccion":"Minnesota Timberwolves -15","cuota":3.0,"p":0.3237409811,"p_modelo":0.4308185131,"p_ref":0.3333333333,"p_push":0.0287770567,"p_extra":0.0,"EV":0.0,"stake_plan":null,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","contexto":"","link":"https:\/\/www.bet365.es\/","nota":"X","score":40,"a_favor":"Hay mercado sharp (betfair-ex) que respalda la probabilidad | Cuota 3.00 en zona de baja varianza","en_contra":"EV +0.0% por debajo del mínimo (3%) | betfair-ex (33.3%) solo da EV +0.0% frente a bet365, menos del mínimo (3%); el resto lo pone el modelo, que acierta menos que el mercado. Como mucho nota C","liquidacion":"{\"kind\": \"spread\", \"period\": \"game\", \"ot\": true, \"line\": -15.0, \"outcome\": \"2\", \"home\": 23, \"away\": 16, \"team\": 16}","fixture_id":"id1100013277265480","market_id":"11516","outcome_id":"11517","game_id":"401937116"}]</script>
+<nav class="nav" aria-label="Secciones"><a href="index.html" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>Hoy</a><a href="apuestas.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Mis apuestas</a></nav>
+<script id="data" type="application/json">[{"id":"7d64f2","inicio":"11\/12 04:00","inicio_utc":"2026-12-11T03:00:00+00:00","partido":"MIN @ SAC","mercado":"Over Under (incl. overtime)","seleccion":"Under 210.5","cuota":2.62,"p":0.3939393939,"p_ref":0.3939393939,"p_push":0.0,"p_extra":0.0,"EV":0.0321212121,"stake_plan":0.1,"fuente":"modelo+ref","casa_ref":"betfair-ex","aviso":"","link":"https:\/\/www.bet365.es\/","nota":"B","score":43,"a_favor":"EV +3.2%: gana 3 céntimos por euro a largo plazo | Hay mercado sharp (betfair-ex) que respalda la probabilidad | betfair-ex por sí solo ya ve valor: EV +3.2% sin contar el modelo | Cuota 2.62 en zona de baja varianza","en_contra":"Modelo (27%) y mercado (39%) discrepan 12 puntos: probablemente falta información","liquidacion":"{\"kind\": \"total\", \"period\": \"game\", \"ot\": true, \"line\": 210.5, \"outcome\": \"Under\", \"home\": 23, \"away\": 16}","fixture_id":"id1100013277265480","market_id":"11226","outcome_id":"11227","game_id":"401937116"}]</script>
 <script id="cards" type="application/json">[{"partido": "NY @ CHA", "inicio": "11/12 01:00", "pred": {"visit": 108.8, "local": 103.2, "visit_base": 108.3, "local_base": 103.6, "spread_local": 5.6, "total": 212.0, "p_local": 0.341}, "equipos": [{"tri": "NY", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.5, "bajas": [{"jugador": "OG Anunoby", "estado": "Day-To-Day", "impacto": 1.01, "cuenta": true, "nota": "Anunoby (hamstring) is doubtful for Thursday's game against the Hornets."}, {"jugador": "Jordan Clarkson", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Clarkson (foot) has been ruled out for Thursday's game against Charlotte."}, {"jugador": "Dalton Knecht", "estado": "Day-To-Day", "impacto": 0.0, "cuenta": false, "nota": "Knecht ended Wednesday's 135-105 win over the Bulls with 10 points (4-6 FG, 2-4 3Pt), seven rebounds, one assist and one block in 16 minutes."}], "ORtg": 110.5, "DRtg": 109.3, "Net": 1.2, "ritmo": 97.5, "ORtg_rank": 20, "DRtg_rank": 8, "ritmo_rank": 29, "balance": "12-11", "ult10": "5-5", "pts": 109.5, "pts_rank": 25, "pts_allowed": 106.5, "pts_allowed_rank": 4, "pts_l10": 108.9, "pts_allowed_l10": 109.7, "REB_allowed": 41.7, "REB_allowed_rank": 6, "AST_allowed": 25.5, "AST_allowed_rank": 9, "FG3M_allowed": 13.3, "FG3M_allowed_rank": 15}, {"tri": "CHA", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Kon Knueppel", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Knueppel hamstring) has progressed to individual basketball activity, Brett Siegel of ClutchPoints.com reports."}], "ORtg": 107.9, "DRtg": 112.6, "Net": -4.7, "ritmo": 96.8, "ORtg_rank": 29, "DRtg_rank": 22, "ritmo_rank": 30, "balance": "5-16", "ult10": "1-9", "pts": 102.7, "pts_rank": 30, "pts_allowed": 110.7, "pts_allowed_rank": 10, "pts_l10": 106.9, "pts_allowed_l10": 111.0, "REB_allowed": 39.7, "REB_allowed_rank": 2, "AST_allowed": 26.0, "AST_allowed_rank": 11, "FG3M_allowed": 14.1, "FG3M_allowed_rank": 25}]}, {"partido": "CHI @ ORL", "inicio": "11/12 01:00", "pred": {"visit": 110.0, "local": 116.4, "visit_base": 110.8, "local_base": 115.6, "spread_local": -6.3, "total": 226.4, "p_local": 0.678}, "equipos": [{"tri": "CHI", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.6, "bajas": [{"jugador": "Josh Giddey", "estado": "Day-To-Day", "impacto": 1.1, "cuenta": true, "nota": "Giddey (hamstring) is probable for Thursday's game against Orlando."}, {"jugador": "Caleb Wilson", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Wilson (hand) is expected to miss four to six weeks, Shams Charania of ESPN reports."}], "ORtg": 110.0, "DRtg": 113.6, "Net": -3.6, "ritmo": 105.5, "ORtg_rank": 21, "DRtg_rank": 24, "ritmo_rank": 2, "balance": "8-14", "ult10": "5-5", "pts": 114.6, "pts_rank": 9, "pts_allowed": 121.1, "pts_allowed_rank": 30, "pts_l10": 114.6, "pts_allowed_l10": 115.3, "REB_allowed": 45.8, "REB_allowed_rank": 27, "AST_allowed": 27.9, "AST_allowed_rank": 25, "FG3M_allowed": 12.9, "FG3M_allowed_rank": 12}, {"tri": "ORL", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Izaiyah Nelson", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Nelson (ankle) has been ruled out for Sunday's game against Cleveland."}, {"jugador": "Noah Penda", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Penda (hamstring) has been ruled out for Sunday's game at Cleveland."}, {"jugador": "Jonathan Isaac", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Isaac (knee) has been ruled out for Sunday's game against the Cavaliers."}, {"jugador": "Paolo Banchero", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Banchero (ankle) is \"progressing well\" in his recovery and has done some on-court work, though head coach Sean Sweeney said Friday that he's still without a timetable to return, Jason Beede of the Orlando Sentinel reports."}], "ORtg": 110.5, "DRtg": 110.6, "Net": -0.1, "ritmo": 98.0, "ORtg_rank": 19, "DRtg_rank": 12, "ritmo_rank": 28, "balance": "11-10", "ult10": "7-3", "pts": 108.2, "pts_rank": 28, "pts_allowed": 109.7, "pts_allowed_rank": 9, "pts_l10": 107.9, "pts_allowed_l10": 104.9, "REB_allowed": 40.3, "REB_allowed_rank": 3, "AST_allowed": 26.4, "AST_allowed_rank": 15, "FG3M_allowed": 13.9, "FG3M_allowed_rank": 21}]}, {"partido": "IND @ WSH", "inicio": "11/12 01:00", "pred": {"visit": 115.8, "local": 112.3, "visit_base": 115.3, "local_base": 112.8, "spread_local": 3.6, "total": 228.1, "p_local": 0.398}, "equipos": [{"tri": "IND", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.5, "bajas": [{"jugador": "Quenton Jackson", "estado": "Out", "impacto": 0.53, "cuenta": true, "nota": "Jackson (foot) is expected to miss 10-to-12 weeks, per Dustin Dopirak of The Indianapolis Star."}, {"jugador": "Johnny Furphy", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Furphy (reconditioning) is out for Thursday's game against the Wizards."}, {"jugador": "Ben Sheppard", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Head coach Rick Carlise confirmed Sheppard will miss \"months\" after undergoing surgery to repair a torn meniscus in his left knee, Tony East of Forbes.com reports."}], "ORtg": 110.8, "DRtg": 111.3, "Net": -0.5, "ritmo": 102.3, "ORtg_rank": 17, "DRtg_rank": 17, "ritmo_rank": 8, "balance": "9-14", "ult10": "4-6", "pts": 113.3, "pts_rank": 13, "pts_allowed": 114.7, "pts_allowed_rank": 20, "pts_l10": 116.1, "pts_allowed_l10": 116.6, "REB_allowed": 45.3, "REB_allowed_rank": 25, "AST_allowed": 26.2, "AST_allowed_rank": 13, "FG3M_allowed": 14.2, "FG3M_allowed_rank": 26}, {"tri": "WSH", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Tristan Vukcevic", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Vukcevic (hip) has been ruled out for Thursday's game at Miami."}, {"jugador": "Felix Okpara", "estado": "Suspension", "impacto": 0.0, "cuenta": false, "nota": "Okpara (illness) is available for Friday's game against Toronto."}, {"jugador": "Justin Champagnie", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Champagnie (foot) is expected to miss several months, per Josh Robbins of The Athletic."}, {"jugador": "Jamir Watkins", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "The Wizards announced Thursday that Watkins has undergone surgery for a torn ACL."}], "ORtg": 109.9, "DRtg": 114.0, "Net": -4.1, "ritmo": 101.4, "ORtg_rank": 22, "DRtg_rank": 25, "ritmo_rank": 13, "balance": "8-15", "ult10": "4-6", "pts": 110.1, "pts_rank": 24, "pts_allowed": 116.3, "pts_allowed_rank": 23, "pts_l10": 110.2, "pts_allowed_l10": 117.1, "REB_allowed": 46.6, "REB_allowed_rank": 29, "AST_allowed": 29.3, "AST_allowed_rank": 30, "FG3M_allowed": 13.4, "FG3M_allowed_rank": 17}]}, {"partido": "DET @ PHI", "inicio": "11/12 01:00", "pred": {"visit": 110.6, "local": 108.3, "visit_base": 109.9, "local_base": 109.1, "spread_local": 2.3, "total": 218.9, "p_local": 0.434}, "equipos": [{"tri": "DET", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 1.7, "bajas": [{"jugador": "Paul Reed", "estado": "Out", "impacto": 1.29, "cuenta": true, "nota": "Reed (ankle) has been ruled out for Thursday's game against the 76ers."}, {"jugador": "Javonte Green", "estado": "Out", "impacto": 0.39, "cuenta": true, "nota": "Green (groin) has been ruled out for Thursday's game against the 76ers."}, {"jugador": "Jalen Duren", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Duren (ankle, hamstring) is out for Thursday's matchup against the 76ers, Eric Vincent of ClutchPoints.com reports."}, {"jugador": "Cade Cunningham", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Cunningham (knee) is out for Thursday's matchup against the 76ers, Hunter Patterson of The Athletic reports."}, {"jugador": "Taurean Prince", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Prince underwent arthroscopic right knee surgery Nov. 18 and will be re-evaluated in four weeks, Eric Vincent of ClutchPoints.com reports."}], "ORtg": 110.6, "DRtg": 107.9, "Net": 2.8, "ritmo": 99.6, "ORtg_rank": 18, "DRtg_rank": 4, "ritmo_rank": 23, "balance": "14-8", "ult10": "6-4", "pts": 111.1, "pts_rank": 21, "pts_allowed": 106.1, "pts_allowed_rank": 2, "pts_l10": 105.6, "pts_allowed_l10": 101.1, "REB_allowed": 46.5, "REB_allowed_rank": 28, "AST_allowed": 23.8, "AST_allowed_rank": 3, "FG3M_allowed": 11.7, "FG3M_allowed_rank": 2}, {"tri": "PHI", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.1, "bajas": [{"jugador": "Adem Bona", "estado": "Day-To-Day", "impacto": 0.13, "cuenta": true, "nota": "Bona (back) is probable for Thursday's game against the Pistons, Keith Pompey of The Philadelphia Inquirer reports."}, {"jugador": "Dean Wade", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Wade (hamstring/illness) won't play in Thursday's game against the Pistons."}, {"jugador": "Jaylen Brown", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Brown (hamstring) has been ruled out for Thursday's game against the Pistons, Derek Bodner of AllPHLY.com reports."}, {"jugador": "Ariel Hukporti", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Hukporti has sustained a season-ending ruptured right Achilles tendon, per Shams Charania of ESPN."}], "ORtg": 112.1, "DRtg": 111.2, "Net": 0.8, "ritmo": 99.8, "ORtg_rank": 8, "DRtg_rank": 16, "ritmo_rank": 22, "balance": "18-6", "ult10": "7-3", "pts": 112.9, "pts_rank": 14, "pts_allowed": 111.3, "pts_allowed_rank": 12, "pts_l10": 113.4, "pts_allowed_l10": 112.5, "REB_allowed": 45.1, "REB_allowed_rank": 24, "AST_allowed": 26.2, "AST_allowed_rank": 14, "FG3M_allowed": 12.4, "FG3M_allowed_rank": 8}]}, {"partido": "NO @ BKN", "inicio": "11/12 01:30", "pred": {"visit": 115.9, "local": 117.7, "visit_base": 115.9, "local_base": 117.7, "spread_local": -1.8, "total": 233.6, "p_local": 0.552}, "equipos": [{"tri": "NO", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Bennedict Mathurin", "estado": "Day-To-Day", "impacto": 0.0, "cuenta": false, "nota": "Mathurin (foot) is questionable for Thursday's game against the Nets."}, {"jugador": "Karlo Matkovic", "estado": "Day-To-Day", "impacto": 0.0, "cuenta": true, "nota": "Matkovic (Achilles) is probable for Thursday's game against the Nets."}, {"jugador": "Julian Reese", "estado": "Day-To-Day", "impacto": 0.0, "cuenta": false, "nota": "The Pelicans transferred Reese from the G League's Laketown Squadron, and he will be available for New Orleans' game against the Warriors on Monday."}], "ORtg": 109.9, "DRtg": 114.1, "Net": -4.2, "ritmo": 105.5, "ORtg_rank": 23, "DRtg_rank": 27, "ritmo_rank": 1, "balance": "7-17", "ult10": "3-7", "pts": 114.4, "pts_rank": 10, "pts_allowed": 120.8, "pts_allowed_rank": 29, "pts_l10": 112.3, "pts_allowed_l10": 114.9, "REB_allowed": 45.7, "REB_allowed_rank": 26, "AST_allowed": 27.5, "AST_allowed_rank": 22, "FG3M_allowed": 13.7, "FG3M_allowed_rank": 20}, {"tri": "BKN", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Moritz Wagner", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Wagner (knee) has been ruled out for Thursday's game against the Pelicans."}, {"jugador": "Nolan Traore", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Traore will be re-evaluated in approximately 8-10 weeks due to a right hamstring strain, Michael Scotto of HoopsHype.com reports."}], "ORtg": 110.9, "DRtg": 114.4, "Net": -3.5, "ritmo": 100.2, "ORtg_rank": 14, "DRtg_rank": 28, "ritmo_rank": 21, "balance": "7-15", "ult10": "4-6", "pts": 110.9, "pts_rank": 22, "pts_allowed": 116.9, "pts_allowed_rank": 24, "pts_l10": 111.7, "pts_allowed_l10": 117.5, "REB_allowed": 41.5, "REB_allowed_rank": 5, "AST_allowed": 27.5, "AST_allowed_rank": 21, "FG3M_allowed": 14.1, "FG3M_allowed_rank": 24}]}, {"partido": "CLE @ MIA", "inicio": "11/12 01:30", "pred": {"visit": 118.1, "local": 119.8, "visit_base": 117.5, "local_base": 120.4, "spread_local": -1.6, "total": 237.9, "p_local": 0.548}, "equipos": [{"tri": "CLE", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.5, "bajas": [{"jugador": "Meleek Thomas", "estado": "Day-To-Day", "impacto": 0.65, "cuenta": true, "nota": "Thomas (illness) is questionable for Thursday's game in Miami."}, {"jugador": "Craig Porter Jr.", "estado": "Out", "impacto": 0.13, "cuenta": true, "nota": "Porter has been ruled out for Thursday's game in Miami due to an illness."}, {"jugador": "Evan Mobley", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Mobley (toe) is listed as probable for Thursday's game against Miami, Danny Cunningham of Sports Radio 92.3 The Fan Cleveland reports."}, {"jugador": "Norchad Omier", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Omier has agreed to a two-way contract with the Timberwolves, Michael Scotto of HoopsHype.com reports."}, {"jugador": "Nae'Qwan Tomlin", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Tomlin was recently re-evaluated, with imaging revealing no significant improvement in the back injury."}], "ORtg": 112.4, "DRtg": 114.0, "Net": -1.6, "ritmo": 102.1, "ORtg_rank": 6, "DRtg_rank": 26, "ritmo_rank": 10, "balance": "10-13", "ult10": "4-6", "pts": 116.4, "pts_rank": 5, "pts_allowed": 117.1, "pts_allowed_rank": 25, "pts_l10": 115.9, "pts_allowed_l10": 118.8, "REB_allowed": 44.1, "REB_allowed_rank": 15, "AST_allowed": 27.8, "AST_allowed_rank": 24, "FG3M_allowed": 14.2, "FG3M_allowed_rank": 27}, {"tri": "MIA", "rol": "Local", "b2b": false, "ajuste_lesiones": 2.4, "bajas": [{"jugador": "Giannis Antetokounmpo", "estado": "Day-To-Day", "impacto": 3.84, "cuenta": true, "nota": "Antetokounmpo (toe) is questionable for Thursday's game against Cleveland, Anthony Chiang of the Miami Herald reports."}, {"jugador": "Klay Thompson", "estado": "Day-To-Day", "impacto": 0.98, "cuenta": true, "nota": "Thompson (ankle) is questionable for Thursday's game against Cleveland, Anthony Chiang of the Miami Herald reports."}], "ORtg": 112.9, "DRtg": 112.9, "Net": 0.1, "ritmo": 104.8, "ORtg_rank": 4, "DRtg_rank": 23, "ritmo_rank": 3, "balance": "14-8", "ult10": "8-2", "pts": 118.5, "pts_rank": 1, "pts_allowed": 118.4, "pts_allowed_rank": 26, "pts_l10": 120.1, "pts_allowed_l10": 116.4, "REB_allowed": 44.2, "REB_allowed_rank": 17, "AST_allowed": 28.9, "AST_allowed_rank": 29, "FG3M_allowed": 14.9, "FG3M_allowed_rank": 28}]}, {"partido": "TOR @ MIL", "inicio": "11/12 02:00", "pred": {"visit": 116.7, "local": 112.2, "visit_base": 116.6, "local_base": 112.3, "spread_local": 4.5, "total": 228.9, "p_local": 0.37}, "equipos": [{"tri": "TOR", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.5, "bajas": [{"jugador": "Trayce Jackson-Davis", "estado": "Out", "impacto": 0.5, "cuenta": true, "nota": "Jackson-Davis (ankle) will miss at least two weeks, Blake Murphy of Sportsnet.ca reports."}, {"jugador": "RJ Barrett", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Barrett (hamstring) is questionable for Thursday's game in Milwaukee, Esfandiar Baraheni of The Athletic reports."}, {"jugador": "Kawhi Leonard", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Leonard (knee) was assigned to G League's Raptors 905 on Wednesday, Josh Lewenberg of TSN.ca reports."}], "ORtg": 112.4, "DRtg": 111.9, "Net": 0.4, "ritmo": 99.6, "ORtg_rank": 7, "DRtg_rank": 19, "ritmo_rank": 24, "balance": "9-13", "ult10": "4-6", "pts": 112.6, "pts_rank": 16, "pts_allowed": 111.5, "pts_allowed_rank": 13, "pts_l10": 110.7, "pts_allowed_l10": 109.9, "REB_allowed": 41.5, "REB_allowed_rank": 4, "AST_allowed": 24.5, "AST_allowed_rank": 6, "FG3M_allowed": 12.0, "FG3M_allowed_rank": 4}, {"tri": "MIL", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Myles Turner", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "The Bucks announced Monday that Turner sustained a sprained right MCL sprain according to Marc J. Spears of ESPN.com during Saturday's 119-111 win over Oklahoma City. An MRI confirmed the injury, and Turner will undergo treatment before being re-evaluated in six weeks."}], "ORtg": 109.8, "DRtg": 114.7, "Net": -4.9, "ritmo": 102.5, "ORtg_rank": 24, "DRtg_rank": 30, "ritmo_rank": 6, "balance": "5-19", "ult10": "4-6", "pts": 110.2, "pts_rank": 23, "pts_allowed": 119.7, "pts_allowed_rank": 28, "pts_l10": 115.8, "pts_allowed_l10": 119.6, "REB_allowed": 46.6, "REB_allowed_rank": 30, "AST_allowed": 28.0, "AST_allowed_rank": 27, "FG3M_allowed": 15.3, "FG3M_allowed_rank": 29}]}, {"partido": "POR @ DAL", "inicio": "11/12 02:00", "pred": {"visit": 112.0, "local": 111.7, "visit_base": 113.2, "local_base": 110.6, "spread_local": 0.3, "total": 223.7, "p_local": 0.492}, "equipos": [{"tri": "POR", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 1.1, "bajas": [{"jugador": "Jrue Holiday", "estado": "Out", "impacto": 1.11, "cuenta": true, "nota": "Holiday (shoulder) is out for Thursday's game in Dallas."}, {"jugador": "Damian Lillard", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Lillard (calf) is out for Thursday's game against Dallas."}, {"jugador": "Vit Krejci", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Krejci underwent surgery on his fractured left ankle Wednesday and will be re-evaluated in eight weeks, Brett Siegel of ClutchPoints.com reports."}, {"jugador": "Shaedon Sharpe", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Sharpe suffered a torn meniscus in his knee and is expected to miss six months, per Shams Charania of ESPN."}], "ORtg": 111.8, "DRtg": 108.2, "Net": 3.6, "ritmo": 102.1, "ORtg_rank": 10, "DRtg_rank": 6, "ritmo_rank": 9, "balance": "15-8", "ult10": "6-4", "pts": 114.8, "pts_rank": 7, "pts_allowed": 109.3, "pts_allowed_rank": 8, "pts_l10": 110.7, "pts_allowed_l10": 106.6, "REB_allowed": 43.3, "REB_allowed_rank": 11, "AST_allowed": 22.8, "AST_allowed_rank": 1, "FG3M_allowed": 12.0, "FG3M_allowed_rank": 5}, {"tri": "DAL", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.4, "bajas": [{"jugador": "P.J. Washington", "estado": "Day-To-Day", "impacto": 0.62, "cuenta": true, "nota": "Washington (illness) is questionable for Thursday's game against Portland."}, {"jugador": "Walter Clayton Jr.", "estado": "Day-To-Day", "impacto": 0.16, "cuenta": true, "nota": "Clayton (knee) is questionable for Thursday's game against the Trail Blazers."}, {"jugador": "Dereck Lively II", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Lively (foot) has progressed to non-contact work in team practices and will be re-evaluated in approximately two weeks."}, {"jugador": "Tarik Biberovic", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Biberovic (heel) will remain on the inactive list for Wednesday's game against the Magic."}, {"jugador": "Sergio de Larrea", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "De Larrea (knee) is out for Friday's game against the Suns."}], "ORtg": 110.9, "DRtg": 110.9, "Net": -0.0, "ritmo": 101.6, "ORtg_rank": 15, "DRtg_rank": 14, "ritmo_rank": 11, "balance": "12-10", "ult10": "5-5", "pts": 112.0, "pts_rank": 18, "pts_allowed": 112.7, "pts_allowed_rank": 17, "pts_l10": 110.5, "pts_allowed_l10": 113.4, "REB_allowed": 44.1, "REB_allowed_rank": 16, "AST_allowed": 27.5, "AST_allowed_rank": 23, "FG3M_allowed": 13.4, "FG3M_allowed_rank": 16}]}, {"partido": "OKC @ PHX", "inicio": "11/12 03:00", "pred": {"visit": 111.7, "local": 112.3, "visit_base": 112.1, "local_base": 111.9, "spread_local": -0.5, "total": 224.0, "p_local": 0.515}, "equipos": [{"tri": "OKC", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Jaylin Williams", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Williams (back) has been ruled out for Thursday's game against the Suns."}, {"jugador": "Jalen Williams", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Williams (ankle) has been ruled out for Monday's game against the Pacers, according to the NBA's official injury report."}, {"jugador": "Thomas Sorber", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Sorber underwent an arthroscopic knee procedure Tuesday to address inflammation at the patellofemoral joint in his right knee, and he's expected to return to on-court activities in 6-8 weeks, Steve McGehee of News 9 Oklahoma City reports."}, {"jugador": "Cason Wallace", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Wallace underwent surgery Friday to repair a torn labrum in his left shoulder and will be re-evaluated before the end of the regular season, Clemente Almanza of USA Today reports."}, {"jugador": "Chet Holmgren", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Holmgren underwent a biological treatment Friday to address a small patellar tendon tear and will miss at least 8-10 weeks, Nick Crain of Slam reports."}], "ORtg": 111.1, "DRtg": 110.8, "Net": 0.3, "ritmo": 100.6, "ORtg_rank": 13, "DRtg_rank": 13, "ritmo_rank": 19, "balance": "11-12", "ult10": "3-7", "pts": 112.7, "pts_rank": 15, "pts_allowed": 111.0, "pts_allowed_rank": 11, "pts_l10": 114.6, "pts_allowed_l10": 115.7, "REB_allowed": 44.9, "REB_allowed_rank": 23, "AST_allowed": 26.1, "AST_allowed_rank": 12, "FG3M_allowed": 15.7, "FG3M_allowed_rank": 30}, {"tri": "PHX", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Mark Williams", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Williams underwent surgery Thursday to repair a torn labrum in his left shoulder and will miss an extended period of time, Shams Charania of ESPN reports."}], "ORtg": 110.9, "DRtg": 111.8, "Net": -1.0, "ritmo": 100.9, "ORtg_rank": 16, "DRtg_rank": 18, "ritmo_rank": 17, "balance": "10-12", "ult10": "5-5", "pts": 112.2, "pts_rank": 17, "pts_allowed": 114.0, "pts_allowed_rank": 18, "pts_l10": 111.7, "pts_allowed_l10": 109.9, "REB_allowed": 44.9, "REB_allowed_rank": 22, "AST_allowed": 26.5, "AST_allowed_rank": 16, "FG3M_allowed": 13.3, "FG3M_allowed_rank": 13}]}, {"partido": "DEN @ GS", "inicio": "11/12 04:00", "pred": {"visit": 112.4, "local": 112.4, "visit_base": 112.0, "local_base": 112.8, "spread_local": 0.1, "total": 224.8, "p_local": 0.498}, "equipos": [{"tri": "DEN", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Spencer Jones", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Jones (thumb) is scheduled to visit a specialist next week, per Vic Lombardi of Altitude Sports."}], "ORtg": 111.8, "DRtg": 112.3, "Net": -0.5, "ritmo": 101.2, "ORtg_rank": 9, "DRtg_rank": 20, "ritmo_rank": 14, "balance": "12-9", "ult10": "5-5", "pts": 114.2, "pts_rank": 11, "pts_allowed": 114.6, "pts_allowed_rank": 19, "pts_l10": 113.7, "pts_allowed_l10": 116.5, "REB_allowed": 43.7, "REB_allowed_rank": 13, "AST_allowed": 28.7, "AST_allowed_rank": 28, "FG3M_allowed": 14.0, "FG3M_allowed_rank": 23}, {"tri": "GS", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.1, "bajas": [{"jugador": "Gary Payton II", "estado": "Day-To-Day", "impacto": 0.18, "cuenta": true, "nota": "Payton (knee) is questionable for Thursday's game against the Nuggets."}, {"jugador": "Kristaps Porzingis", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Porzingis announced on his social media that he's stepping away from basketball."}, {"jugador": "Moses Moody", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Moody (knee) is progressing toward a potential return between December and January after rupturing his left patellar tendon in March, Anthony Slater of ESPN reports."}, {"jugador": "Jimmy Butler III", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Butler (knee) could return sometime between January and February as he continues recovering from a torn right ACL, Anthony Slater of ESPN reports."}], "ORtg": 109.7, "DRtg": 110.5, "Net": -0.8, "ritmo": 101.1, "ORtg_rank": 25, "DRtg_rank": 11, "ritmo_rank": 15, "balance": "12-10", "ult10": "4-6", "pts": 111.3, "pts_rank": 19, "pts_allowed": 112.1, "pts_allowed_rank": 16, "pts_l10": 101.7, "pts_allowed_l10": 112.9, "REB_allowed": 43.4, "REB_allowed_rank": 12, "AST_allowed": 28.0, "AST_allowed_rank": 26, "FG3M_allowed": 13.5, "FG3M_allowed_rank": 18}]}, {"partido": "UTAH @ LAL", "inicio": "11/12 04:00", "pred": {"visit": 109.5, "local": 116.1, "visit_base": 109.6, "local_base": 115.9, "spread_local": -6.5, "total": 225.6, "p_local": 0.683}, "equipos": [{"tri": "UTAH", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Lauri Markkanen", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Markkanen (hand) is listed as questionable for Thursday's game against the Lakers."}, {"jugador": "Svi Mykhailiuk", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Mykhailiuk (calf) has been ruled out for Thursday's game against the Lakers."}, {"jugador": "Jaren Jackson Jr.", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Jackson (knee) is now participating in portions of practice, according to Ben Anderson of KSL News Salt Lake City."}, {"jugador": "Josh Green", "estado": "Out", "impacto": 0.0, "cuenta": true, "nota": "Green's sprained right ankle is scheduled for re-evaluation in roughly 10 days, Eric Spyropoulos of the Jazz's official site reports."}], "ORtg": 109.1, "DRtg": 110.9, "Net": -1.9, "ritmo": 102.4, "ORtg_rank": 28, "DRtg_rank": 15, "ritmo_rank": 7, "balance": "6-18", "ult10": "5-5", "pts": 109.5, "pts_rank": 26, "pts_allowed": 114.8, "pts_allowed_rank": 21, "pts_l10": 112.8, "pts_allowed_l10": 110.2, "REB_allowed": 44.2, "REB_allowed_rank": 18, "AST_allowed": 24.1, "AST_allowed_rank": 4, "FG3M_allowed": 12.6, "FG3M_allowed_rank": 9}, {"tri": "LAL", "rol": "Local", "b2b": false, "ajuste_lesiones": 2.7, "bajas": [{"jugador": "Luka Doncic", "estado": "Out", "impacto": 2.73, "cuenta": true, "nota": "Doncic (calf) has been ruled out for Thursday's game against the Jazz."}, {"jugador": "Adou Thiero", "estado": "Day-To-Day", "impacto": 0.0, "cuenta": true, "nota": "Thiero (illness) is listed as questionable for Thursday's game against Utah."}], "ORtg": 113.3, "DRtg": 110.1, "Net": 3.2, "ritmo": 101.5, "ORtg_rank": 3, "DRtg_rank": 9, "ritmo_rank": 12, "balance": "18-5", "ult10": "7-3", "pts": 117.3, "pts_rank": 4, "pts_allowed": 111.7, "pts_allowed_rank": 15, "pts_l10": 111.1, "pts_allowed_l10": 108.4, "REB_allowed": 42.8, "REB_allowed_rank": 8, "AST_allowed": 26.9, "AST_allowed_rank": 17, "FG3M_allowed": 13.9, "FG3M_allowed_rank": 22}]}, {"partido": "MIN @ SAC", "inicio": "11/12 04:00", "pred": {"visit": 117.5, "local": 104.4, "visit_base": 116.8, "local_base": 105.0, "spread_local": 13.1, "total": 221.8, "p_local": 0.17}, "equipos": [{"tri": "MIN", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0.9, "bajas": [{"jugador": "Terrence Shannon Jr.", "estado": "Day-To-Day", "impacto": 0.98, "cuenta": true, "nota": "Shannon (knee) is listed as questionable for Thursday's game against the Kings."}, {"jugador": "Joan Beringer", "estado": "Day-To-Day", "impacto": 0.88, "cuenta": true, "nota": "Beringer (knee) is listed as questionable for Thursday's game against the Kings."}, {"jugador": "Jaylen Clark", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Clark (hamstring) is out for Thursday's game in Sacramento."}, {"jugador": "LaMelo Ball", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Ball (ankle) will remain on the inactive list for Thursday's game in Sacramento."}, {"jugador": "Donte DiVincenzo", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "DiVincenzo (Achilles) was recalled from the G League's Iowa Wolves by Minnesota on Monday."}, {"jugador": "Anthony Edwards", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Edwards underwent a successful arthroscopic procedure on his right knee Thursday, the Timberwolves announced."}], "ORtg": 111.7, "DRtg": 106.3, "Net": 5.4, "ritmo": 103.0, "ORtg_rank": 11, "DRtg_rank": 2, "ritmo_rank": 5, "balance": "18-6", "ult10": "8-2", "pts": 115.6, "pts_rank": 6, "pts_allowed": 106.3, "pts_allowed_rank": 3, "pts_l10": 113.1, "pts_allowed_l10": 106.6, "REB_allowed": 42.9, "REB_allowed_rank": 9, "AST_allowed": 23.8, "AST_allowed_rank": 2, "FG3M_allowed": 11.7, "FG3M_allowed_rank": 1}, {"tri": "SAC", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Zach LaVine", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "LaVine (knee) remains sidelined for at least two more weeks after an MRI revealed patellofemoral pain, James Ham of ESPN 1320 Sacramento reports."}, {"jugador": "Ben Simmons", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Simmons underwent successful surgery Tuesday to repair a torn right Achilles tendon, James Ham of ESPN 1320 Sacramento reports."}], "ORtg": 107.2, "DRtg": 114.5, "Net": -7.3, "ritmo": 101.0, "ORtg_rank": 30, "DRtg_rank": 29, "ritmo_rank": 16, "balance": "2-20", "ult10": "1-9", "pts": 106.0, "pts_rank": 29, "pts_allowed": 119.0, "pts_allowed_rank": 27, "pts_l10": 103.4, "pts_allowed_l10": 116.7, "REB_allowed": 44.4, "REB_allowed_rank": 19, "AST_allowed": 27.2, "AST_allowed_rank": 20, "FG3M_allowed": 13.6, "FG3M_allowed_rank": 19}]}, {"partido": "HOU @ LAC", "inicio": "11/12 04:30", "pred": {"visit": 116.5, "local": 108.8, "visit_base": 116.6, "local_base": 108.7, "spread_local": 7.8, "total": 225.3, "p_local": 0.286}, "equipos": [{"tri": "HOU", "rol": "Visitante", "b2b": false, "ajuste_lesiones": 0, "bajas": [], "ORtg": 116.5, "DRtg": 110.4, "Net": 6.1, "ritmo": 98.3, "ORtg_rank": 1, "DRtg_rank": 10, "ritmo_rank": 27, "balance": "18-5", "ult10": "8-2", "pts": 118.4, "pts_rank": 2, "pts_allowed": 109.1, "pts_allowed_rank": 7, "pts_l10": 121.3, "pts_allowed_l10": 111.4, "REB_allowed": 38.9, "REB_allowed_rank": 1, "AST_allowed": 24.8, "AST_allowed_rank": 8, "FG3M_allowed": 12.0, "FG3M_allowed_rank": 5}, {"tri": "LAC", "rol": "Local", "b2b": false, "ajuste_lesiones": 0.0, "bajas": [{"jugador": "Yanic Konan Niederhauser", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Niederhauser (toe) is questionable for Thursday's game against the Rockets."}, {"jugador": "Bradley Beal", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Beal (knee) will not be ready for the start of the regular season, NBA writer Justin Russo reports."}, {"jugador": "Jordan Miller", "estado": "Out", "impacto": 0.0, "cuenta": false, "nota": "Miller underwent surgery Wednesday to repair a torn left rotator cuff and will be re-evaluated in six months, per Law Murray of The Athletic."}], "ORtg": 109.5, "DRtg": 112.4, "Net": -2.9, "ritmo": 100.4, "ORtg_rank": 27, "DRtg_rank": 21, "ritmo_rank": 20, "balance": "5-17", "ult10": "1-9", "pts": 109.3, "pts_rank": 27, "pts_allowed": 114.9, "pts_allowed_rank": 22, "pts_l10": 105.7, "pts_allowed_l10": 113.0, "REB_allowed": 44.7, "REB_allowed_rank": 21, "AST_allowed": 27.0, "AST_allowed_rank": 18, "FG3M_allowed": 12.8, "FG3M_allowed_rank": 11}]}]</script>
 <script id="planinfo" type="application/json">{"banca_nominal": 10.0, "kelly": 0.5, "min_stake": 0.1, "max_exposure": 1.0, "validation_bets": 50, "peso_modelo": 0.0, "min_ev": 0.03}</script>
 <script>
@@ -315,37 +206,28 @@ function phaseOf(bets, bank, rules) {
 }
 </script>
 <script>
-const rows = JSON.parse(document.getElementById('data').textContent);
-const cards = JSON.parse(document.getElementById('cards').textContent);
-const planInfo = JSON.parse(document.getElementById('planinfo').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = s => parseFloat(String(s).replace(',', '.'));
+const dec = (x, d = 2) => (+x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
+const pctx = (x, d = 0) => dec(x * 100, d) + ' %';
+const signedEur = x => (x > 0 ? '+' : x < 0 ? '−' : '') + eur(Math.abs(x));
+const tone = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+const when = iso => iso ? new Date(iso).toLocaleString('es-ES', {weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+const MKT = [[/^Winner/i, 'Ganador del partido'], [/^Over Under Team/i, 'Puntos de un equipo'],
+  [/^Over Under First Half/i, 'Puntos en la 1.ª parte'], [/^Over Under/i, 'Puntos totales'],
+  [/First Half Result/i, 'Ganador de la 1.ª parte'], [/handicap|spread/i, 'Hándicap']];
+const mktLabel = m => { for (const [re, t] of MKT) if (re.test(m || '')) return t + (/incl\. overtime/i.test(m) ? ', con prórroga' : ''); return m || ''; };
+const selLabel = s => String(s || '').replace(/\bOver\b/g, 'Más de').replace(/\bUnder\b/g, 'Menos de').replace(/(\d)\.(\d)/g, '$1,$2');
+const ICON = {"hoy": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2.5\"/><path d=\"M8 3v4M16 3v4M3.5 10h17\"/><\/svg>", "lista": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/><\/svg>", "ok": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 12.5l5 5 10-11\"/><\/svg>", "aviso": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4l9 16H3z\"/><path d=\"M12 10v4M12 17h.01\"/><\/svg>", "fuera": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/><\/svg>"};
+</script>
+<script>
+const rows = JSON.parse($('data').textContent);
+const cards = JSON.parse($('cards').textContent);
+const planInfo = JSON.parse($('planinfo').textContent);
+const UPDATED = '10/12 16:51', BOOK = 'bet365';
 const byId = new Map(rows.map(r => [r.id, r]));
 try { localStorage.setItem(RULES_KEY, JSON.stringify(planInfo)); } catch {}  // reglas para «Mis apuestas»
-const $ = id => document.getElementById(id);
-const state = {view: 'game', src: new Set(['modelo+ref', 'modelo+casa', 'ref']), grades: new Set(['A', 'B', 'C']),
-               sort: [{k: 'score', d: -1}]};
-const SORT_LABEL = {score: 'Nota', p: 'Probabilidad', cuota: 'Cuota', EV: 'EV'};
-// Con dos criterios, el primero se compara a la precisión que se muestra (probabilidad en % entero, EV en 0,1 %)
-// para que el segundo desempate de verdad: «probabilidad y cuota a la vez».
-const sortVal = (r, k, coarse) => k === 'p' ? (coarse ? Math.round(r.p * 100) : r.p)
-  : k === 'EV' ? (coarse ? Math.round(r.EV * 1000) : r.EV) : r[k];
-function byOrder(a, b) {
-  for (const [i, {k, d}] of state.sort.entries()) {
-    const coarse = i < state.sort.length - 1, x = sortVal(a, k, coarse), y = sortVal(b, k, coarse);
-    if (x !== y) return d * (x - y);
-  }
-  return b.score - a.score || b.EV - a.EV;
-}
-function sortButtons() {
-  for (const b of $('sort').querySelectorAll('button')) {
-    const i = state.sort.findIndex(s => s.k === b.dataset.k);
-    b.setAttribute('aria-pressed', i >= 0);
-    b.textContent = SORT_LABEL[b.dataset.k] + (i < 0 ? '' : (state.sort[i].d < 0 ? ' ↓' : ' ↑') + (state.sort.length > 1 ? ` ${i + 1}` : ''));
-  }
-}
-const pct = (x, d = 0) => x == null ? '–' : (x * 100).toFixed(d) + '%';
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const srcLabel = r => r.fuente === 'modelo' ? 'modelo' : (r.fuente.startsWith('modelo') ? 'modelo + ' : '') + r.casa_ref;
-const num = s => parseFloat(String(s).replace(',', '.'));
 
 // Banca, fase y plan según TU registro en este navegador (si aún no hay, la banca nominal del informe).
 let led;
@@ -353,7 +235,7 @@ function refreshLedger() {
   const saved = loadStore();
   const store = saved || {banca_inicial: planInfo.banca_nominal, apuestas: []};
   const bank = bankState(store), ph = phaseOf(store.apuestas, bank, planInfo);
-  led = {saved: !!saved, store, bank, ph, plan: localPlan(store, bank, ph), ids: new Set(store.apuestas.map(b => b.id))};
+  led = {saved: !!saved, store, bank, ph, plan: localPlan(store, bank, ph)};
 }
 // Los stakes del plan vienen calculados para banca_nominal; Kelly es lineal en la banca, así que se reescalan a la
 // tuya, se quitan los que no llegan al mínimo de la casa y el total no pasa de max_exposure × banca.
@@ -375,61 +257,11 @@ function localPlan(store, bank, ph) {
 }
 const pPaid = r => r.p + (r.p_extra || 0);
 const evAt = (r, price) => pPaid(r) * price + (r.p_push || 0) - 1;
-const kellyStake = (r, price) => round2(planInfo.kelly * kellyFrac(pPaid(r), r.p_push || 0, price) * Math.max(led.bank.actual, 0));
-const stakeOf = r => led.plan.has(r.id) ? led.plan.get(r.id) : kellyStake(r, r.cuota);
-const COLORS = {ATL:'#E03A3E',BOS:'#007A33',BKN:'#222222',CHA:'#1D1160',CHI:'#CE1141',CLE:'#860038',DAL:'#00538C',DEN:'#0E2240',
-  DET:'#C8102E',GSW:'#1D428A',HOU:'#CE1141',IND:'#002D62',LAC:'#C8102E',LAL:'#552583',MEM:'#5D76A9',MIA:'#98002E',MIL:'#00471B',
-  MIN:'#236192',NOP:'#0C2340',NYK:'#F58426',OKC:'#007AC1',ORL:'#0077C0',PHI:'#006BB6',PHX:'#E56020',POR:'#E03A3E',SAC:'#5A2D81',
-  SAS:'#6B7378',TOR:'#CE1141',UTA:'#3E2680',WAS:'#002B5C'};
-const col = t => COLORS[t] || '#5A6B82';
-const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-// Si los dos equipos tienen colores parecidos, el local se aclara para que la barra se distinga.
-const homeCol = (a, h) => Math.hypot(...rgb(col(a)).map((v, i) => v - rgb(col(h))[i])) < 110
-  ? `color-mix(in srgb, ${col(h)} 40%, #ffffff)` : col(h);
-const logo = t => `<span class="logo" style="--c:${col(t)}">${esc(t)}</span>`;
-
-// Probabilidad media de que ocurra: la que usa la app para el EV, media ponderada del modelo y del mercado.
-function probTitle(r) {
-  const w = planInfo.peso_modelo ?? 0;
-  if (r.p_modelo != null && r.p_ref != null)
-    return `Probabilidad media de que ocurra: ${pct(w, 0)} modelo (${pct(r.p_modelo, 1)}) + ${pct(1 - w, 0)} mercado (${pct(r.p_ref, 1)})`;
-  return `Probabilidad de que ocurra según ${r.p_ref != null ? 'el mercado' : 'el modelo'}`;
-}
-
-function meter(r) {
-  const imp = 1 / r.cuota, p = r.p;
-  const marks = [r.p_modelo != null ? `<i class="m" style="left:${(r.p_modelo * 100).toFixed(1)}%" title="Modelo ${pct(r.p_modelo, 1)}"></i>` : '',
-                 r.p_ref != null ? `<i class="r" style="left:${(r.p_ref * 100).toFixed(1)}%" title="Mercado ${pct(r.p_ref, 1)}"></i>` : ''];
-  return `<div class="meter" role="img" aria-label="Probabilidad media ${pct(p, 1)} frente a ${pct(imp, 1)} que paga la casa">
-    <div class="fill ${p < imp ? 'neg' : ''}" style="width:${(p * 100).toFixed(1)}%"></div>
-    <i style="left:${(imp * 100).toFixed(1)}%" title="La casa paga como ${pct(imp, 1)}"></i>${marks.join('')}</div>
-    <div class="mlegend"><span title="${esc(probTitle(r))}">Prob. media <b>${pct(p, 1)}</b></span><em class="bk" style="--c:var(--ink)">paga ${pct(imp, 1)}</em>
-    ${r.p_modelo != null ? `<em style="--c:var(--ball)">modelo ${pct(r.p_modelo, 1)}</em>` : ''}
-    ${r.p_ref != null ? `<em style="--c:#6C5CE7">${esc(r.casa_ref || 'mercado')} ${pct(r.p_ref, 1)}</em>` : ''}</div>`;
-}
-
-function whyHtml(r) {
-  const pros = (r.a_favor || '').split(' | ').filter(Boolean), cons = (r.en_contra || '').split(' | ').filter(Boolean);
-  return `<details class="why"><summary>Por qué nota ${esc(r.nota)} (${r.score}/100)</summary><ul>
-    ${pros.map(t => `<li class="pro">✓ ${esc(t)}</li>`).join('')}${cons.map(t => `<li class="con">✗ ${esc(t)}</li>`).join('')}</ul></details>`;
-}
-
-function saveBtn(r) {
-  const done = led.ids.has(r.id);
-  return `<button type="button" class="save${done ? ' done' : ''}" data-id="${esc(r.id)}">${done ? '✓ Guardada · guardar otra' : 'Guardar apuesta'}</button>`;
-}
-
-function saveForm(r) {
-  return `<form class="saveform" data-id="${esc(r.id)}" aria-label="Guardar apuesta">
-    <label>Cuota <input name="cuota" inputmode="decimal" autocomplete="off" value="${r.cuota.toFixed(2)}"></label>
-    <label>Stake € <input name="stake" inputmode="decimal" autocomplete="off" value="${stakeOf(r).toFixed(2)}"></label>
-    <span class="evnow"></span><button type="submit" class="go">Guardar</button><button type="button" class="cancel">Cancelar</button></form>`;
-}
-
-function formInfo(f) {
-  const r = byId.get(f.dataset.id), c = num(f.elements.cuota.value), ev = c > 1 ? evAt(r, c) : null, out = f.querySelector('.evnow');
-  out.textContent = ev == null ? '' : `EV ${fmtPct(ev)}`;
-  out.classList.toggle('neg', ev != null && ev < 0);
+// Cuota mínima: la que aún deja el EV mínimo del plan
+const minOdds = r => Math.ceil((1 + planInfo.min_ev - (r.p_push || 0)) / pPaid(r) * 100) / 100;
+function nextRun() {
+  const h = new Date().getHours() + new Date().getMinutes() / 60;
+  return h < 18 ? 'hoy a las 18:00' : h < 23 ? 'hoy a las 23:00' : 'mañana a las 18:00';
 }
 
 function newBet(r, cuota, stake) {
@@ -440,200 +272,112 @@ function newBet(r, cuota, stake) {
           outcome_id: r.outcome_id, game_id: r.game_id, inicio_utc: r.inicio_utc, creada: new Date().toISOString(),
           estado: 'pendiente', beneficio: null, cuota_cierre: null, detalle: ''};
 }
-
 function persist(store) {
   try { saveStore(store); return true; }
   catch { alert('No se pudo guardar en este navegador (¿modo privado o almacenamiento lleno?).'); return false; }
 }
 
-function ticket(r) {
-  return `<article class="ticket g${esc(r.nota)}">
-    <div class="t-top"><span class="badge g-${esc(r.nota)}">${esc(r.nota)}</span><span>${r.score}/100</span><span class="when">${esc(r.partido)} · ${esc(r.inicio)}</span></div>
-    <div class="t-sel">${esc(r.seleccion)}</div><div class="mkt">${esc(r.mercado)}</div>
-    ${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}
-    <div class="nums"><div><b>${r.cuota.toFixed(2)}</b><span>cuota</span></div><div class="ev"><b>${r.EV >= 0 ? '+' : ''}${(r.EV * 100).toFixed(1)}%</b><span>EV</span></div>
-      <div><b>${eur(stakeOf(r))}</b><span>stake</span></div><div title="${esc(probTitle(r))}"><b>${pct(r.p)}</b><span>prob. media</span></div></div>
-    ${meter(r)}${whyHtml(r)}${saveBtn(r)}</article>`;
+function why(r) {
+  const lines = [];
+  if (r.p_ref != null)
+    lines.push(`${r.casa_ref === 'betfair-ex' ? 'Betfair' : esc(r.casa_ref)} le da un ${pctx(r.p_ref)} de que ocurra; la cuota de ${esc(BOOK)} paga como si fuera un ${pctx(1 / r.cuota)}.`);
+  if (r.p_extra) lines.push(`Cuenta la oferta +20 de bet365: también cobras si llega a ir 20 arriba y pierde.`);
+  lines.push(`Ventaja estimada: ${dec(r.EV * 100, 1)} céntimos por cada euro, a largo plazo.`);
+  const cons = (r.en_contra || '').split(' | ').filter(Boolean);
+  return `<details class="why"><summary class="link">Por qué esta apuesta</summary><ul>${lines.map(t => `<li>${t}</li>`).join('')}
+    ${cons.map(t => `<li style="color:var(--warn)">${esc(t)}</li>`).join('')}</ul></details>`;
 }
 
-function renderTop() {
-  const {bank, ph, plan} = led;
-  const value = rows.filter(r => r.nota !== 'X');
-  const v = ph.validacion;
-  const kpi = (val, t, extra = '') => `<div class="kpi"><b>${val}</b><span>${t}</span>${extra}</div>`;
-  $('kpis').innerHTML = [
-    kpi(eur(bank.actual), `Tu banca · inicial ${eur(bank.inicial)}`),
-    kpi(eur(bank.en_juego), 'En juego ahora'),
-    v ? kpi(`${v[0]}/${v[1]}`, 'Validación (notas A y B)', `<div class="bar"><i style="width:${Math.min(100, v[0] / v[1] * 100)}%"></i></div>`)
-      : kpi(ph.pausa ? 'Pausa' : esc(ph.notas.join('+')), ph.pausa ? 'Fase' : 'Notas permitidas'),
-    kpi(cards.length, 'Partidos analizados'),
-    kpi(value.length, 'Selecciones no descartadas'),
-    kpi(plan.size, 'Apuestas en el plan'),
-  ].join('');
-  $('setup').innerHTML = led.saved ? '' : `<form class="setup" id="setupForm"><div><b>¿Con qué banca empiezas?</b>
-    <p>Tus apuestas se guardan solo en este navegador. Los stakes se ajustan a tu banca; puedes cambiarla luego en Mis apuestas.</p></div>
-    <label>Banca inicial <input name="banca" inputmode="decimal" autocomplete="off" value="${planInfo.banca_nominal.toFixed(2)}"> €</label>
-    <button type="submit" class="go">Empezar</button></form>`;
-  $('planSub').textContent = `${ph.fase} · Kelly ×${planInfo.kelly}`;
-  $('reviews').innerHTML = ph.revisiones.map(t => `<p class="review">⚑ ${esc(t)}</p>`).join('');
-  if (ph.pausa) {
-    $('plan').innerHTML = `<div class="noplan"><span class="ico">⏸</span><div><b>Plan en pausa</b><p>${esc(ph.fase)}.</p>
-      <p>La fase sale de tus apuestas guardadas en este navegador. Las selecciones siguen abajo, pero el método recomienda no apostar hasta revisarlo.</p></div></div>`;
-    return;
-  }
-  const picks = rows.filter(r => plan.has(r.id));
-  if (!picks.length) {
-    const small = rows.some(r => r.stake_plan != null);
-    $('plan').innerHTML = `<div class="noplan"><span class="ico">🛑</span><div><b>Hoy no se apuesta</b>
-      <p>${small ? `Con tu banca (${eur(bank.actual)}) los stakes del plan no llegan al mínimo de ${eur(planInfo.min_stake)} o ya tienes demasiado en juego.`
-        : `Ninguna selección cumple los criterios del plan (${esc(ph.notas.join(' o '))}, EV mínimo y sin correlación).`}</p>
-      <p>No apostar también es una decisión con valor: evita apuestas sin ventaja real.</p></div></div>`;
-    return;
-  }
-  const total = picks.reduce((s, r) => s + plan.get(r.id), 0), gain = picks.reduce((s, r) => s + plan.get(r.id) * r.EV, 0);
-  const pMean = picks.reduce((s, r) => s + r.p, 0) / picks.length;
-  $('plan').innerHTML = `<div class="tickets">${picks.sort((a, c) => c.score - a.score).map(ticket).join('')}</div>
-    <p class="mkt" style="margin-top:10px">${picks.length} apuestas · ${eur(total)} en total · ganancia esperada ${gain >= 0 ? '+' : ''}${eur(gain)} · probabilidad media de acierto ${pct(pMean)}</p>`;
+function pickCard(r) {
+  const stake = led.plan.get(r.id), mine = led.store.apuestas.find(b => b.id === r.id);
+  const action = mine
+    ? `<p class="done">${ICON.ok}Apostada a ${dec(mine.cuota)} · ${eur(mine.stake)}<a href="apuestas.html">Ver</a></p>`
+    : `<button type="button" class="btn" data-save="${esc(r.id)}">Ya la he apostado</button>`;
+  return `<article class="card" id="p-${esc(r.id)}">
+    <p class="meta">${esc(r.partido)} · ${esc(when(r.inicio_utc))}</p>
+    <p class="sel">${esc(selLabel(r.seleccion))}</p>
+    <p class="meta">${esc(mktLabel(r.mercado))}</p>
+    ${r.aviso ? `<p class="warn">${ICON.aviso}${esc(r.aviso)}</p>` : ''}
+    <div class="stats"><div><span>Cuota</span><b>${dec(r.cuota)}</b><span>mínima ${dec(minOdds(r))}</span></div>
+      <div><span>Apuesta</span><b>${eur(stake)}</b></div>
+      <div><span>Si gana</span><b class="pos">+${eur(stake * (r.cuota - 1))}</b></div></div>
+    <div class="act">${action}</div>
+    <div class="links">${why(r)}${r.link ? `<a class="link" href="${esc(r.link)}" target="_blank" rel="noopener">Abrir ${esc(BOOK)}${ICON.fuera}</a>` : ''}</div>
+  </article>`;
 }
 
-function cmpRow(label, a, h, key, fmt = v => v) {
-  const bar = t => t[key + '_rank'] ? (31 - t[key + '_rank']) / 30 * 100 : 0;
-  const side = (t, cls) => `<div class="side ${cls}" style="--c:${col(t.tri)}"><div class="b" style="width:${bar(t).toFixed(0)}%"></div>
-    <span>${t[key] != null ? fmt(t[key]) : '–'}</span>${t[key + '_rank'] ? `<small>${t[key + '_rank']}º</small>` : ''}</div>`;
-  return `${side(a, 'a')}<div class="lab">${label}</div>${side(h, 'h')}`;
+function saveForm(r) {
+  return `<form class="save" data-id="${esc(r.id)}" aria-label="Guardar apuesta">
+    <div class="fields"><label class="f">Cuota que te dan<input name="cuota" inputmode="decimal" autocomplete="off" value="${dec(r.cuota)}"></label>
+      <label class="f">Apuesta (€)<input name="stake" inputmode="decimal" autocomplete="off" value="${dec(led.plan.get(r.id) || 0)}"></label></div>
+    <p class="hint" aria-live="polite"></p>
+    <div class="row"><button type="button" class="btn quiet" data-cancel>Cancelar</button><button type="submit" class="btn">Guardar</button></div></form>`;
 }
-
-function gameCard(c) {
-  const [a, h] = c.equipos, p = c.pred, pa = 1 - p.p_local;
-  const vals = rows.filter(r => r.partido === c.partido && r.nota !== 'X').length;
-  const outs = t => t.bajas.filter(b => b.impacto > 0).length;
-  const chips = [
-    vals ? `<span class="chip val">${vals} con valor</span>` : '',
-    ...[a, h].map(t => outs(t) ? `<span class="chip out">⚕ ${esc(t.tri)} ${outs(t)} baja${outs(t) > 1 ? 's' : ''} · −${t.ajuste_lesiones}</span>` : ''),
-    ...[a, h].map(t => t.b2b ? `<span class="chip b2b">${esc(t.tri)} back-to-back</span>` : ''),
-  ].join('');
-  const spread = p.spread_local > 0 ? `${h.tri} +${p.spread_local}` : p.spread_local < 0 ? `${h.tri} ${p.spread_local}` : 'pick';
-  const inj = t => !t.bajas.length ? '<p class="nota">Sin bajas en el parte.</p>' : `<ul>${t.bajas.map(b =>
-    `<li><span class="chip ${b.estado.toLowerCase() === 'out' ? 'out' : ''}">${esc(b.estado)}</span> <b>${esc(b.jugador)}</b>
-     ${b.impacto > 0 ? `<span class="imp">−${b.impacto.toFixed(1)}</span>` : `<span class="nota"> · ${b.cuenta ? 'impacto bajo' : 'ya estaba fuera'}</span>`}
-     ${b.nota ? `<div class="nota">${esc(b.nota)}</div>` : ''}</li>`).join('')}</ul>`;
-  const moved = p.visit_base !== p.visit || p.local_base !== p.local ? `<br>sin bajas ${p.visit_base}–${p.local_base}` : '';
-  return `<details class="gcard"><summary>
-    <div class="match">
-      <div class="tm">${logo(a.tri)}<div>${esc(a.tri)}<small>${esc(a.balance ?? '')} · visitante</small></div></div>
-      <div class="score">${Math.round(p.visit)}–${Math.round(p.local)}<small>${esc(c.inicio)}</small></div>
-      <div class="tm h"><div style="text-align:right">${esc(h.tri)}<small>local · ${esc(h.balance ?? '')}</small></div>${logo(h.tri)}</div>
-    </div>
-    <div class="wp" role="img" aria-label="Probabilidad de victoria ${esc(a.tri)} ${pct(pa)}, ${esc(h.tri)} ${pct(p.p_local)}">
-      <div style="width:${(pa * 100).toFixed(1)}%;background:${col(a.tri)}"></div><div style="flex:1;background:${homeCol(a.tri, h.tri)}"></div></div>
-    <div class="wpl"><span>${pct(pa)}</span><span class="mkt">gana</span><span>${pct(p.p_local)}</span></div>
-    <div class="facts"><span class="chip">Hándicap ${esc(spread)}</span><span class="chip">Total ${p.total}</span>${chips}</div>
-    <div class="more">Ver ficha ▾</div>
-  </summary>
-  <div class="gbody">
-    <div><p class="cmpt">Comparativa · barra más larga = mejor puesto en la liga</p><div class="cmp">
-      ${cmpRow('Ataque /100', a, h, 'ORtg')}${cmpRow('Defensa /100', a, h, 'DRtg')}${cmpRow('Ritmo', a, h, 'ritmo')}
-      ${cmpRow('Puntos a favor', a, h, 'pts')}${cmpRow('Puntos en contra', a, h, 'pts_allowed')}
-      ${cmpRow('Rebotes concede', a, h, 'REB_allowed')}${cmpRow('Asist. concede', a, h, 'AST_allowed')}${cmpRow('Triples concede', a, h, 'FG3M_allowed')}
-    </div><p class="mkt" style="margin-top:10px">Últimos 10: ${esc(a.tri)} ${esc(a.ult10 ?? '–')} · ${esc(h.tri)} ${esc(h.ult10 ?? '–')}${moved ? ' · predicción' + moved : ''}</p></div>
-    <div class="inj"><h4>${logo(a.tri)} Bajas ${esc(a.tri)}</h4>${inj(a)}<h4>${logo(h.tri)} Bajas ${esc(h.tri)}</h4>${inj(h)}</div>
-  </div></details>`;
-}
-
-function pickHtml(r, withGame) {
-  return `<div class="pick"><span class="badge g-${esc(r.nota)}">${esc(r.nota)}</span>
-    <div>${withGame ? `<div class="mkt">${esc(r.partido)} · ${esc(r.inicio)}</div>` : ''}<div class="sel">${esc(r.seleccion)}${led.plan.has(r.id) ? '<span class="inplan">EN EL PLAN</span>' : ''}</div>
-      <div class="mkt">${esc(r.mercado)} · <span class="hide-sm">${esc(srcLabel(r))}</span></div>
-      ${r.contexto ? `<div class="ctx">${esc(r.contexto)}</div>` : ''}${r.aviso ? `<div class="warn">⚠ ${esc(r.aviso)}</div>` : ''}</div>
-    <div class="right"><div class="odds">${r.cuota.toFixed(2)}</div><span class="evp ${r.EV >= 0 ? 'pos' : 'neg'}">${r.EV >= 0 ? '+' : ''}${(r.EV * 100).toFixed(1)}%</span>
-      <div class="prob" title="${esc(probTitle(r))}">${pct(r.p)}<small>prob. media</small></div>
-      <div class="stk">${stakeOf(r) > 0 ? 'stake ' + eur(stakeOf(r)) : 'sin stake'}</div></div>
-    <div class="full">${meter(r)}${whyHtml(r)}${saveBtn(r)}</div></div>`;
+function hint(f) {
+  const r = byId.get(f.dataset.id), c = num(f.elements.cuota.value), out = f.querySelector('.hint');
+  if (!(c > 1)) { out.textContent = 'Escribe la cuota que te ofrece la casa.'; out.className = 'hint bad'; return; }
+  const ev = evAt(r, c);
+  out.className = 'hint' + (ev < planInfo.min_ev ? ' bad' : '');
+  out.textContent = ev < planInfo.min_ev ? 'Con esta cuota ya no hay ventaja suficiente: mejor no apostar.'
+    : `Ventaja con esta cuota: ${dec(ev * 100, 1)} céntimos por euro.`;
 }
 
 function render() {
-  const minEv = +$('ev').value / 100, maxOdds = +$('odds').value, q = $('q').value.trim().toLowerCase();
-  $('evOut').textContent = $('ev').value + '%';
-  $('oddsOut').textContent = (+$('odds').value).toFixed(1);
-  const vis = rows.filter(r => r.EV >= minEv && r.cuota <= maxOdds && state.src.has(r.fuente) && state.grades.has(r.nota)
-    && (!q || `${r.partido} ${r.seleccion} ${r.mercado}`.toLowerCase().includes(q)))
-    .sort(byOrder);
-  $('selSub').textContent = vis.length
-    ? `${vis.length} con estos filtros · probabilidad media ${pct(vis.reduce((s, r) => s + r.p, 0) / vis.length)}` : '0 con estos filtros';
-  if (!vis.length) { $('out').innerHTML = '<div class="empty">Ninguna selección cumple los filtros. Baja el EV mínimo o activa más notas.</div>'; return; }
-  if (state.view === 'rank') { $('out').innerHTML = `<div class="group">${vis.map(r => pickHtml(r, true)).join('')}</div>`; return; }
-  const byGame = new Map();
-  for (const r of vis) { if (!byGame.has(r.partido)) byGame.set(r.partido, []); byGame.get(r.partido).push(r); }
-  $('out').innerHTML = [...byGame.entries()].map(([g, rs]) => `<div class="group"><h3>${esc(g)} <small>${esc(rs[0].inicio)} · ${rs.length}</small>
-    ${rs[0].link ? `<a href="${esc(rs[0].link)}" target="_blank" rel="noopener">Abrir en la casa ↗</a>` : ''}</h3>${rs.map(r => pickHtml(r, false)).join('')}</div>`).join('');
+  refreshLedger();
+  const {bank, ph, plan} = led;
+  $('when').textContent = `Actualizado ${UPDATED}`;
+  $('bank').innerHTML = `Banca<b>${eur(bank.actual)}</b>`;
+  const notes = ph.revisiones.map(t => `<p class="warn">${ICON.aviso}${esc(t)}</p>`);
+  $('notice').innerHTML = notes.join('');
+  if (!led.saved) {
+    $('plan').innerHTML = `<form class="card" id="setup"><h3>¿Con cuánto empiezas?</h3>
+      <p class="meta">Las apuestas se calculan sobre tu banca. Se guarda solo en este dispositivo.</p>
+      <div class="fields" style="grid-template-columns:1fr"><label class="f">Banca inicial (€)<input name="banca" inputmode="decimal" autocomplete="off" value="${dec(planInfo.banca_nominal)}"></label></div>
+      <button type="submit" class="btn">Empezar</button></form>`;
+  } else if (ph.pausa) {
+    $('plan').innerHTML = `<div class="card"><h3>En pausa</h3><p class="meta">${esc(ph.fase)}.</p></div>`;
+  } else {
+    const picks = rows.filter(r => plan.has(r.id)).sort((a, b) => b.score - a.score);
+    const tooSmall = !picks.length && rows.some(r => r.stake_plan != null);
+    $('plan').innerHTML = picks.length ? picks.map(pickCard).join('') : `<div class="card"><h3>Hoy no hay apuesta</h3>
+      <p class="meta">${tooSmall ? `Con tu banca, la apuesta propuesta no llega al mínimo de ${eur(planInfo.min_stake)} o ya tienes bastante en juego.`
+        : 'Ninguna cuota de bet365 tiene ventaja frente a Betfair ahora mismo. No apostar también es parte del método.'}</p>
+      <p class="meta">Próxima revisión ${nextRun()}.</p></div>`;
+  }
+  $('gamesSum').textContent = `Partidos de hoy (${cards.length})`;
+  $('games').innerHTML = cards.map(c => {
+    const [a, h] = c.equipos, pl = c.pred.p_local, fav = pl >= 0.5 ? [h.tri, pl] : [a.tri, 1 - pl];
+    const outs = [a, h].reduce((s, t) => s + t.bajas.filter(x => x.impacto > 0).length, 0);
+    return `<li><div><b>${esc(a.tri)} @ ${esc(h.tri)}</b><p class="meta">${esc(c.inicio.split(' ')[1] || c.inicio)}${outs ? ` · ${outs} baja${outs > 1 ? 's' : ''}` : ''}</p></div>
+      <div class="r"><b>${esc(fav[0])} ${pctx(fav[1])}</b></div></li>`;
+  }).join('') || '<li class="meta">No hay partidos en las próximas horas.</li>';
+  $('gamesBox').hidden = !cards.length;
 }
 
-for (const id of ['ev', 'odds', 'q']) $(id).addEventListener('input', render);
-function refreshAll() { refreshLedger(); renderTop(); render(); }
 document.addEventListener('click', e => {
-  const c = e.target.closest('button.cancel');
-  if (c) { const f = c.closest('form'); f.previousElementSibling.hidden = false; f.remove(); return; }
-  const b = e.target.closest('button.save'); if (!b) return;
-  const r = byId.get(b.dataset.id); if (!r) return;
-  b.hidden = true;
-  b.insertAdjacentHTML('afterend', saveForm(r));
-  const f = b.nextElementSibling; formInfo(f); f.elements.cuota.focus();
+  const s = e.target.closest('[data-save]');
+  if (s) { const r = byId.get(s.dataset.save), box = s.parentElement; box.innerHTML = saveForm(r); hint(box.firstElementChild); box.querySelector('input').select(); return; }
+  if (e.target.closest('[data-cancel]')) render();
 });
-document.addEventListener('input', e => {
-  const f = e.target.closest('form.saveform'); if (!f) return;
-  const r = byId.get(f.dataset.id);
-  if (e.target.name === 'stake') f.dataset.touched = '1';
-  else if (!f.dataset.touched && !led.plan.has(r.id)) {  // fuera del plan, el stake Kelly sigue a la cuota tomada
-    const c = num(f.elements.cuota.value);
-    if (c > 1) f.elements.stake.value = kellyStake(r, c).toFixed(2);
-  }
-  formInfo(f);
-});
+document.addEventListener('input', e => { const f = e.target.closest('form.save'); if (f) hint(f); });
 document.addEventListener('submit', e => {
   const f = e.target;
   e.preventDefault();
-  if (f.id === 'setupForm') {
+  if (f.id === 'setup') {
     const v = num(f.elements.banca.value);
     if (!(v > 0)) { f.elements.banca.focus(); return; }
-    if (persist({banca_inicial: round2(v), apuestas: []})) refreshAll();
+    if (persist({banca_inicial: round2(v), apuestas: []})) render();
     return;
   }
-  if (!f.classList.contains('saveform')) return;
+  if (!f.classList.contains('save')) return;
   const r = byId.get(f.dataset.id), c = num(f.elements.cuota.value), s = num(f.elements.stake.value);
   if (!(c > 1)) { f.elements.cuota.focus(); return; }
   if (!(s > 0)) { f.elements.stake.focus(); return; }
   const store = loadStore() || {banca_inicial: planInfo.banca_nominal, apuestas: []};
   store.apuestas.push(newBet(r, round2(c), round2(s)));
-  if (persist(store)) refreshAll();
+  if (persist(store)) render();
 });
-window.addEventListener('storage', e => { if (e.key === STORE_KEY) refreshAll(); });
-for (const [id, key, set] of [['grade', 'g', state.grades], ['src', 'src', state.src]]) $(id).addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const on = b.getAttribute('aria-pressed') !== 'true';
-  b.setAttribute('aria-pressed', on); on ? set.add(b.dataset[key]) : set.delete(b.dataset[key]); render();
-});
-$('view').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  state.view = b.dataset.view;
-  for (const x of $('view').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b);
-  render();
-});
-$('sort').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const i = state.sort.findIndex(s => s.k === b.dataset.k);
-  if (i < 0) {
-    if (state.sort.length === 1 && state.sort[0].k === 'score') state.sort = [];  // el orden por defecto se sustituye
-    state.sort.push({k: b.dataset.k, d: -1}); if (state.sort.length > 2) state.sort.shift();
-  }
-  else if (state.sort[i].d < 0) state.sort[i].d = 1;
-  else { state.sort.splice(i, 1); if (!state.sort.length) state.sort.push({k: 'score', d: -1}); }
-  sortButtons(); render();
-});
-sortButtons();
-refreshLedger();
-renderTop();
-$('games').innerHTML = cards.map(gameCard).join('') || '<div class="empty">No hay partidos en el horizonte del informe.</div>';
+window.addEventListener('storage', e => { if (e.key === STORE_KEY) render(); });
 render();
 </script>
-</body>
-</html>
+</body></html>
