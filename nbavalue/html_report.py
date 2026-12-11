@@ -65,11 +65,8 @@ details>summary::-webkit-details-marker{display:none}
 .an ul{margin:0;padding-left:18px;color:var(--muted)}
 .an li{margin:4px 0}
 .an li b{color:var(--text);font-weight:600}
-.verdict{font-size:15px;color:var(--muted);margin-top:8px}
-.verdict b{color:var(--text)}
-.verdict.pos b,.meta.pos{color:var(--good)}
-.verdict.caution b,.meta.warn,.warnt{color:var(--warn)}
-.verdict.neg b{color:var(--bad)}
+.meta.pos{color:var(--good)}
+.warnt{color:var(--warn)}
 .meta.neg{color:var(--bad)}
 .chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;line-height:1;padding:5px 9px;
   border-radius:999px;background:var(--raised);color:var(--muted);white-space:nowrap}
@@ -358,7 +355,7 @@ function calc(r) {
   if (extra) L.push([`Oferta +20 de ${BOOK}: cobras si llega a ir 20 arriba y pierde`, '+' + pctx(extra, 1)]);
   L.push([`${BOOK} paga`, dec(r.cuota) + (r.cuota_otra > 1 ? ` (margen ${dec((1 / r.cuota + 1 / r.cuota_otra - 1) * 100, 1)} %)` : '')]);
   const pw = r.p_ref * (1 - push) + extra;
-  L.push([`Ventaja: ${pctx(pw, 1)} × ${dec(r.cuota)}${push ? ` + ${pctx(push, 1)}` : ''} − 1`, sgnp(pw * r.cuota + push - 1), 'tot']);
+  L.push([`Ventaja: ${pctx(pw, 2)} × ${dec(r.cuota)}${push ? ` + ${pctx(push, 2)}` : ''} − 1`, sgnp(pw * r.cuota + push - 1), 'tot']);
   if (r.veredicto === 'ganadora') {
     const bank = Math.max(led.bank.actual, 0), f = kellyFrac(pPaid(r), push, r.cuota), [st, up] = stakeFor(r, bank);
     L.push(['Kelly completo: la parte de la banca que más la hace crecer', pctx(f, 1)]);
@@ -387,9 +384,8 @@ function track(r) {
 function analysis(r, withGame) {
   const c = cardOf(r), ICN = {ok: ICON.ok, no: ICON.no, warn: ICON.aviso};
   const ck = checks(r).map(([s, t]) => `<li class="${s}">${ICN[s]}<span>${esc(t)}</span></li>`).join('');
-  const odds = r.veredicto === 'ganadora' ? `<p class="meta">Repetida muchas veces, deja beneficio. Esta noche ocurre un ${pctx(r.p_ref ?? r.p)} de las veces: puede perder.</p>` : '';
-  const [vt, vc] = VERD[r.veredicto] || VERD.sin_valor;
-  return `<div class="an"><p class="verdict ${vc === 'win' ? 'pos' : vc}"><b>${vt}</b> · ${esc(motive(r))}</p>${odds}
+  const odds = r.veredicto === 'ganadora' ? `<p class="meta">Repetida muchas veces, deja beneficio. Acierta un ${pctx(r.p_ref ?? r.p)} de las veces: esta, por separado, puede perder.</p>` : '';
+  return `<div class="an">${odds}
     <h4>La regla, punto por punto</h4><ul class="check">${ck}</ul>
     ${r.p_ref != null ? `<h4>El cálculo</h4>${calc(r)}` : ''}
     <h4>Probabilidad de que ocurra</h4>${bars(r)}
@@ -429,7 +425,7 @@ function ficha(c) {
   return `<div class="ficha"><p>Modelo propio: <b>${esc(a.tri)} ${dec(p.visit, 0)} – ${dec(p.local, 0)} ${esc(h.tri)}</b>, total ${dec(p.total, 1)}; gana ${esc(fav[0])} (${pctx(fav[1])}).${base}</p>
     ${teamBlock(a)}${teamBlock(h)}
     ${hh.length ? `<p style="margin-top:12px"><span class="meta">Esta temporada:</span> ${hh.map(g => `${esc(g.fecha)} en ${esc(g.local)}, ${esc(g.marcador)}: ganó ${esc(g.ganador)}`).join(' · ')}</p>` : ''}
-    <p class="meta" style="margin-top:12px">Es contexto, no una señal: el modelo no decide (peso ${dec(planInfo.peso_modelo || 0, 0)}) y en 3.783 partidos con línea de cierre ni jugar en casa, ni el descanso, ni las rachas, ni los enfrentamientos previos, ni los fichajes ganaron a la línea de forma repetible. El precio ya los tiene en cuenta.</p></div>`;
+    <p class="meta" style="margin-top:12px">Es contexto, no una señal: no entra en la decisión. En 3.783 partidos con línea de cierre, jugar en casa, el descanso y los enfrentamientos previos no ganaron a la línea. Ir contra las rachas de 5+ victorias y los equipos con muchos fichajes son pistas débiles, sin muestra suficiente para apostar por ellas. El precio ya tiene en cuenta casi todo esto.</p></div>`;
 }
 
 // ------------------------------------------------------------------ tarjetas y listas
@@ -504,7 +500,7 @@ function gameBox([p, rs, c]) {
 }
 function method() {
   const P = planInfo;
-  return `<h4>1. La probabilidad</h4><p class="meta">Se toma de Betfair Exchange quitando su margen: allí los apostadores juegan entre ellos y el precio lo mueve el dinero de los profesionales. El modelo propio no cuenta (peso ${dec(P.peso_modelo || 0, 0)}): en el backtest acierta menos que el mercado.</p>
+  return `<h4>1. La probabilidad</h4><p class="meta">Se toma de Betfair Exchange quitando su margen: allí los apostadores juegan entre ellos y el precio lo mueve el dinero de los profesionales. ${P.peso_modelo ? `El modelo propio pesa un ${pctx(P.peso_modelo)} en la probabilidad (MODEL_WEIGHT), pero para ser ganadora la ventaja tiene que salir solo con Betfair.` : 'El modelo propio no cuenta (peso 0): en el backtest acierta menos que el mercado.'}</p>
   <h4>2. La ventaja</h4><p class="meta">Ventaja (EV) = probabilidad × cuota de ${esc(BOOK)} − 1, más la oferta +20 de ${esc(BOOK)} en el ganador del partido. Es lo que se gana de media por cada euro apostado.</p>
   <h4>3. La regla</h4><ul><li>Solo el <b>Ganador del partido</b>: es el único mercado donde se ha medido que funciona.</li>
     <li>Ventaja de al menos un <b>${pctx(P.min_ev)}</b> según Betfair.</li>
