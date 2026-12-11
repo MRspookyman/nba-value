@@ -14,8 +14,13 @@ bet365)? Es un estudio: no toca el informe diario ni la página.
 
 from __future__ import annotations
 
+import json
 import math
 import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import numpy as np
@@ -81,7 +86,7 @@ def load(paths) -> pd.DataFrame:
         except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError, OSError):
             continue
         df.columns = [str(c).replace("ï»¿", "").replace("\ufeff", "").strip() for c in df.columns]
-        df = df.dropna(how="all")
+        df = df.dropna(how="all").copy()  # copia compacta: evita el aviso de tabla fragmentada al añadir columnas
         if df.empty or not {"HomeTeam", "AwayTeam", "FTR"} <= set(df.columns):
             continue
         df = df.assign(liga=league, temporada=season)
@@ -103,46 +108,78 @@ def _odds(df: pd.DataFrame, prefixes: tuple[str, ...]) -> pd.DataFrame:
     return out
 
 
-def fair(odds: pd.DataFrame) -> pd.DataFrame:
-    """Probabilidades sin margen (multiplicativo, como en la NBA); NaN si falta alguna cuota del partido."""
+def fair(odds: pd.DataFrame, method: str = "mult") -> pd.DataFrame:
+    """Probabilidades sin margen; NaN si falta alguna cuota del partido. "mult": proporcional, como en la NBA.
+    "pot": método de potencia, p = (1/cuota)^k con k tal que sumen 1, que corrige el sesgo favorito-longshot
+    (Clarke, Kovalchik e Ingram 2017)."""
     inv = 1 / odds
-    return inv.div(inv.sum(axis=1, skipna=False), axis=0)
+    if method == "mult":
+        return inv.div(inv.sum(axis=1, skipna=False), axis=0)
+    lo, hi = pd.Series(0.5, index=odds.index), pd.Series(4.0, index=odds.index)
+    for _ in range(50):
+        k = (lo + hi) / 2
+        total = inv.pow(k, axis=0).sum(axis=1, skipna=False)
+        lo, hi = lo.where(total <= 1, k), hi.where(total > 1, k)
+    p = inv.pow((lo + hi) / 2, axis=0)
+    return p.div(p.sum(axis=1, skipna=False), axis=0)
+
+
+def leads(seq) -> tuple[float, float]:
+    """Máxima ventaja del local y del visitante en algún momento, con la secuencia de goles ('HAH…')."""
+    if not isinstance(seq, str):
+        return math.nan, math.nan
+    d = top_h = top_a = 0
+    for g in seq:
+        d += 1 if g == "H" else -1
+        top_h, top_a = max(top_h, d), max(top_a, -d)
+    return top_h, top_a
 
 
 def candidates(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por partido y resultado (1, X, 2): cuota de bet365, probabilidad sin margen de bet365 (p_casa), de
     cada referencia (p_betfair, p_pinnacle, p_media) y de cada cierre (pc_pinnacle, pc_betfair, pc_bet365), si gana
-    y el beneficio por euro apostado. `pc_bolsa` es el cierre de Pinnacle o, si falta, el de Betfair."""
+    y el beneficio por euro apostado. `pc_bolsa` es el cierre de Pinnacle o, si falta, el de Betfair. Las columnas
+    acabadas en `_pot` quitan el margen con el método de potencia. Si `df` trae la columna `goles`, añade
+    `con_goles` y `alcanza` (el equipo se puso dos goles por delante en algún momento)."""
     if df.empty:
         return pd.DataFrame()
     book = _odds(df, BOOK)
-    p_book = fair(book)
-    refs = {k: fair(_odds(df, v)) for k, v in REFS.items()}
-    closes = {k: fair(_odds(df, v)) for k, v in CLOSES.items()}
+    probs = {}
+    for suffix, method in (("", "mult"), ("_pot", "pot")):
+        probs[f"p_casa{suffix}"] = fair(book, method)
+        for k, v in REFS.items():
+            probs[f"p_{k}{suffix}"] = fair(_odds(df, v), method)
+        for k, v in CLOSES.items():
+            probs[f"pc_{k}{suffix}"] = fair(_odds(df, v), method)
+    top = pd.DataFrame([leads(x) for x in (df["goles"] if "goles" in df else [None] * len(df))],
+                       index=df.index, columns=["H", "A"])
     settled = df["FTR"].isin(SIDES).to_numpy()
     parts = []
     for side in SIDES:
         part = pd.DataFrame({"partido": df.index, "liga": df["liga"].to_numpy(), "temporada": df["temporada"].to_numpy(),
                              "fecha": df["fecha"].to_numpy(), "resultado": side, "cuota": book[side].to_numpy(),
-                             "p_casa": p_book[side].to_numpy(), "gana": df["FTR"].eq(side).to_numpy()})
-        for k, p in refs.items():
-            part[f"p_{k}"] = p[side].to_numpy()
-        for k, p in closes.items():
-            part[f"pc_{k}"] = p[side].to_numpy()
+                             "gana": df["FTR"].eq(side).to_numpy(), "con_goles": top["H"].notna().to_numpy(),
+                             "alcanza": (top[side] >= 2).to_numpy() if side in top else False})
+        for col, p in probs.items():
+            part[col] = p[side].to_numpy()
         parts.append(part[settled])
     out = pd.concat(parts, ignore_index=True)
     out = out[out["cuota"].notna()].reset_index(drop=True)
-    out["pc_bolsa"] = out["pc_pinnacle"].fillna(out["pc_betfair"])
+    for suffix in ("", "_pot"):
+        out[f"pc_bolsa{suffix}"] = out[f"pc_pinnacle{suffix}"].fillna(out[f"pc_betfair{suffix}"])
+    out["p_mejor"] = out["pc_bolsa"].fillna(out["p_pinnacle"]).fillna(out["p_betfair"]).fillna(out["p_media"])
     out["beneficio"] = np.where(out["gana"], out["cuota"] - 1, -1.0)
     return out
 
 
-def signals(cand: pd.DataFrame, ref: str, lo: float, hi: float | None = None) -> pd.DataFrame:
+def signals(cand: pd.DataFrame, ref: str, lo: float, hi: float | None = None, suffix: str = "",
+            extra: pd.Series | None = None) -> pd.DataFrame:
     """Cuotas de bet365 con ventaja según `ref` entre `lo` y `hi` y los filtros de las ganadoras (cuota de 1,30 a 5;
-    la referencia y bet365 sin margen a menos de 12 puntos). Añade `ev`."""
-    p = cand[f"p_{ref}"]
-    ev = p * cand["cuota"] - 1
-    ok = cand["cuota"].between(MIN_ODDS, MAX_ODDS) & (p - cand["p_casa"]).abs().le(MAX_GAP) & ev.ge(lo)
+    la referencia y bet365 sin margen a menos de 12 puntos). Con `extra` (lo que añade la oferta de pago anticipado a
+    la probabilidad de cobrar, por fila) la ventaja la incluye. Añade `ev`."""
+    p = cand[f"p_{ref}{suffix}"]
+    ev = (p + (0.0 if extra is None else extra)) * cand["cuota"] - 1
+    ok = cand["cuota"].between(MIN_ODDS, MAX_ODDS) & (p - cand[f"p_casa{suffix}"]).abs().le(MAX_GAP) & ev.ge(lo)
     if hi is not None:
         ok &= ev.lt(hi)
     return cand[ok].assign(ev=ev[ok])
@@ -159,12 +196,20 @@ def _mean_ci(x: pd.Series) -> tuple[float, tuple[float, float] | None]:
     return m, (m - half, m + half)
 
 
-def metrics(sig: pd.DataFrame) -> dict:
+def metrics(sig: pd.DataFrame, suffix: str = "", offer=None) -> dict:
     """Apuestas, partidos, ventaja y cuota medias, acierto, CLV frente a cada cierre sin margen y rentabilidad, con
-    intervalos del 95 % por partido (si un partido tiene dos apuestas cuentan como una: su media)."""
+    intervalos del 95 % por partido (si un partido tiene dos apuestas cuentan como una: su media). Con `offer`
+    (función fila → lo que añade el pago anticipado según una probabilidad) el CLV la suma y la apuesta se cobra
+    también si el equipo se puso dos goles por delante."""
     if sig.empty:
         return {"apuestas": 0, "partidos": 0}
-    s = sig.assign(clv_bolsa=sig["pc_bolsa"] * sig["cuota"] - 1, clv_bet365=sig["pc_bet365"] * sig["cuota"] - 1)
+    s = sig.copy()
+    for col, close in (("clv_bolsa", f"pc_bolsa{suffix}"), ("clv_bet365", f"pc_bet365{suffix}")):
+        add = offer(s, s[close]) if offer is not None else 0.0
+        s[col] = (s[close] + add) * s["cuota"] - 1
+    if offer is not None:
+        s["gana"] = s["gana"] | s["alcanza"]
+        s["beneficio"] = np.where(s["gana"], s["cuota"] - 1, -1.0)
     per = s.groupby("partido")[["clv_bolsa", "clv_bet365", "beneficio"]].mean()
     out = {"apuestas": len(s), "partidos": len(per), "cuota": float(s["cuota"].mean()), "acierto": float(s["gana"].mean()),
            "ev": float(s["ev"].mean()) if "ev" in s else float("nan")}
@@ -172,6 +217,182 @@ def metrics(sig: pd.DataFrame) -> dict:
         out[col], out[f"{col}_ic"] = _mean_ci(per[col])
         out[f"{col}_n"] = int(per[col].notna().sum())
     return out
+
+
+# ------------------------------------------------------------------------------------- goles minuto a minuto
+# Oferta de bet365 «Pago anticipado»: la apuesta sencilla al 1 o al 2 del 1X2 se paga como ganada si el equipo se pone
+# dos goles por delante, aunque luego no gane. Para medir lo que vale hace falta el orden de los goles, que no está en
+# football-data.co.uk: sale del marcador de ESPN (gratis, también desde GitHub Actions).
+ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
+ESPN_LEAGUES = {"E0": "eng.1", "SP1": "esp.1", "I1": "ita.1", "D1": "ger.1", "F1": "fra.1", "N1": "ned.1",
+                "P1": "por.1", "E1": "eng.2"}
+EXTRA_BINS = np.round(np.arange(0.0, 1.0001, 0.1), 2)
+
+
+def parse_goals(event: dict) -> dict | None:
+    """Partido terminado de ESPN con sus goles en orden ('H' local, 'A' visitante). `goles` es None si la secuencia
+    no cuadra con el resultado."""
+    comp = (event.get("competitions") or [{}])[0]
+    status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+    side = {c.get("homeAway"): c for c in comp.get("competitors") or []}
+    if not status.get("completed") or set(side) != {"home", "away"}:
+        return None
+    try:
+        gl, gv = int(side["home"].get("score")), int(side["away"].get("score"))
+    except (TypeError, ValueError):
+        return None
+    team = {h: side[h].get("team") or {} for h in side}
+    who = {str(team[h].get("id") or side[h].get("id")): h[0].upper() for h in side}
+    goals, own = [], []
+    for d in comp.get("details") or []:
+        if d.get("scoringPlay") and not d.get("shootout"):
+            goals.append(who.get(str((d.get("team") or {}).get("id")), "?"))
+            own.append(bool(d.get("ownGoal")))
+    seq = "".join(goals)
+    if (seq.count("H"), seq.count("A")) != (gl, gv) and any(own):  # gol en propia: puede venir con el otro equipo
+        flipped = "".join({"H": "A", "A": "H"}.get(g, g) if o else g for g, o in zip(goals, own))
+        seq = flipped if (flipped.count("H"), flipped.count("A")) == (gl, gv) else seq
+    ok = (seq.count("H"), seq.count("A")) == (gl, gv)
+    return {"fecha": str(event.get("date") or comp.get("date") or "")[:10], "gl": gl, "gv": gv,
+            "local": team["home"].get("displayName"), "local_corto": team["home"].get("shortDisplayName"),
+            "visitante": team["away"].get("displayName"), "visitante_corto": team["away"].get("shortDisplayName"),
+            "goles": seq if ok else None}
+
+
+def _months(dates: pd.Series) -> list[str]:
+    d = pd.to_datetime(dates).dropna()
+    both = pd.concat([d - pd.Timedelta(days=1), d, d + pd.Timedelta(days=1)])
+    return sorted(both.dt.strftime("%Y%m").unique())
+
+
+def espn_goals(dest: Path, df: pd.DataFrame, log=print, get=None, today: date | None = None) -> pd.DataFrame:
+    """Partidos de ESPN (con sus goles en orden) de las ligas y meses de `df`. Caché por liga y mes; los dos últimos
+    meses se vuelven a pedir."""
+    if df.empty:
+        return pd.DataFrame()
+    dest.mkdir(parents=True, exist_ok=True)
+    get = get or requests.get
+    today = today or date.today()
+    recent = {f"{today:%Y%m}", f"{today.replace(day=1) - timedelta(days=1):%Y%m}"}
+    jobs = [(lg, ym) for lg in sorted(set(df["liga"])) if lg in ESPN_LEAGUES
+            for ym in _months(df.loc[df["liga"] == lg, "fecha"])]
+
+    def fetch(job: tuple[str, str]) -> tuple[str, list[dict]]:
+        lg, ym = job
+        path = dest / f"{ESPN_LEAGUES[lg]}_{ym}.json"
+        if path.exists() and ym not in recent:
+            return lg, json.loads(path.read_text())
+        y, m = int(ym[:4]), int(ym[4:])
+        last = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
+        rows: list[dict] = []
+        for dates in (ym, f"{ym}01-{ym}{last:02d}"):
+            try:
+                resp = get(ESPN.format(slug=ESPN_LEAGUES[lg]), params={"dates": dates, "limit": 1000}, timeout=30,
+                           headers={"User-Agent": "Mozilla/5.0"})
+                resp.raise_for_status()
+                events = resp.json().get("events") or []
+            except (requests.RequestException, ValueError) as exc:
+                log(f"[aviso] ESPN {lg} {ym}: {exc}")
+                return lg, []
+            rows = [r for r in map(parse_goals, events) if r]
+            if events:
+                break
+        if rows:
+            path.write_text(json.dumps(rows))
+        return lg, rows
+
+    out = []
+    with ThreadPoolExecutor(6) as pool:
+        for lg, rows in pool.map(fetch, jobs):
+            out += [dict(r, liga=lg) for r in rows]
+    log(f"ESPN: {len(out)} partidos terminados en {len(jobs)} meses de liga")
+    return pd.DataFrame(out)
+
+
+_GENERIC = {"fc", "cf", "afc", "ac", "sc", "ssc", "as", "rc", "rcd", "cd", "ud", "sd", "sv", "vfl", "vfb", "tsg", "fsv",
+            "bv", "ss", "us", "club", "de", "del", "la", "le", "fk", "sk", "ca", "stade", "olympique", "calcio", "1"}
+_WEAK = {"united", "city", "town", "real", "athletic", "atletico", "sporting", "inter", "rovers", "wanderers", "albion",
+         "county", "hotspur", "racing", "union", "borussia", "eintracht", "bayer", "deportivo", "north", "west"}
+
+
+def _tokens(name) -> list[str]:
+    s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
+    return [t for t in "".join(ch if ch.isalnum() else " " for ch in s).split() if t not in _GENERIC]
+
+
+def name_score(a, *others) -> float:
+    """Parecido (0 a 1) entre un nombre de football-data.co.uk («Man United») y los de ESPN («Manchester United»)."""
+    ta, best = _tokens(a), 0.0
+    for b in others:
+        tb = _tokens(b)
+        if not ta or not tb:
+            continue
+        score = SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio()
+        for x in ta:
+            for y in tb:
+                if len(x) >= 3 and len(y) >= 3 and (x.startswith(y) or y.startswith(x)):
+                    score = max(score, 0.5 if x in _WEAK and x == y else 0.9 if x == y else 0.8)
+        best = max(best, score)
+    return best
+
+
+def attach_goals(df: pd.DataFrame, espn: pd.DataFrame) -> pd.Series:
+    """Goles en orden de cada partido de `df` según ESPN: misma liga, fecha (±1 día) y resultado, y los nombres más
+    parecidos. None si no aparece o la secuencia no cuadra."""
+    out = pd.Series(None, index=df.index, dtype=object)
+    if espn.empty or df.empty or not {"FTHG", "FTAG"} <= set(df.columns):
+        return out
+    index: dict[tuple, list[dict]] = {}
+    for r in espn.to_dict("records"):
+        index.setdefault((r["liga"], r["fecha"], int(r["gl"]), int(r["gv"])), []).append(r)
+    hg, ag = pd.to_numeric(df["FTHG"], errors="coerce"), pd.to_numeric(df["FTAG"], errors="coerce")
+    for i in df.index[df["fecha"].notna() & hg.notna() & ag.notna()]:
+        day, liga = df.at[i, "fecha"], df.at[i, "liga"]
+        cands = [r for k in (0, -1, 1)
+                 for r in index.get((liga, f"{day + pd.Timedelta(days=k):%Y-%m-%d}", int(hg[i]), int(ag[i])), [])]
+        if not cands:
+            continue
+        scored = sorted((((name_score(df.at[i, "HomeTeam"], c["local"], c["local_corto"])
+                           + name_score(df.at[i, "AwayTeam"], c["visitante"], c["visitante_corto"])) / 2, n)
+                         for n, c in enumerate(cands)), reverse=True)
+        best, n = scored[0]
+        clear = len(scored) == 1 or best - scored[1][0] >= 0.1
+        if clear and (best >= 0.5 or (len(cands) == 1 and best >= 0.3)):
+            out[i] = cands[n]["goles"]
+    return out
+
+
+def extra_table(cand: pd.DataFrame) -> pd.DataFrame:
+    """Por tramos de probabilidad de ganar (la mejor estimación: el cierre sin margen de Pinnacle o Betfair, o si no
+    la referencia previa): cuántos equipos se pusieron dos goles por delante y cuántos de ellos no ganaron, que es lo
+    que la oferta paga de más."""
+    obs = cand[cand["con_goles"] & cand["resultado"].isin(["H", "A"]) & cand["p_mejor"].notna()]
+    obs = obs.assign(extra=obs["alcanza"] & ~obs["gana"])
+    t = obs.groupby(pd.cut(obs["p_mejor"], EXTRA_BINS, include_lowest=True), observed=True).agg(
+        n=("extra", "size"), p=("p_mejor", "mean"), alcanza=("alcanza", "mean"), extra=("extra", "mean"))
+    t["no_gana"] = t["extra"] / t["alcanza"].where(t["alcanza"] > 0)
+    return t
+
+
+def offer_fn(cand: pd.DataFrame, min_n: int = 100):
+    """Función (filas, probabilidad de ganar) → lo que añade el pago anticipado a la probabilidad de cobrar (0 en
+    el empate). Interpola la tabla de las otras temporadas, para no medir la oferta con los partidos apostados."""
+    tables = {}
+    for season in cand["temporada"].unique():
+        t = extra_table(cand[cand["temporada"] != season])
+        t = t[t["n"] >= min_n]
+        tables[season] = (t["p"].to_numpy(dtype=float), t["extra"].to_numpy(dtype=float))
+
+    def extra(rows: pd.DataFrame, p: pd.Series) -> pd.Series:
+        out = pd.Series(np.nan, index=rows.index)
+        for season, part in rows.groupby("temporada"):
+            xs, ys = tables.get(season, (np.array([]), np.array([])))
+            if len(xs):
+                out[part.index] = np.interp(p[part.index].astype(float), xs, ys)
+        out[rows["resultado"].eq("D")] = 0.0
+        return out.where(p.notna())
+
+    return extra
 
 
 # -------------------------------------------------------------------------------------------------- informe
@@ -254,19 +475,93 @@ def backtest_report(df: pd.DataFrame) -> str:
             per_week = sig["liga"].isin(TOP5).sum() / weeks
             L.append(_row(REF_NAMES[ref], metrics(sig), f" {label} | {per_week:.1f} |".replace(".", ",")))
 
+    L += ["", "### Comprobación: quitando el margen con el método de potencia", "",
+          "El método proporcional da de más a las cuotas altas (empates y visitantes) y puede inventar ventaja y CLV "
+          "en ellas. Aquí la referencia, bet365 y los cierres se calculan con el método de potencia.", "",
+          "| Referencia | Ventaja | Por semana " + HEAD, "|---|---|---|---|---|---|---|---|---|"]
+    for ref in REFS:
+        has = cand[f"p_{ref}_pot"].notna()
+        if not has.any():
+            continue
+        weeks = _weeks(cand.loc[has & cand["liga"].isin(TOP5), "fecha"])
+        for lo, hi, label in BANDS:
+            sig = signals(cand, ref, lo, hi, "_pot")
+            per_week = sig["liga"].isin(TOP5).sum() / weeks
+            L.append(_row(REF_NAMES[ref], metrics(sig, "_pot"), f" {label} | {per_week:.1f} |".replace(".", ",")))
+
     ref = next((r for r in REFS if cand[f"p_{r}"].notna().any()), None)
     if ref is not None:
-        sig = signals(cand, ref, 0.03)
         L += ["", f"## {REF_NAMES[ref]}, ventaja de 3 % o más, por partes", ""]
-        groups = [("Resultado", sig["resultado"].map(SIDE_NAMES)),
-                  ("Cuota", pd.cut(sig["cuota"], [MIN_ODDS, 2.0, 3.0, MAX_ODDS + 1e-9], right=False,
-                                   labels=["1,30–2", "2–3", "3–5"]).astype(str)),
-                  ("Liga", sig["liga"].map(LEAGUES)), ("Temporada", sig["temporada"].map(_season))]
-        for title, key in groups:
-            L += [f"| {title} " + HEAD, "|---|---|---|---|---|---|---|"]
-            L += [_row(str(k), metrics(part)) for k, part in sig.groupby(key, sort=True)]
-            L.append("")
+        L += _parts(signals(cand, ref, 0.03))
+    if cand["con_goles"].any():
+        L += _offer_section(cand)
     return "\n".join(L).rstrip() + "\n"
+
+
+def _parts(sig: pd.DataFrame, offer=None) -> list[str]:
+    L = []
+    groups = [("Resultado", sig["resultado"].map(SIDE_NAMES)),
+              ("Cuota", pd.cut(sig["cuota"], [MIN_ODDS, 2.0, 3.0, MAX_ODDS + 1e-9], right=False,
+                               labels=["1,30–2", "2–3", "3–5"]).astype(str)),
+              ("Liga", sig["liga"].map(LEAGUES)), ("Temporada", sig["temporada"].map(_season))]
+    for title, key in groups:
+        L += [f"| {title} " + HEAD, "|---|---|---|---|---|---|---|"]
+        L += [_row(str(k), metrics(part, offer=offer)) for k, part in sig.groupby(key, sort=True)]
+        L.append("")
+    return L
+
+
+OFFER_REFS = {**{k: REF_NAMES[k] for k in REFS}, "casa": "bet365 sin margen (solo la oferta)"}
+
+
+def _offer_section(cand: pd.DataFrame) -> list[str]:
+    """La regla con el pago anticipado de bet365 (2 goles de ventaja) en el 1 y el 2."""
+    games = cand.drop_duplicates("partido")
+    have = games.groupby("liga")["con_goles"].agg(["sum", "size"])
+    L = ["", "## Con el pago anticipado de bet365 (dos goles de ventaja)", "",
+         "bet365 paga como ganada la apuesta al 1 o al 2 si ese equipo se pone dos goles por delante, aunque luego no "
+         "gane. El orden de los goles sale de ESPN: "
+         f"{_n(int(have['sum'].sum()))} de {_n(int(have['size'].sum()))} partidos ("
+         + ", ".join(f"{LEAGUES[lg]} {r['sum'] / r['size'] * 100:.0f} %" for lg, r in have.iterrows()) + ").",
+         "", "### Cuánto vale la oferta", "",
+         "| Prob. de ganar (cierre sin margen) | Equipos | Se ponen 2 arriba | Se ponen 2 arriba y no ganan "
+         "(lo que añade la oferta) | De los que se ponen 2 arriba, no ganan |", "|---|---|---|---|---|"]
+    for tramo, r in extra_table(cand).iterrows():
+        L.append(f"| {tramo.left * 100:.0f}–{tramo.right * 100:.0f} % | {_n(int(r['n']))} | {r['alcanza'] * 100:.1f} % "
+                 f"| {r['extra'] * 100:.2f} % | {r['no_gana'] * 100:.1f} % |".replace(".", ","))
+    offer = offer_fn(cand)
+    pool = cand[cand["con_goles"] & cand["resultado"].isin(["H", "A"])]
+    L += ["", "### La regla con la oferta (solo 1 y 2)", "",
+          "Ventaja = (probabilidad de la referencia + lo que añade la oferta) × cuota − 1, con la tabla de las otras "
+          "temporadas. CLV igual, con el cierre. Rentabilidad liquidando con la oferta (cobra si gana o si se puso dos "
+          "goles arriba); «Acierto» son las cobradas.", "",
+          "| Referencia | Ventaja | Por semana " + HEAD, "|---|---|---|---|---|---|---|---|---|"]
+    best = None
+    for ref, name in OFFER_REFS.items():
+        has = pool[f"p_{ref}"].notna()
+        if not has.any():
+            continue
+        weeks = _weeks(pool.loc[has & pool["liga"].isin(TOP5), "fecha"])
+        for lo, hi, label in BANDS:
+            sig = signals(pool, ref, lo, hi, extra=offer(pool, pool[f"p_{ref}"]))
+            per_week = sig["liga"].isin(TOP5).sum() / weeks
+            L.append(_row(name, metrics(sig, offer=offer), f" {label} | {per_week:.1f} |".replace(".", ",")))
+            if best is None and ref != "casa" and lo == 0.03 and hi is None:
+                best = (name, sig)
+    L += ["", "Con el método de potencia (referencia, bet365 y cierres), ventaja de 3 % o más:", "",
+          "| Referencia | Ventaja | Por semana " + HEAD, "|---|---|---|---|---|---|---|---|---|"]
+    for ref, name in OFFER_REFS.items():
+        has = pool[f"p_{ref}_pot"].notna()
+        if not has.any():
+            continue
+        weeks = _weeks(pool.loc[has & pool["liga"].isin(TOP5), "fecha"])
+        sig = signals(pool, ref, 0.03, None, "_pot", extra=offer(pool, pool[f"p_{ref}_pot"]))
+        per_week = sig["liga"].isin(TOP5).sum() / weeks
+        L.append(_row(name, metrics(sig, "_pot", offer=offer), f" 3 % o más | {per_week:.1f} |".replace(".", ",")))
+    if best is not None:
+        L += ["", f"### {best[0]} con la oferta, ventaja de 3 % o más, por partes", ""]
+        L += _parts(best[1], offer)
+    return L
 
 
 # --------------------------------------------------------------------------------------------------- OddsPapi

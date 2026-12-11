@@ -1,4 +1,5 @@
 import math
+from datetime import date
 
 import pandas as pd
 import pytest
@@ -237,3 +238,146 @@ def test_discover_retries_betfair_with_one_league_and_respects_the_nba_reserve()
     tight = FakeApi(used=250 - futbol.NBA_RESERVE)
     text = futbol.discover(tight, "bet365.es", "betfair-ex", log=lambda *_: None)
     assert tight.calls == [] and "Peticiones gastadas: 0" in text
+
+
+# ------------------------------------------------------------------------------------- pago anticipado (2 goles)
+def test_power_method_gives_less_to_long_odds_and_nothing_changes_without_margin():
+    odds = pd.DataFrame({"H": [1.50, 2.0], "D": [4.20, 4.0], "A": [7.00, 4.0]})
+    mult, power = futbol.fair(odds), futbol.fair(odds, "pot")
+    assert power.sum(axis=1).tolist() == pytest.approx([1.0, 1.0])
+    assert power.at[0, "A"] < mult.at[0, "A"] and power.at[0, "H"] > mult.at[0, "H"]
+    assert power.loc[1].tolist() == pytest.approx([0.5, 0.25, 0.25])  # 1/2 + 1/4 + 1/4 = 1: sin margen
+
+
+@pytest.mark.parametrize("seq, expected", [("HHA", (2, 0)), ("AAHHH", (1, 2)), ("", (0, 0))])
+def test_leads_are_the_biggest_lead_of_each_side(seq, expected):
+    assert futbol.leads(seq) == expected
+    assert all(math.isnan(x) for x in futbol.leads(None))
+
+
+def _event(date, home, away, score, goals, completed=True, own=()):
+    details = [{"scoringPlay": True, "team": {"id": "1" if g == "H" else "2"}, "ownGoal": n in own}
+               for n, g in enumerate(goals)]
+    details.insert(1, {"scoringPlay": False, "yellowCard": True, "team": {"id": "1"}})
+    return {"date": f"{date}T19:00Z", "competitions": [{
+        "status": {"type": {"completed": completed}}, "details": details,
+        "competitors": [{"homeAway": "home", "score": str(score[0]), "team": {"id": "1", "displayName": home[0],
+                                                                               "shortDisplayName": home[1]}},
+                        {"homeAway": "away", "score": str(score[1]), "team": {"id": "2", "displayName": away[0],
+                                                                               "shortDisplayName": away[1]}}]}]}
+
+
+def test_parse_goals_keeps_the_order_and_checks_it_against_the_score():
+    ev = _event("2025-08-16", ("Manchester United", "Man United"), ("Fulham", "Fulham"), (2, 1), "HAH")
+    r = futbol.parse_goals(ev)
+    assert (r["fecha"], r["gl"], r["gv"], r["goles"], r["local_corto"]) == ("2025-08-16", 2, 1, "HAH", "Man United")
+    # gol en propia apuntado al equipo del que lo marca: se le da la vuelta si así cuadra
+    assert futbol.parse_goals(_event("2025-08-16", ("A", "A"), ("B", "B"), (2, 0), "HA", own={1}))["goles"] == "HH"
+    assert futbol.parse_goals(_event("2025-08-16", ("A", "A"), ("B", "B"), (3, 0), "HH"))["goles"] is None
+    assert futbol.parse_goals(_event("2025-08-16", ("A", "A"), ("B", "B"), (0, 0), "", completed=False)) is None
+
+
+def test_espn_goals_cache_old_months_and_retry_with_a_date_range(tmp_path):
+    calls = []
+
+    class Resp:
+        def __init__(self, events):
+            self.events = events
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"events": self.events}
+
+    def get(url, params, **kw):
+        calls.append((url.split("/")[-2], params["dates"]))
+        if params["dates"] == "202508":
+            return Resp([])  # sin partidos con AAAAMM: se prueba con el rango de fechas
+        return Resp([_event("2025-08-16", ("Arsenal", "Arsenal"), ("Leeds", "Leeds"), (1, 0), "H")])
+
+    df = pd.DataFrame({"liga": ["E0", "E0"], "fecha": pd.to_datetime(["2025-08-16", "2025-09-20"])})
+    out = futbol.espn_goals(tmp_path, df, log=lambda *_: None, get=get, today=date(2025, 9, 25))
+    assert sorted(calls) == [("eng.1", "202508"), ("eng.1", "20250801-20250831"), ("eng.1", "202509")]
+    assert len(out) == 2 and set(out["liga"]) == {"E0"}
+    calls.clear()
+    futbol.espn_goals(tmp_path, df, log=lambda *_: None, get=get, today=date(2025, 12, 1))
+    assert calls == []  # agosto y septiembre ya no son recientes: salen de la caché
+
+
+def test_name_score_matches_short_and_long_names():
+    assert futbol.name_score("Man United", "Manchester United", "Man United") > 0.9
+    assert futbol.name_score("Man United", "Newcastle United", "Newcastle") < 0.7
+    assert futbol.name_score("Nott'm Forest", "Nottingham Forest", "Nottm Forest") >= 0.9
+    assert futbol.name_score("Ath Bilbao", "Athletic Club", "Athletic Club") >= 0.8
+    assert futbol.name_score("Wolves", "Wolverhampton Wanderers", "Wolves") == 1.0
+
+
+def test_attach_goals_by_league_date_score_and_names():
+    df = pd.DataFrame({"liga": ["E0", "E0", "E0", "SP1"], "fecha": pd.to_datetime(["2025-08-16"] * 3 + ["2025-08-17"]),
+                       "HomeTeam": ["Man United", "Newcastle", "Leeds", "Ath Madrid"],
+                       "AwayTeam": ["Fulham", "Aston Villa", "Everton", "Getafe"],
+                       "FTHG": [1, 1, 0, 2], "FTAG": [0, 0, 0, 0]})
+    espn = pd.DataFrame([
+        {"liga": "E0", "fecha": "2025-08-16", "gl": 1, "gv": 0, "local": "Manchester United", "local_corto": "Man United",
+         "visitante": "Fulham", "visitante_corto": "Fulham", "goles": "H"},
+        {"liga": "E0", "fecha": "2025-08-16", "gl": 1, "gv": 0, "local": "Newcastle United", "local_corto": "Newcastle",
+         "visitante": "Aston Villa", "visitante_corto": "Aston Villa", "goles": "H"},
+        {"liga": "SP1", "fecha": "2025-08-18", "gl": 2, "gv": 0, "local": "Atlético Madrid", "local_corto": "Atlético",
+         "visitante": "Getafe", "visitante_corto": "Getafe", "goles": "HH"},  # un día después (hora UTC)
+    ])
+    out = futbol.attach_goals(df, espn)
+    assert out[[0, 1, 3]].tolist() == ["H", "H", "HH"] and pd.isna(out[2])
+
+
+def _offer_cand(n=400, seasons=("2324", "2425")):
+    rows = []
+    for k in range(n):
+        p = 0.15 + 0.7 * (k % 10) / 10
+        for season in seasons:
+            rows.append({"partido": f"{season}-{k}", "temporada": season, "resultado": "H" if k % 2 else "A",
+                         "con_goles": True, "p_mejor": p, "alcanza": k % 5 == 0, "gana": k % 10 == 5})
+    return pd.DataFrame(rows)
+
+
+def test_extra_table_counts_teams_two_goals_up_that_did_not_win():
+    t = futbol.extra_table(_offer_cand())
+    assert t["n"].sum() == 800
+    # se ponen 2 arriba los k múltiplos de 5 (20 %); de ellos gana el k = 5 (mod 10): la mitad no gana → 10 %
+    assert (t["alcanza"] * t["n"]).sum() / 800 == pytest.approx(0.2)
+    assert (t["extra"] * t["n"]).sum() / 800 == pytest.approx(0.1)
+    low = t.iloc[0]  # tramo del 10 al 20 %: todos se ponen 2 arriba y ninguno gana
+    assert (low["alcanza"], low["extra"], low["no_gana"]) == (1.0, 1.0, 1.0)
+
+
+def test_offer_fn_uses_other_seasons_and_gives_nothing_to_the_draw():
+    cand = _offer_cand()
+    a = cand[cand["temporada"] == "2324"].copy()
+    b = cand[cand["temporada"] == "2425"].copy()
+    b.loc[:, "alcanza"] = False  # en 24/25 nadie se pone 2 arriba
+    extra = futbol.offer_fn(pd.concat([a, b]), min_n=1)
+    rows = pd.DataFrame({"temporada": ["2324", "2425", "2425"], "resultado": ["H", "H", "D"]})
+    x = extra(rows, pd.Series([0.2, 0.2, 0.3]))
+    assert x.iloc[0] == 0.0  # 23/24 se mide con 24/25, donde no hubo casos
+    assert x.iloc[1] > 0 and x.iloc[2] == 0.0
+    assert math.isnan(extra(rows.iloc[:1], pd.Series([None]))[0])
+
+
+def test_the_offer_adds_to_ev_clv_and_pays_two_goals_up():
+    sig = pd.DataFrame({"partido": [1, 2], "temporada": ["2425"] * 2, "resultado": ["H", "A"], "cuota": [2.5, 3.0],
+                        "gana": [False, False], "alcanza": [True, False], "pc_bolsa": [0.40, 0.30],
+                        "pc_bet365": [0.38, 0.30], "beneficio": [-1.0, -1.0]})
+    offer = lambda rows, p: pd.Series(0.02, index=rows.index)  # noqa: E731
+    m = futbol.metrics(sig, offer=offer)
+    assert m["acierto"] == 0.5
+    assert m["beneficio"] == pytest.approx((1.5 - 1.0) / 2)
+    assert m["clv_bolsa"] == pytest.approx(((0.42 * 2.5 - 1) + (0.32 * 3.0 - 1)) / 2)
+
+
+def test_report_with_goals_has_the_offer_section(frame):
+    frame = frame.assign(goles=["HH", "A", None])
+    text = futbol.backtest_report(frame)
+    assert "## Con el pago anticipado de bet365 (dos goles de ventaja)" in text
+    assert "2 de 3 partidos (Premier League 67 %)" in text
+    assert "### Cuánto vale la oferta" in text and "| bet365 sin margen (solo la oferta) |" in text
+    assert "### Comprobación: quitando el margen con el método de potencia" in text

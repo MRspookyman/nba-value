@@ -426,11 +426,15 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
 
 
 def cmd_futbol(cfg: Config, args) -> None:
-    """Estudio de fútbol: backtest gratuito con football-data.co.uk y, con --oddspapi, sondeo de las ligas en OddsPapi
-    (unas 5 peticiones). Escribe reports/futbol_*.md y los imprime."""
+    """Estudio de fútbol: backtest gratuito con football-data.co.uk (y el orden de los goles de ESPN para el pago
+    anticipado) y, con --oddspapi, sondeo de las ligas en OddsPapi (unas 5 peticiones). Escribe reports/futbol_*.md
+    y los imprime."""
     leagues = args.ligas or list(futbol.LEAGUES)
     paths = futbol.download(cfg.data_dir / "futbol", leagues, args.temporadas or futbol.SEASONS)
-    text = futbol.backtest_report(futbol.load(paths))
+    df = futbol.load(paths)
+    if not args.sin_goles and not df.empty:  # orden de los goles (ESPN), para medir el pago anticipado
+        df["goles"] = futbol.attach_goals(df, futbol.espn_goals(cfg.data_dir / "futbol" / "espn", df))
+    text = futbol.backtest_report(df)
     (cfg.reports_dir / "futbol_backtest.md").write_text(text, encoding="utf-8")
     print(text)
     if args.oddspapi:
@@ -486,6 +490,7 @@ def main() -> None:
     fb.add_argument("--ligas", nargs="+", choices=list(futbol.LEAGUES), help="Códigos de football-data.co.uk")
     fb.add_argument("--temporadas", nargs="+", help="Temporadas, p. ej. 2425 2526")
     fb.add_argument("--oddspapi", action="store_true", help="Sondea también OddsPapi (unas 5 peticiones)")
+    fb.add_argument("--sin-goles", action="store_true", help="No pide a ESPN el orden de los goles (pago anticipado)")
 
     args = ap.parse_args()
     cfg = load_config()
