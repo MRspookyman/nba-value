@@ -380,4 +380,5 @@ def test_report_with_goals_has_the_offer_section(frame):
     assert "## Con el pago anticipado de bet365 (dos goles de ventaja)" in text
     assert "2 de 3 partidos (Premier League 67 %)" in text
     assert "### Cuánto vale la oferta" in text and "| bet365 sin margen (solo la oferta) |" in text
+    assert "### ¿Cuánto es de la oferta y cuánto del precio? (ventaja de 3 % o más)" in text
     assert "### Comprobación: quitando el margen con el método de potencia" in text

@@ -402,6 +402,11 @@ def _pct(x, d=1) -> str:
     return f"{x * 100:+.{d}f} %".replace(".", ",").replace("-", "−")
 
 
+def _p(x, d=1) -> str:
+    """Proporción como porcentaje sin signo («1,86 %»)."""
+    return "–" if x is None or pd.isna(x) else f"{x * 100:.{d}f} %".replace(".", ",")
+
+
 def _ci(ic) -> str:
     return f"{_pct(ic[0])} a {_pct(ic[1])}" if ic else "–"
 
@@ -527,8 +532,8 @@ def _offer_section(cand: pd.DataFrame) -> list[str]:
          "| Prob. de ganar (cierre sin margen) | Equipos | Se ponen 2 arriba | Se ponen 2 arriba y no ganan "
          "(lo que añade la oferta) | De los que se ponen 2 arriba, no ganan |", "|---|---|---|---|---|"]
     for tramo, r in extra_table(cand).iterrows():
-        L.append(f"| {tramo.left * 100:.0f}–{tramo.right * 100:.0f} % | {_n(int(r['n']))} | {r['alcanza'] * 100:.1f} % "
-                 f"| {r['extra'] * 100:.2f} % | {r['no_gana'] * 100:.1f} % |".replace(".", ","))
+        L.append(f"| {max(0, tramo.left) * 100:.0f}–{tramo.right * 100:.0f} % | {_n(int(r['n']))} | {_p(r['alcanza'])} "
+                 f"| {_p(r['extra'], 2)} | {_p(r['no_gana'])} |")
     offer = offer_fn(cand)
     pool = cand[cand["con_goles"] & cand["resultado"].isin(["H", "A"])]
     L += ["", "### La regla con la oferta (solo 1 y 2)", "",
@@ -558,6 +563,23 @@ def _offer_section(cand: pd.DataFrame) -> list[str]:
         sig = signals(pool, ref, 0.03, None, "_pot", extra=offer(pool, pool[f"p_{ref}_pot"]))
         per_week = sig["liga"].isin(TOP5).sum() / weeks
         L.append(_row(name, metrics(sig, "_pot", offer=offer), f" 3 % o más | {per_week:.1f} |".replace(".", ",")))
+    L += ["", "### ¿Cuánto es de la oferta y cuánto del precio? (ventaja de 3 % o más)", "",
+          "«Prevista»: lo que la tabla de las otras temporadas suma a la probabilidad de cobrar, de media. «Real»: las "
+          "apuestas que se cobraron solo por la oferta (se pusieron 2 arriba y no ganaron). «CLV sin la oferta»: solo "
+          "el precio frente al cierre.", "",
+          "| Referencia | Ligas | Apuestas | Oferta prevista | Oferta real | CLV sin la oferta | CLV con la oferta "
+          "| Rentabilidad (IC 95 %) |", "|---|---|---|---|---|---|---|---|"]
+    for ref in ("betfair", "pinnacle"):
+        if not pool[f"p_{ref}"].notna().any():
+            continue
+        sig = signals(pool, ref, 0.03, extra=offer(pool, pool[f"p_{ref}"]))
+        for label, part in (("Todas", sig), ("5 grandes", sig[sig["liga"].isin(TOP5)])):
+            if part.empty:
+                continue
+            m, bare = metrics(part, offer=offer), metrics(part)
+            L.append(f"| {REF_NAMES[ref]} | {label} | {_n(len(part))} | {_p(offer(part, part[f'p_{ref}']).mean(), 2)} "
+                     f"| {_p((part['alcanza'] & ~part['gana']).mean(), 2)} | {_pct(bare['clv_bolsa'])} "
+                     f"| {_pct(m['clv_bolsa'])} | {_pct(m['beneficio'])} ({_ci(m['beneficio_ic'])}) |")
     if best is not None:
         L += ["", f"### {best[0]} con la oferta, ventaja de 3 % o más, por partes", ""]
         L += _parts(best[1], offer)
