@@ -70,13 +70,17 @@ class Resp:
         return {"events": self.events}
 
 
-def espn(events_by_slug: dict):
+def espn(events_by_slug: dict, months_down: bool = False):
+    """ESPN de mentira, como el real en el fútbol: los partidos de un mes (AAAAMM) o de un día (AAAAMMDD); un rango de
+    días da 400. Con `months_down`, también fallan los meses."""
     def get(url, params=None, **kw):
-        slug = url.split("/soccer/")[1].split("/")[0]
-        get.calls.append((slug, params["dates"]))
+        slug, dates = url.split("/soccer/")[1].split("/")[0], params["dates"]
+        get.calls.append((slug, dates))
         if slug not in events_by_slug:
             raise fd.requests.ConnectionError("sin red")
-        return Resp(events_by_slug[slug])
+        if "-" in dates or (months_down and len(dates) == 6):
+            raise fd.requests.HTTPError(f"400 Client Error: Bad Request for url: {url}?dates={dates}")
+        return Resp([e for e in events_by_slug[slug] if pd.Timestamp(e["date"]).strftime("%Y%m%d").startswith(dates)])
     get.calls = []
     return get
 
@@ -114,6 +118,21 @@ def test_refresh_asks_once_a_day_and_only_for_leagues_with_games(tmp_path):
     quiet = espn({slug: [] for _, slug in fd.LEAGUES.values()})
     assert fd.refresh(api, path, NOW + pd.Timedelta(days=1), 36, BET, REF, log=lambda _: None, get=quiet) == snap
     assert api.calls == []                                                # sin partidos: no se gasta nada
+
+
+def test_espn_is_asked_by_month_and_day_by_day_if_the_month_fails():
+    events = {"eng.1": [soon(20), soon(30), soon(-30, "post")]}
+    get = espn(events)
+    assert fd.upcoming(NOW, 36, get, log=lambda _: None)[17] == 2
+    assert [d for s, d in get.calls if s == "eng.1"] == ["202612"]       # nunca un rango de días: ESPN da 400
+
+    flaky = espn(events, months_down=True)
+    assert fd.upcoming(NOW, 36, flaky, log=lambda _: None)[17] == 2
+    assert [d for s, d in flaky.calls if s == "eng.1"] == ["202612", "20261211", "20261212", "20261213"]
+
+    new_year = espn({"eng.1": []})
+    fd._espn_window(new_year, "eng.1", pd.Timestamp("2026-12-31T12:00Z"), pd.Timestamp("2027-01-01T20:00Z"))
+    assert [d for _, d in new_year.calls] == ["202612", "202701"]
 
 
 def test_refresh_leaves_the_nba_its_requests(tmp_path):

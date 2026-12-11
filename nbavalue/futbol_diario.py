@@ -111,16 +111,34 @@ def _espn(get, slug: str, dates: str) -> list[dict]:
     return resp.json().get("events") or []
 
 
+def _espn_window(get, slug: str, start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
+    """Partidos de ESPN de `slug` en los meses que van de `start` a `end`: una petición por mes (dates=AAAAMM, como el
+    estudio y el calendario de la NBA). En el fútbol ESPN rechaza los rangos de días (400). Si falla un mes, se piden
+    sus días de la ventana uno a uno (dates=AAAAMMDD); si también fallan, el error sube."""
+    s, e = (pd.Timestamp(t).tz_convert("UTC").tz_localize(None) for t in (start, end))
+    out, ids = [], set()
+    for month in pd.period_range(s.to_period("M"), e.to_period("M"), freq="M"):
+        try:
+            events = _espn(get, slug, month.strftime("%Y%m"))
+        except (requests.RequestException, ValueError):
+            days = pd.date_range(max(s.normalize(), month.start_time), min(e.normalize(), month.end_time.normalize()))
+            events = [ev for d in days for ev in _espn(get, slug, f"{d:%Y%m%d}")]
+        for ev in events:  # por si ESPN repite un partido en el borde de dos meses
+            if ev.get("id") is None or ev["id"] not in ids:
+                ids.add(ev.get("id"))
+                out.append(ev)
+    return out
+
+
 def upcoming(now: pd.Timestamp, hours: float, get=None, log=print) -> dict[int, int | None]:
     """Partidos de cada liga que empiezan en las próximas `hours` horas según ESPN (gratis); None si ESPN no responde
     para esa liga."""
     get = get or requests.get
     end = now + pd.Timedelta(hours=hours)
-    dates = f"{now:%Y%m%d}-{end:%Y%m%d}"
     out: dict[int, int | None] = {}
     for tid, (_, slug) in LEAGUES.items():
         try:
-            events = _espn(get, slug, dates)
+            events = _espn_window(get, slug, now, end)
         except (requests.RequestException, ValueError) as exc:
             log(f"[aviso] ESPN {slug}: {exc}")
             out[tid] = None
@@ -332,9 +350,8 @@ def _results(data: dict, done: list[dict], get, log) -> None:
             continue
         slug = LEAGUES[tid][1]
         starts = [pd.Timestamp(f["inicio_utc"]) for f in fs]
-        dates = f"{min(starts) - pd.Timedelta(days=1):%Y%m%d}-{max(starts) + pd.Timedelta(days=1):%Y%m%d}"
         try:
-            raw = _espn(get, slug, dates)
+            raw = _espn_window(get, slug, min(starts) - pd.Timedelta(days=1), max(starts) + pd.Timedelta(days=1))
         except (requests.RequestException, ValueError) as exc:
             log(f"[aviso] ESPN {slug}: sin resultados de fútbol ({exc}); se reintentará")
             continue
