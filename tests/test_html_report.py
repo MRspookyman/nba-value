@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from nbavalue.__main__ import RUN_TIMES_UTC
+from nbavalue.bets import grade
 from nbavalue.html_report import _LEDGER_JS, candidates, write_bets_page, write_html
 
 STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25, "validation_bets": 50,
@@ -135,6 +136,15 @@ GAME = {"pts": {"1": 110, "2": 108}, "quarters": {"1": [28, 27, 25, 25], "2": [3
 LOSS = {"pts": {"1": 100, "2": 112}, "quarters": {"1": [25] * 4, "2": [28] * 4}, "overtime": {"1": 0, "2": 0}}
 
 
+DRAW = {"pts": {"11": 2, "12": 2}, "max_lead": {"11": 2, "12": 0}}
+
+
+def foot(outcome, **extra):
+    info = {"kind": "1x2", "deporte": "futbol", "period": "game", "ot": False, "line": 0.0, "outcome": outcome,
+            "home": 11, "away": 12, **extra}
+    return info if outcome == "X" else {**info, "team": 11 if outcome == "1" else 12}
+
+
 def team(kind, outcome="1", line=0.0, period="game", ot=True, team_id=HOME, **extra):
     return {"kind": kind, "outcome": outcome, "line": line, "period": period, "ot": ot, "home": HOME, "away": AWAY,
             "team": team_id, **extra}
@@ -154,6 +164,14 @@ CASES = [
     (team("moneyline", early20=True), {**LOSS, "max_lead": {"1": 19, "2": 15}}, "perdida"),
     (team("moneyline", early20=True), LOSS, None),                      # sin jugada a jugada: a mano
     (team("moneyline"), LOSS, "perdida"),
+    # Fútbol: goles por id de participante; 2-2 tras ir 2-0 (el local llegó a ir dos goles arriba)
+    (foot("1"), DRAW, "perdida"),
+    (foot("1", early2=True), DRAW, "ganada"),                           # pago anticipado
+    (foot("2", early2=True), DRAW, "perdida"),
+    (foot("X"), DRAW, "ganada"),
+    (foot("1", early2=True), {"pts": DRAW["pts"]}, None),               # sin el orden de los goles: a mano
+    (foot("2"), {"pts": {"11": 1, "12": 3}}, "ganada"),
+    (foot("1"), {"pts": {}}, None),
 ]
 
 _RUNTIME = shutil.which("node") or shutil.which("bun")
@@ -187,6 +205,13 @@ console.log(JSON.stringify({{grades: cases.map(([i, g]) => {{ const r = gradeBet
 @pytest.mark.parametrize("n", range(len(CASES)))
 def test_js_grading_matches_python_rules(js_results, n):
     assert js_results["grades"][n] == CASES[n][2]
+
+
+@pytest.mark.parametrize("n", [i for i, (info, _, _) in enumerate(CASES) if info.get("deporte") == "futbol"])
+def test_python_grades_football_like_the_page(n):
+    info, game, expected = CASES[n]
+    got = grade(info, game)
+    assert (got and got[0]) == expected
 
 
 def test_js_settles_pending_bets_and_fills_closing_odds(js_results):

@@ -50,6 +50,11 @@ jobs:
           INITIAL_BANKROLL: "10"
           EARLY_PAYOUT_UNTIL: "2026-12-31"
           MONTHLY_REQUEST_BUDGET: "240"
+          # Fútbol (1X2 de las cinco grandes ligas) como «Para explorar»: unas 3 peticiones los días con partidos,
+          # siempre que quede reserva para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago
+          # anticipado (dos goles de ventaja): sin la oferta, el estudio no encontró ventaja.
+          FUTBOL: "1"
+          FUTBOL_PAGO_ANTICIPADO: "1"
           PYTHONIOENCODING: utf-8
           # Horas de inicio y de actualización en la página con la hora de España, no la UTC del servidor
           TZ: Europe/Madrid

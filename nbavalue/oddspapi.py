@@ -139,6 +139,15 @@ class OddsPapi:
             self.store.cache_put(key, data)
         return data
 
+    def odds_by_tournaments(self, tournament_ids, bookmaker: str) -> list[dict]:
+        """Partidos próximos de varias ligas con las cuotas de UNA casa (1 petición, sin caché: el fútbol guarda lo
+        que necesita en docs/futbol.json)."""
+        data = self._get("odds-by-tournaments", tournamentIds=",".join(str(t) for t in tournament_ids),
+                         bookmaker=bookmaker, verbosity=3)
+        if isinstance(data, dict):
+            data = [data] if "fixtureId" in data else list(data.values())
+        return [f for f in (data or []) if isinstance(f, dict)]
+
     def finished_fixtures(self, tournament_id: int, since: pd.Timestamp) -> list[dict]:
         """Partidos terminados de la liga desde `since` (1 petición; caché 12 h)."""
         key = f"oddspapi:finished:{tournament_id}:{since:%Y-%m-%d}"

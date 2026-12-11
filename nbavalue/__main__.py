@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import cloud, futbol, nba_data, signals
+from . import cloud, futbol, futbol_diario, nba_data, signals
 from .config import Config, load_config
 from .context import TeamContext
 from .html_report import write_app_files, write_bets_page, write_html
@@ -21,7 +21,8 @@ from .matchup import MatchupStats
 from .oddspapi import OddsPapi, OddsPapiError
 from .player_model import PlayerModel
 from .probability import norm_cdf
-from .selection import EXPLORE_MIN_EV, MAX_EXPLORE, Rules, daily_plan, explore_candidates, grade_frame, plan_candidates
+from .selection import (EXPLORE_MIN_EV, MAX_EXPLORE, MAX_EXPLORE_FUTBOL, Rules, daily_plan, explore_candidates,
+                        grade_frame, plan_candidates)
 from .store import Store
 from .team_model import GamePrediction, TeamModel
 from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, build_contexts, check_spread_sign,
@@ -130,15 +131,11 @@ def cmd_account(cfg: Config, args) -> None:
               + (f" | props: {'sí' if api.has_player_props(real) else 'no'}" if real and books else ""))
 
 
-def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.DataFrame | None:
-    """Informe del día: evalúa las cuotas, elige las ganadoras (en_plan) y las apuestas de prueba (en_explorar) y
-    escribe la página. Devuelve las cuotas evaluadas (None si no hay) para el registro de señales. `signals_summary`
-    es el resumen del registro para la tabla «Qué funciona» (si no, el de docs/senales.json si existe)."""
-    if signals_summary is None:
-        signals_summary = _signals_summary(Path("docs") / signals.FILE, _rules(cfg))
+def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
+              now: pd.Timestamp) -> tuple[pd.DataFrame, list[dict], str | None, str | None, int]:
+    """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), fichas de los partidos, casa, referencias y número de
+    partidos."""
     sched, teams, tm, pm, tlogs, plogs, asof = _models(cfg, args.refresh)
-    store = Store(cfg.data_dir / "nbavalue.sqlite")
-    api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
     cache_min = 0 if args.refresh_odds else cfg.odds_cache_minutes
     markets = api.markets()
     participants = api.participants()
@@ -155,8 +152,7 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
         print(f"[aviso] {slug} no tiene cuotas NBA ahora mismo")
     if bet_slug is None:
         print("Ninguna casa principal tiene cuotas NBA disponibles en este momento.")
-        _empty_index(cfg, cfg.bet_bookmaker, [], signals_summary)
-        return None
+        return pd.DataFrame(), [], None, None, 0
 
     refs: list[tuple[str, list[dict]]] = []
     for wanted in ([] if args.no_ref else [s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()]):
@@ -183,11 +179,8 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
         stats.warnings.append(f"Convención de hándicap invertida detectada ({disagree} vs {agree}); se corrige el signo")
-    rules = _rules(cfg)
-    bank = {"actual": cfg.initial_bankroll, "en_juego": 0.0}  # banca nominal: la real está en el navegador
     early = cfg.early_payout_until is not None and pd.Timestamp.now(tz=LOCAL_TZ).date() <= cfg.early_payout_until
     settings = ValueSettings(cfg.model_weight, cfg.kelly_fraction, cfg.initial_bankroll, sign, early)
-    now = pd.Timestamp.now(tz="UTC")
     ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
     df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
     cards = game_cards(ctxs, teams, tm, matchup, team_ctx)
@@ -201,11 +194,49 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
         print(f"[aviso] {w}")
     print("Selecciones: " + ", ".join(f"{k}={v}" for k, v in sorted(stats.counts.items())))
     _print_injuries(cards)
+    return df, cards, bet_slug, ref_label, len(ctxs)
+
+
+def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float) -> pd.DataFrame:
+    """Cuotas 1X2 de fútbol evaluadas (futbol_diario), con FUTBOL=1. Un fallo no tumba el informe de la NBA."""
+    if not cfg.football:
+        return pd.DataFrame()
+    ref = next((s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()), "betfair-ex")
+    try:
+        snap = futbol_diario.refresh(api, Path("docs") / futbol_diario.FILE, now, hours, cfg.bet_bookmaker, ref)
+        fut = futbol_diario.rows(snap, now, hours, cfg.football_offer, cfg.initial_bankroll, cfg.kelly_fraction)
+    except Exception as exc:  # noqa: BLE001 - sin fútbol, el informe de la NBA sale igual
+        print(f"[aviso] fútbol: {exc}")
+        return pd.DataFrame()
+    games = fut["partido"].nunique() if not fut.empty else 0
+    print(f"Fútbol: {games} partidos por empezar en las próximas {hours:.0f} h con cuotas de hoy"
+          + ("" if cfg.football_offer else " (sin el pago anticipado: FUTBOL_PAGO_ANTICIPADO=0)"))
+    return fut
+
+
+def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.DataFrame | None:
+    """Informe del día: evalúa las cuotas de la NBA y, con FUTBOL=1, las del fútbol, elige las ganadoras (en_plan) y
+    las apuestas de prueba (en_explorar) y escribe la página. Devuelve las cuotas evaluadas (None si no hay) para el
+    registro de señales. `signals_summary` es el resumen del registro para la tabla «Qué funciona» (si no, el de
+    docs/senales.json si existe)."""
+    if signals_summary is None:
+        signals_summary = _signals_summary(Path("docs") / signals.FILE, _rules(cfg))
+    store = Store(cfg.data_dir / "nbavalue.sqlite")
+    api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
+    now = pd.Timestamp.now(tz="UTC")
+    df, cards, bet_slug, ref_label, n_games = _nba_odds(cfg, args, api, store, now)
+    fut = _football(cfg, api, now, args.hours)
+    book = bet_slug or cfg.bet_bookmaker
+    if not fut.empty:
+        df = pd.concat([df, fut], ignore_index=True) if not df.empty else fut
+        ref_label = ref_label or fut["casa_ref"].iloc[0]
     if df.empty:
         print("Sin cuotas que analizar.")
-        _empty_index(cfg, bet_slug, cards, signals_summary)
+        _empty_index(cfg, book, cards, signals_summary)
         return None
 
+    rules = _rules(cfg)
+    bank = {"actual": cfg.initial_bankroll, "en_juego": 0.0}  # banca nominal: la real está en el navegador
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     df = grade_frame(df.sort_values("EV", ascending=False), rules)
     plan = daily_plan(df, rules, bank, ("A", "B"))
@@ -220,9 +251,11 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     stamp = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
     out = cfg.reports_dir / f"value_{stamp}.csv"
     df.to_csv(out, index=False, encoding="utf-8-sig")
-    meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {bet_slug} frente a {ref_label or 'solo modelo'} "
-            f"| {len(ctxs)} partidos | {len(df)} cuotas analizadas")
-    html = write_html(df, out.with_suffix(".html"), meta, bet_slug, cards, _page_state(cfg, min_ev), signals_summary)
+    n_fut = fut["partido"].nunique() if not fut.empty else 0
+    games = f"{n_games} partidos NBA" + (f" y {n_fut} de fútbol" if n_fut else "")
+    meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {book} frente a {ref_label or 'solo modelo'} "
+            f"| {games} | {len(df)} cuotas analizadas")
+    html = write_html(df, out.with_suffix(".html"), meta, book, cards, _page_state(cfg, min_ev), signals_summary)
     shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, la que se publica en docs/
 
     _print_plan(plan, cfg.initial_bankroll)
@@ -259,7 +292,8 @@ def _page_state(cfg: Config, min_ev: float) -> dict:
             "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
             "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
             "min_odds": rules.min_odds, "max_gap": rules.max_gap, "explore_min_ev": EXPLORE_MIN_EV,
-            "max_explore": MAX_EXPLORE, "graduar_n": signals.GRADUATE_N,
+            "max_explore": MAX_EXPLORE, "max_explore_futbol": MAX_EXPLORE_FUTBOL, "graduar_n": signals.GRADUATE_N,
+            "futbol": cfg.football, "futbol_oferta": cfg.football_offer,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
             "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
 

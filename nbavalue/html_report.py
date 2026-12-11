@@ -92,6 +92,7 @@ details>summary::-webkit-details-marker{display:none}
 .game>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;padding:8px 0}
 .game>summary .r{text-align:right}
 .game>.why{margin:0 0 4px}
+.league{font-size:13px;font-weight:600;color:var(--muted);margin:24px 0 0;text-transform:uppercase;letter-spacing:.04em}
 .ficha{font-size:14px}
 .ficha p+p,.team p{margin-top:4px}
 .team{margin-top:14px}
@@ -269,6 +270,7 @@ const sgnp = (x, d = 1) => sgn(x * 100, d) + ' %';
 const refName = r => String(r.casa_ref || '').split('+')[0] === 'betfair-ex' ? 'Betfair'
   : r.casa_ref && !String(r.casa_ref).startsWith('bet365') ? r.casa_ref : '';
 const started = r => Date.parse(r.inicio_utc) <= Date.now();
+const isFut = r => r.deporte === 'futbol';
 const infoOf = r => parseInfo(r.liquidacion) || {};
 const pPaid = r => r.p + (r.p_extra || 0);
 const evAt = (r, price) => pPaid(r) * price + (r.p_push || 0) - 1;
@@ -343,7 +345,8 @@ function newBet(r, cuota, stake) {
           p_extra: r.p_extra || 0, p_push: r.p_push || 0, ev: evAt(r, cuota), nota: r.nota, score: r.score,
           fuente: r.fuente, liquidacion: r.liquidacion, fixture_id: r.fixture_id, market_id: r.market_id,
           outcome_id: r.outcome_id, game_id: r.game_id, inicio_utc: r.inicio_utc, categoria: r.categoria || 'recomendada',
-          veredicto: r.veredicto, tipo: r.explorar_tipo || null, casa_ref: r.casa_ref || null, creada: new Date().toISOString(),
+          veredicto: r.veredicto, tipo: r.explorar_tipo || null, casa_ref: r.casa_ref || null, deporte: r.deporte || null,
+          liga: r.liga || null, creada: new Date().toISOString(),
           estado: 'pendiente', beneficio: null, cuota_cierre: null, p_cierre: null, detalle: ''};
 }
 function persist(store) {
@@ -356,13 +359,14 @@ const VERD = {ganadora: ['Ganadora', 'win'], explorar: ['Para explorar', 'explor
               descartada: ['Descartada', 'neg'], poca_ventaja: ['Poca ventaja', ''], solo_modelo: ['Solo modelo', 'neg'],
               sin_valor: ['Sin valor', '']};
 const TIPO = {ganador: 'Ganador con poca ventaja', principal: 'Línea principal de hándicap o puntos',
-              alternativa: 'Línea alternativa de hándicap o puntos'};
+              alternativa: 'Línea alternativa de hándicap o puntos', futbol: 'Fútbol: resultado final con el pago anticipado'};
 const chip = r => { const [t, c] = VERD[r.veredicto] || VERD.sin_valor; return `<span class="chip ${c}">${c === 'win' ? ICON.ok : ''}${t}</span>`; };
 // La regla validada, punto por punto: [estado (ok, no, warn), texto]. Replica selection.assess para explicarla.
 function checks(r) {
   const out = [], i = infoOf(r), ref = refName(r) || 'el mercado', em = r.ev_mercado, P = planInfo;
   const validated = i.kind === 'moneyline' && (i.period || 'game') === 'game';
-  out.push([validated ? 'ok' : r.veredicto === 'explorar' ? 'warn' : 'no', validated ? 'Mercado: Ganador del partido, el único donde se ha medido la ventaja de Betfair.'
+  if (isFut(r)) out.push(['warn', `Fútbol, resultado final${r.liga ? ` (${r.liga})` : ''}. La regla con el pago anticipado se ha probado en el backtest (8 ligas europeas, 2024-2026), aún no con apuestas reales.`]);
+  else out.push([validated ? 'ok' : r.veredicto === 'explorar' ? 'warn' : 'no', validated ? 'Mercado: Ganador del partido, el único donde se ha medido la ventaja de Betfair.'
     : `Mercado: ${mktLabel(r.mercado).toLowerCase()}${r.veredicto === 'explorar' ? (r.explorar_tipo === 'principal' ? ', línea principal' : ', línea alternativa') : ''}. La ventaja de Betfair solo se ha medido en el Ganador del partido.`]);
   const sharp = refName(r) === 'Betfair' && r.p_ref != null && ['ref', 'modelo+ref'].includes(r.fuente) && (r.ref_fiable || 'sharp') === 'sharp';
   out.push([sharp ? 'ok' : 'no', sharp ? 'Probabilidad de Betfair Exchange, el mercado donde apuestan los profesionales.'
@@ -388,7 +392,8 @@ function checks(r) {
   const extra = r.p_extra || 0, push = r.p_push || 0;
   if (extra > 0 && r.p_ref != null) {
     const bare = r.p_ref * (1 - push) * r.cuota + push - 1;
-    if (bare < P.min_ev) out.push(['warn', `Sin la oferta +20 la ventaja sería ${sgnp(bare)}: depende de que la oferta siga activa y de su valor estimado (${sgnp(extra * r.cuota)}).`]);
+    if (isFut(r)) out.push(['warn', `Sin el pago anticipado la ventaja sería ${sgnp(bare)}; la oferta suma ${sgnp(extra * r.cuota)}. Apuesta solo si ${BOOK} muestra «Pago anticipado» en este partido: sin la oferta no hay ventaja.`]);
+    else if (bare < P.min_ev) out.push(['warn', `Sin la oferta +20 la ventaja sería ${sgnp(bare)}: depende de que la oferta siga activa y de su valor estimado (${sgnp(extra * r.cuota)}).`]);
   }
   if (r.aviso) out.push(['warn', `${r.aviso}. Con novedades, Betfair se mueve antes que ${BOOK}: comprueba que la cuota sigue.`]);
   const p = r.p_ref ?? r.p;
@@ -405,6 +410,7 @@ function motive(r) {
     case 'ganadora': return `${ref} ve una ventaja de ${sgnp(em)}${r.p_extra ? ' (con la oferta +20)' : ''} y pasa todos los filtros`;
     case 'explorar': return r.explorar_tipo === 'ganador' ? `${ref} ve ${sgnp(em)} en el Ganador: menos del ${pctx(planInfo.min_ev)} de las ganadoras. Prueba con el mínimo`
       : r.explorar_tipo === 'principal' ? `${ref} ve ${sgnp(em)} en la línea principal, un mercado aún sin validar. Prueba con el mínimo`
+      : r.explorar_tipo === 'futbol' ? `${ref} ve ${sgnp(em)} contando el pago anticipado de ${BOOK} (dos goles de ventaja). Prueba con el mínimo`
       : `${ref} ve ${sgnp(em)} en una línea alternativa, donde Betfair mueve poco dinero. Prueba con el mínimo`;
     case 'sin_validar': return `${ref} ve ${sgnp(em)}, pero en este mercado la regla no está probada`;
     case 'descartada': { const f = checks(r).find(c => c[0] === 'no'); return `${ref} ve ${sgnp(em)}, pero ${f ? lower(f[1]) : 'falla un filtro'}`; }
@@ -420,7 +426,8 @@ function basis(r) {
     explorar: `Es la lógica de las ganadoras (Betfair sin margen frente a ${BOOK}, con los mismos filtros de seguridad) donde aún no hay pruebas. ${{
       ganador: 'El Ganador es el mercado validado, pero con menos ventaja que el mínimo el error al medir la probabilidad puede comérsela.',
       principal: 'En la línea principal de hándicap y de puntos Betfair mueve bastante dinero, pero no hay cuotas históricas de Betfair de estos mercados para un backtest: solo se puede medir apostando o apuntando.',
-      alternativa: 'En las líneas alternativas Betfair mueve poco dinero y su precio puede ser ruido: es el tipo con menos garantías.'}[r.explorar_tipo] || ''} Se apuesta el mínimo (${eur(planInfo.min_stake)}) para medir sin arriesgar la banca, y la app apunta cada día todas estas señales con su CLV frente al cierre (tabla «Qué funciona», abajo). Cuando un tipo junta ${planInfo.graduar_n || 50} partidos con todo el intervalo del 95 % del CLV por encima de 0, se puede pasar a ganadora; si queda por debajo de 0, se deja.`,
+      alternativa: 'En las líneas alternativas Betfair mueve poco dinero y su precio puede ser ruido: es el tipo con menos garantías.',
+      futbol: `En el backtest de fútbol (8 ligas europeas, de 2024 a 2026, con las cuotas de bet365 y de Betfair de football-data.co.uk y los goles de ESPN), apostar al 1 o al 2 con al menos un 3 % contando el pago anticipado batió al cierre un +3,9 % de media en 700 apuestas (intervalo del 95 %: +3,2 % a +4,6 %) y ganó un +13,4 % (de −0,1 % a +26,8 %). Sin la oferta, el precio pierde un −4,0 % frente al cierre: toda la ventaja es la oferta, y ${BOOK} puede cambiarla o quitarla.`}[r.explorar_tipo] || ''} Se apuesta el mínimo (${eur(planInfo.min_stake)}) para medir sin arriesgar la banca, y la app apunta cada día todas estas señales con su CLV frente al cierre (tabla «Qué funciona», abajo). Cuando un tipo junta ${planInfo.graduar_n || 50} partidos con todo el intervalo del 95 % del CLV por encima de 0, se puede pasar a ganadora; si queda por debajo de 0, se deja.`,
     sin_validar: `La ventaja de Betfair solo se ha medido en el Ganador del partido. En hándicaps y totales Betfair mueve mucho menos dinero, y en las líneas alternativas casi nada: su precio puede ser ruido. Mientras no haya backtest de este mercado, no cuenta como ganadora.`,
     descartada: `Betfair ve ventaja, pero falla un filtro de seguridad. Cuando Betfair y ${BOOK} se separan mucho suele ser un precio erróneo o una noticia que ${BOOK} aún no ha recogido, y la cuota se corrige o se anula.`,
     poca_ventaja: `Con menos de un ${pctx(planInfo.min_ev)} de ventaja, el error al medir la probabilidad (el margen de Betfair, las cuotas que se mueven antes del partido) puede comérsela.`,
@@ -432,14 +439,16 @@ function basis(r) {
 function calc(r) {
   if (r.p_ref == null) return '';
   const L = [], ref = refName(r) || 'Referencia', push = r.p_push || 0, extra = r.p_extra || 0;
-  const s = r.cuota_ref > 1 && r.cuota_ref_otra > 1 ? 1 / r.cuota_ref + 1 / r.cuota_ref_otra : null;
-  if (s && Math.abs(1 / r.cuota_ref / s - r.p_ref) < 0.005) {
-    L.push([`${ref} paga ${dec(r.cuota_ref)} por esta y ${dec(r.cuota_ref_otra)} por la contraria`, `margen ${dec((s - 1) * 100, 1)} %`]);
+  const three = r.suma_ref > 0;  // fútbol: 1, X y 2
+  const s = three ? +r.suma_ref : r.cuota_ref > 1 && r.cuota_ref_otra > 1 ? 1 / r.cuota_ref + 1 / r.cuota_ref_otra : null;
+  if (s && r.cuota_ref > 1 && Math.abs(1 / r.cuota_ref / s - r.p_ref) < 0.005) {
+    L.push([three ? `${ref} paga ${dec(r.cuota_ref)} por esta; con el empate y el otro equipo` : `${ref} paga ${dec(r.cuota_ref)} por esta y ${dec(r.cuota_ref_otra)} por la contraria`, `margen ${dec((s - 1) * 100, 1)} %`]);
     L.push([`Sin margen: (1 / ${dec(r.cuota_ref)}) ÷ ${dec(s, 3)}`, pctx(r.p_ref, 1)]);
   } else L.push([`Probabilidad sin margen en ${ref}`, pctx(r.p_ref, 1)]);
   if (push) L.push(['Empate exacto con la línea (se devuelve)', pctx(push, 1)]);
-  if (extra) L.push([`Oferta +20 de ${BOOK}: cobras si llega a ir 20 arriba y pierde`, '+' + pctx(extra, 1)]);
-  L.push([`${BOOK} paga`, dec(r.cuota) + (r.cuota_otra > 1 ? ` (margen ${dec((1 / r.cuota + 1 / r.cuota_otra - 1) * 100, 1)} %)` : '')]);
+  if (extra) L.push([isFut(r) ? `Pago anticipado de ${BOOK}: cobras si se pone dos goles por delante y no gana` : `Oferta +20 de ${BOOK}: cobras si llega a ir 20 arriba y pierde`, '+' + pctx(extra, 1)]);
+  L.push([`${BOOK} paga`, dec(r.cuota) + (r.suma_casa > 0 ? ` (margen ${dec((r.suma_casa - 1) * 100, 1)} % en el 1X2)`
+    : r.cuota_otra > 1 ? ` (margen ${dec((1 / r.cuota + 1 / r.cuota_otra - 1) * 100, 1)} %)` : '')]);
   const pw = r.p_ref * (1 - push) + extra;
   L.push([`Ventaja: ${pctx(pw, 2)} × ${dec(r.cuota)}${push ? ` + ${pctx(push, 2)}` : ''} − 1`, sgnp(pw * r.cuota + push - 1), 'tot']);
   if (r.veredicto === 'ganadora') {
@@ -474,8 +483,11 @@ function track(r) {
 function analysis(r, withGame) {
   const c = cardOf(r), ICN = {ok: ICON.ok, no: ICON.no, warn: ICON.aviso};
   const ck = checks(r).map(([s, t]) => `<li class="${s}">${ICN[s]}<span>${esc(t)}</span></li>`).join('');
+  const rate = isFut(r) && r.p_extra > 0 && r.p_ref != null
+    ? `Gana el partido un ${pctx(r.p_ref)} de las veces; contando el pago anticipado, cobras un ${pctx(r.p_ref + r.p_extra)}.`
+    : `Acierta un ${pctx(r.p_ref ?? r.p)} de las veces.`;
   const odds = r.veredicto === 'ganadora' ? `<p class="meta">Repetida muchas veces, deja beneficio. Acierta un ${pctx(r.p_ref ?? r.p)} de las veces: esta, por separado, puede perder.</p>`
-    : r.veredicto === 'explorar' ? `<p class="meta">Prueba: aún no se sabe si este tipo de apuesta gana a la larga; se apuesta el mínimo para medirlo. Acierta un ${pctx(r.p_ref ?? r.p)} de las veces.</p>` : '';
+    : r.veredicto === 'explorar' ? `<p class="meta">Prueba: aún no se sabe si este tipo de apuesta gana a la larga; se apuesta el mínimo para medirlo. ${rate}</p>` : '';
   return `<div class="an">${odds}
     <h4>La regla, punto por punto</h4><ul class="check">${ck}</ul>
     ${r.p_ref != null ? `<h4>El cálculo</h4>${calc(r)}` : ''}
@@ -531,14 +543,14 @@ function openLink(r) {
 function pickCard(r) {
   const stake = led.plan.get(r.id) ?? led.explore.get(r.id), win = r.veredicto === 'ganadora';
   return `<article class="card ${win ? 'win' : 'explore'}" id="p-${esc(r.id)}">
-    <p class="meta">${esc(r.partido)} · ${esc(when(r.inicio_utc))}</p>
+    <p class="meta">${r.liga ? esc(r.liga) + ' · ' : ''}${esc(r.partido)} · ${esc(when(r.inicio_utc))}</p>
     <p class="sel">${esc(selLabel(r.seleccion))}</p>
     <p class="meta">${esc(mktLabel(r.mercado))}</p>
     <p class="why1">${chip(r)}<span class="meta">${esc(upper(motive(r)))}</span></p>
     <div class="stats"><div><span>Cuota</span><b>${dec(r.cuota)}</b><span>mínima ${dec(minOdds(r))}</span></div>
       <div><span>Apuesta</span><b>${eur(stake)}</b></div>
       <div><span>Si gana</span><b class="pos">+${eur(stake * (r.cuota - 1))}</b></div></div>
-    <p class="meta" style="margin:-4px 0 12px">Apuesta solo si ${esc(BOOK)} sigue pagando ${dec(minOdds(r))} o más.</p>
+    <p class="meta" style="margin:-4px 0 12px">Apuesta solo si ${esc(BOOK)} sigue pagando ${dec(minOdds(r))} o más${isFut(r) && r.p_extra ? ' y el partido muestra «Pago anticipado»' : ''}.</p>
     <div class="act">${action(r)}</div>
     <div class="links"><details class="why" data-k="w-${esc(r.id)}"><summary class="link">Cómo se ha analizado</summary>${analysis(r, true)}</details>${openLink(r)}</div>
   </article>`;
@@ -590,7 +602,9 @@ function gameBox([p, rs, c]) {
   const wins = rs.filter(r => r.veredicto === 'ganadora').length, live = rs.length && rs.every(started);
   const tests = rs.filter(r => r.veredicto === 'explorar').length;
   const time = rs.length ? when(rs[0].inicio_utc) : c ? c.inicio : '';
-  const fav = c ? (c.pred.p_local >= 0.5 ? [c.equipos[1].tri, c.pred.p_local] : [c.equipos[0].tri, 1 - c.pred.p_local]) : null;
+  const top = c ? null : rs.filter(r => r.p_ref != null).sort((a, b) => b.p_ref - a.p_ref)[0];
+  const fav = c ? (c.pred.p_local >= 0.5 ? [c.equipos[1].tri, c.pred.p_local] : [c.equipos[0].tri, 1 - c.pred.p_local])
+    : top ? [selLabel(top.seleccion), top.p_ref] : null;
   const right = wins || tests ? (wins ? `<span class="chip win">${ICON.ok}${wins} ganadora${wins > 1 ? 's' : ''}</span>` : '')
       + (tests ? `${wins ? ' ' : ''}<span class="chip explore">${tests} para explorar</span>` : '')
     : live ? '<span class="meta">Empezado</span>' : fav ? `<span class="meta">${esc(fav[0])} ${pctx(fav[1])}</span>` : '';
@@ -602,7 +616,7 @@ function gameBox([p, rs, c]) {
 function method() {
   const P = planInfo;
   return `<h4>1. La probabilidad</h4><p class="meta">Se toma de Betfair Exchange quitando su margen: allí los apostadores juegan entre ellos y el precio lo mueve el dinero de los profesionales. ${P.peso_modelo ? `El modelo propio pesa un ${pctx(P.peso_modelo)} en la probabilidad (MODEL_WEIGHT), pero para ser ganadora la ventaja tiene que salir solo con Betfair.` : 'El modelo propio no cuenta (peso 0): en el backtest acierta menos que el mercado.'}</p>
-  <h4>2. La ventaja</h4><p class="meta">Ventaja (EV) = probabilidad × cuota de ${esc(BOOK)} − 1, más la oferta +20 de ${esc(BOOK)} en el ganador del partido. Es lo que se gana de media por cada euro apostado.</p>
+  <h4>2. La ventaja</h4><p class="meta">Ventaja (EV) = probabilidad × cuota de ${esc(BOOK)} − 1, más la oferta +20 de ${esc(BOOK)} en el ganador del partido${P.futbol ? ' (en el fútbol, el pago anticipado en el resultado final)' : ''}. Es lo que se gana de media por cada euro apostado.</p>
   <h4>3. La regla</h4><ul><li>Solo el <b>Ganador del partido</b>: es el único mercado donde se ha medido que funciona.</li>
     <li>Ventaja de al menos un <b>${pctx(P.min_ev)}</b> según Betfair.</li>
     <li>Betfair y ${esc(BOOK)} sin margen a menos de <b>${dec(P.max_gap * 100, 0)} puntos</b> (si se separan más, suele ser un error o una noticia).</li>
@@ -610,12 +624,14 @@ function method() {
   <h4>4. Para explorar</h4><p class="meta">Apuestas de prueba con el mínimo (${eur(P.min_stake)}), con la misma lógica y los mismos filtros de seguridad, donde aún no hay pruebas. Como mucho ${P.max_explore || 4} al día y una por tipo y partido:</p><ul>
     <li><b>Ganador con poca ventaja</b>: entre un ${pctx(P.explore_min_ev ?? 0.01)} y un ${pctx(P.min_ev)} según Betfair.</li>
     <li><b>Línea principal</b> de hándicap y de puntos (la más cercana al 50 %), con al menos un ${pctx(P.min_ev)}.</li>
-    <li><b>Líneas alternativas</b> de hándicap y de puntos, con al menos un ${pctx(P.min_ev)}. Betfair mueve poco dinero en ellas: es el tipo con menos garantías.</li></ul>
+    <li><b>Líneas alternativas</b> de hándicap y de puntos, con al menos un ${pctx(P.min_ev)}. Betfair mueve poco dinero en ellas: es el tipo con menos garantías.</li>
+    ${P.futbol ? `<li><b>Fútbol</b>: el resultado final (1, X, 2) de las cinco grandes ligas europeas, con al menos un ${pctx(P.min_ev)} según Betfair contando el pago anticipado de ${esc(BOOK)} (si tu equipo se pone dos goles por delante, se cobra como ganada aunque luego no gane). Aparte de las de la NBA, como mucho ${P.max_explore_futbol || 4} al día.</li>` : ''}</ul>
   <h4>5. Qué funciona</h4>${signalTable()}
   <h4>6. El importe</h4><p class="meta">Kelly fraccionado (${dec(P.kelly, 2)}) sobre tu banca: la parte que la hace crecer más rápido, reducida para aguantar los errores de la probabilidad. Mínimo ${eur(P.min_stake)}; si el Kelly fraccionado no llega pero el completo sí, se apuesta el mínimo.</p>
   <h4>7. La evidencia</h4><ul>
     <li>En 5.478 partidos de fútbol europeo, Betfair predijo mejor que ocho casas tradicionales, y apostar en la casa cuando pagaba más que Betfair dio rentabilidad por encima de la media, a veces positiva (Franck, Verbeek y Nüesch, 2010, <i>International Journal of Forecasting</i>).</li>
     <li>Nuestro backtest de la NBA (nov–dic 2026, Ganador del partido): la regla batió a la cuota de cierre un +8,9 % de media en 19 apuestas (intervalo del 95 %: +3,7 % a +15,1 %). Poca muestra: tu registro la sigue validando.</li>
+    ${P.futbol ? '<li>Nuestro backtest del fútbol (8 ligas europeas, de 2024 a 2026): sin la oferta, la regla no gana al cierre; con el pago anticipado, sí: +3,9 % de media en 700 apuestas (intervalo del 95 %: +3,2 % a +4,6 %). Toda la ventaja es la oferta: si bet365 la quita, no hay apuesta.</li>' : ''}
     <li>Lo que no se usa, y por qué: en 3.783 partidos con línea de cierre (2021-22, 2022-23, 2025-26 y 2026-27), ni jugar en casa o fuera, ni el descanso, ni los viajes, ni las rachas, ni los enfrentamientos previos, ni los cambios de plantilla ganaron a la línea de forma repetible: juntos explican el 0,45 % de lo que el resultado se aparta del hándicap. Por eso salen en la ficha del partido como contexto, no como señal.</li></ul>
   <h4>8. Los riesgos</h4><ul>
     <li>Ganar a la larga no es ganar cada día: con cuotas de 2 a 3 se pierde la mitad de las veces o más.</li>
@@ -650,16 +666,26 @@ function hint(f) {
 function exploreSection() {
   if (!led.saved || led.ph.pausa) return '';
   const picks = rows.filter(r => led.explore.has(r.id)).sort((a, b) => Date.parse(a.inicio_utc) - Date.parse(b.inicio_utc));
-  const head = `<h2>Para explorar</h2><p class="meta">Apuestas de prueba con el mínimo (${eur(planInfo.min_stake)}): la lógica de las ganadoras donde aún no hay pruebas (el Ganador con poca ventaja y las líneas de hándicap y puntos). Sirven para medir qué funciona; no cuentan en la validación de las ganadoras.</p>`;
+  const head = `<h2>Para explorar</h2><p class="meta">Apuestas de prueba con el mínimo (${eur(planInfo.min_stake)}): la lógica de las ganadoras donde aún no hay pruebas (el Ganador con poca ventaja y las líneas de hándicap y puntos${planInfo.futbol ? ' de la NBA y, en fútbol, el resultado final con el pago anticipado' : ''}). Sirven para medir qué funciona; no cuentan en la validación de las ganadoras.</p>`;
   if (picks.length) return head + picks.map(pickCard).join('');
   const left = rows.filter(r => r.veredicto === 'explorar' && !started(r)).length;
   return head + `<p class="meta" style="margin-top:12px">${left ? `Hay ${left} cuota${left > 1 ? 's' : ''} para explorar, pero ya hay otra apuesta del mismo tipo en su partido o se llegó al máximo de pruebas del día.` : 'Hoy ninguna cuota pasa los filtros de prueba.'}</p>`;
+}
+// Fútbol: los partidos de las cinco grandes ligas por liga, con el resultado final (1, X, 2) de cada uno
+function footballSection(gs) {
+  if (!planInfo.futbol) return '';
+  const head = `<h2>Fútbol</h2><p class="meta">Resultado final de las cinco grandes ligas, con el pago anticipado de ${esc(BOOK)}: si tu equipo se pone dos goles por delante, la apuesta se cobra como ganada aunque luego no gane.`;
+  if (!gs.length) return head + ' Hoy no hay partidos en las próximas horas con cuotas del día (se piden una vez al día, si hay partidos).</p>';
+  const at = gs[0][1][0].cuotas_de, leagues = new Map();
+  for (const g of gs) { const l = g[1][0].liga || 'Otras ligas'; if (!leagues.has(l)) leagues.set(l, []); leagues.get(l).push(g); }
+  return head + ` Las cuotas se piden una vez al día${at ? ` (estas, ${esc(when(at))})` : ''}: antes de apostar, comprueba que ${esc(BOOK)} sigue pagando la mínima y que el partido muestra «Pago anticipado».</p>`
+    + [...leagues].map(([l, xs]) => `<h3 class="league">${esc(l)}</h3>${xs.map(gameBox).join('')}`).join('');
 }
 // «Qué funciona»: CLV de cada tipo de señal en el registro diario (signals.summary)
 const SIGNAL_STATE = {funciona: ['funciona', 'pos'], no_funciona: ['no funciona', 'neg'], midiendo: ['midiendo', '']};
 function signalTable() {
   const S = signals || {}, rs = S.tipos || [];
-  const about = `Cada señal es una cuota de ${esc(BOOK)} con ventaja según Betfair (Ganador, hándicap y puntos), apuntada antes del partido, se apueste o no. Cuando el partido cierra se mide su CLV: esa cuota frente a la probabilidad de cierre sin margen de ${esc(BOOK)}.`;
+  const about = `Cada señal es una cuota de ${esc(BOOK)} con ventaja según Betfair (Ganador, hándicap y puntos de la NBA${planInfo.futbol ? ' y resultado final del fútbol' : ''}), apuntada antes del partido, se apueste o no. Cuando el partido cierra se mide su CLV: esa cuota frente a la probabilidad de cierre sin margen de ${esc(BOOK)}.`;
   if (!rs.length) return `<p class="meta">${S.total ? `${S.total} señales apuntadas; aún ningún partido con cuota de cierre para medirlas.` : 'El registro de señales empieza con el próximo informe.'} ${about}</p>`;
   const li = t => {
     const [st, c] = SIGNAL_STATE[t.estado] || SIGNAL_STATE.midiendo;
@@ -703,9 +729,10 @@ function render() {
       : `<div class="card"><h3>Hoy no hay apuesta ganadora</h3><p class="meta">${why}</p><p class="meta">Próxima revisión ${nextRun()}. Abajo tienes todas las cuotas con su análisis.</p></div>`);
   }
   $('explore').innerHTML = exploreSection();
-  const gs = games();
-  $('all').innerHTML = gs.length ? `<h2>Todas las cuotas</h2><p class="meta">Por partido: el Ganador y la línea principal de hándicap y de puntos, y las líneas alternativas donde alguien ve valor. Cada una lleva su veredicto; toca para ver el análisis.</p>${gs.map(gameBox).join('')}`
-    : '<div class="card"><h3>No hay partidos en las próximas horas</h3></div>';
+  const gs = games(), futGame = g => g[1].length > 0 && isFut(g[1][0]);
+  const nba = gs.filter(g => !futGame(g)), fut = gs.filter(futGame);
+  $('all').innerHTML = (nba.length ? `<h2>Todas las cuotas${fut.length ? ' de la NBA' : ''}</h2><p class="meta">Por partido: el Ganador y la línea principal de hándicap y de puntos, y las líneas alternativas donde alguien ve valor. Cada una lleva su veredicto; toca para ver el análisis.</p>${nba.map(gameBox).join('')}`
+    : `<div class="card"><h3>No hay partidos ${fut.length ? 'de la NBA ' : ''}en las próximas horas</h3></div>`) + footballSection(fut);
   $('methodBody').innerHTML = method();
   reopen(keep);
 }
@@ -748,7 +775,8 @@ _PAGE_COLS = ["id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "
               "cuota_ref_otra", "p", "p_modelo", "p_ref", "p_casa", "p_push", "p_extra", "EV", "ev_mercado",
               "ev_modelo", "veredicto", "categoria", "en_plan", "stake_plan", "en_explorar", "explorar_tipo",
               "linea_principal", "fuente", "casa_ref", "ref_fiable", "aviso", "contexto", "link", "nota", "score",
-              "liquidacion", "fixture_id", "market_id", "outcome_id", "game_id"]
+              "liquidacion", "fixture_id", "market_id", "outcome_id", "game_id", "deporte", "liga", "suma_ref",
+              "suma_casa", "cuotas_de"]
 
 # Lo que enseña la página: todas las cuotas que importan de cada partido, cada una con su veredicto. Del Ganador y de
 # la línea principal de hándicap y de puntos, los dos lados; de las líneas alternativas y los demás mercados de
@@ -850,6 +878,23 @@ const SETTLED = ['ganada', 'perdida', 'devuelta'];
 const AUTO_KINDS = ['moneyline', 'spread', 'total', 'team_total'];
 const round2 = x => Math.round(x * 100) / 100;
 const parseInfo = x => { if (x && typeof x === 'object') return x; try { return JSON.parse(x); } catch { return null; } };
+// Fútbol: el resultado final (1X2) se liquida solo con los goles y, con el pago anticipado, con la máxima ventaja
+const isFootball = info => !!info && info.deporte === 'futbol' && info.kind === '1x2';
+const autoSettles = info => !!info && (isFootball(info) || (AUTO_KINDS.includes(info.kind) && info.period === 'game'));
+function gradeFootball(info, game) {
+  const k1 = String(info.home), k2 = String(info.away), pts = game.pts || {};
+  if (pts[k1] == null || pts[k2] == null) return null;
+  const g1 = +pts[k1], g2 = +pts[k2], detail = `${g1}-${g2} (local-visitante)`;
+  if (info.outcome === 'X') return [g1 === g2 ? 'ganada' : 'perdida', detail];
+  const home = String(info.team) === k1, mine = home ? g1 : g2, theirs = home ? g2 : g1;
+  if (mine > theirs) return ['ganada', detail];
+  if (!info.early2) return ['perdida', detail];
+  // Pago anticipado: no ganó, pero se cobra si llegó a ir dos goles por delante
+  const lead = game.max_lead ? game.max_lead[String(info.team)] : null;
+  if (lead == null) return null;
+  return lead >= 2 ? ['ganada', `${detail} · pago anticipado (llegó a ir ${lead} goles arriba)`]
+    : ['perdida', `${detail} · ventaja máxima de ${lead}`];
+}
 // Puntos del equipo: con prórroga si ot; si no, la suma de los 4 cuartos. null si faltan datos.
 function gamePoints(game, team, ot) {
   const k = String(team);
@@ -860,7 +905,8 @@ function gamePoints(game, team, ot) {
 const cmpLine = (value, line, over) => value === line ? 'devuelta' : (value > line) === over ? 'ganada' : 'perdida';
 // [estado, detalle] con las reglas de bet365 (como bets.grade); null si no se puede liquidar sola (queda a mano).
 function gradeBet(info, game) {
-  if (!info || !game || !AUTO_KINDS.includes(info.kind) || info.period !== 'game') return null;
+  if (!game || !autoSettles(info)) return null;
+  if (isFootball(info)) return gradeFootball(info, game);
   const hp = gamePoints(game, info.home, info.ot), ap = gamePoints(game, info.away, info.ot);
   if (hp == null || ap == null) return null;
   const detail = `${ap}-${hp} (visitante-local${info.ot ? '' : ', sin prórroga'})`;
@@ -893,7 +939,8 @@ function closingProb(cierre, b) {
   for (const k in cierre) if (k.startsWith(pre) && +cierre[k] > 1) { inv += 1 / cierre[k]; n++; }
   return n >= 2 ? (1 / mine) / inv : null;
 }
-// CLV: lo que valía tu cuota con la probabilidad de cierre sin margen (más la oferta +20, que también cobra).
+// CLV: lo que valía tu cuota con la probabilidad de cierre sin margen (más la oferta +20 o el pago anticipado, que
+// también cobran).
 // Comparar con la cuota de cierre tal cual (cuota / cierre − 1) lo infla con todo el margen de la casa.
 const clvOf = b => b.p_cierre > 0 ? (+b.p_cierre + (+b.p_extra || 0)) * b.cuota - 1 : null;
 // Liquida las pendientes con resultados.json y completa la cuota y la probabilidad de cierre. Devuelve cuántas
@@ -1050,7 +1097,7 @@ function breakdown(st, keyOf, label) {
 }
 
 const withCatOf = bs => bs.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
-const isAuto = b => { const i = parseInfo(b.liquidacion); return !!(i && AUTO_KINDS.includes(i.kind) && i.period === 'game'); };
+const isAuto = b => autoSettles(parseInfo(b.liquidacion));
 // Marcar a mano solo cuando el partido ya ha podido acabar; las que se liquidan solas, si los resultados tardan
 const HOUR = 36e5;
 function canMark(b) {
@@ -1104,7 +1151,7 @@ function render() {
   const CATN = {recomendada: 'Ganadoras (las que propone la app)', explorar: 'Para explorar (prueba con el mínimo)',
                 mercado: 'Con algo de valor, sin validar', modelo: 'Solo el modelo', sin_valor: 'Sin valor según el mercado'};
   const TIPO = {ganador: 'Ganador con poca ventaja', principal: 'Línea principal de hándicap o puntos',
-                alternativa: 'Línea alternativa de hándicap o puntos'};
+                alternativa: 'Línea alternativa de hándicap o puntos', futbol: 'Fútbol: resultado final con el pago anticipado'};
   const tests = withCatOf(st).filter(b => b.categoria === 'explorar');
   const LUZ = {buena: 'Semáforo verde (buenas)', dudas: 'Semáforo amarillo (con dudas)', evitar: 'Semáforo rojo (evitar)'};
   const withCat = withCatOf(st);

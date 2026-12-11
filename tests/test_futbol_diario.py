@@ -1,0 +1,284 @@
+"""Fútbol en el informe diario (futbol_diario): cuotas una vez al día sin tocar la reserva de la NBA, filas del informe
+con el pago anticipado, pruebas y señales, y resultados y cierres para liquidar (sin red)."""
+
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+import pytest
+
+from nbavalue import futbol_diario as fd
+from nbavalue.bets import grade
+from nbavalue.html_report import candidates
+from nbavalue.selection import Rules, explore_candidates, grade_frame, signal_type
+from nbavalue.store import Store
+from nbavalue.value import pick_id
+
+NOW = pd.Timestamp("2026-12-11T17:20:00Z")
+RULES = Rules(min_ev=0.03, max_odds=5.0, kelly_fraction=0.5, min_stake=0.10, max_picks=10, max_exposure=1.0)
+BET, REF = "bet365.es", "betfair-ex"
+
+
+def _market(prices) -> dict:
+    return {"marketActive": True, "outcomes": {oid: {"players": {"0": {"active": True, "price": p}}}
+                                               for oid, p in zip(fd.SIDES, prices)}}
+
+
+def fixture(fid: str, tid: int, start: str, book=None, ref=None, names=("Arsenal", "Chelsea"), ids=(1, 2)) -> dict:
+    odds = {}
+    if book:
+        odds[BET] = {"markets": {fd.MARKET: _market(book)}, "fixturePath": f"https://www.bet365.es/{fid}"}
+    if ref:
+        odds[REF] = {"markets": {fd.MARKET: _market(ref)}}
+    return {"fixtureId": fid, "tournamentId": tid, "startTime": start, "participant1Id": ids[0],
+            "participant2Id": ids[1], "participant1Name": names[0], "participant2Name": names[1],
+            "bookmakerOdds": odds}
+
+
+class FakeApi:
+    monthly_budget = 240
+
+    def __init__(self, used=60, book=(), exch=(), history=None):
+        self.used, self.book, self.exch, self.history = used, list(book), list(exch), history or {}
+        self.calls: list = []
+
+    def usage(self):
+        return self.used, 250
+
+    def resolve_bookmaker(self, wanted):
+        return wanted
+
+    def odds_by_tournaments(self, ids, bookmaker):
+        self.calls.append((tuple(ids), bookmaker))
+        self.used += 1
+        return [f for f in (self.book if bookmaker == BET else self.exch) if f["tournamentId"] in ids]
+
+    def price_history(self, fixture_id, bookmaker, outcome_id=None):
+        self.calls.append((fixture_id, bookmaker))
+        return self.history.get((fixture_id, bookmaker), {})
+
+
+class Resp:
+    def __init__(self, events):
+        self.events = events
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return {"events": self.events}
+
+
+def espn(events_by_slug: dict):
+    def get(url, params=None, **kw):
+        slug = url.split("/soccer/")[1].split("/")[0]
+        get.calls.append((slug, params["dates"]))
+        if slug not in events_by_slug:
+            raise fd.requests.ConnectionError("sin red")
+        return Resp(events_by_slug[slug])
+    get.calls = []
+    return get
+
+
+def soon(hours: float, state: str = "pre") -> dict:
+    return {"date": (NOW + pd.Timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%MZ"), "status": {"type": {"state": state}}}
+
+
+def test_offer_extra_follows_the_study_table():
+    assert fd.offer_extra(0.05) == pytest.approx(0.0216)
+    assert fd.offer_extra(0.0) == pytest.approx(0.0216)           # fuera de la tabla: el extremo
+    assert fd.offer_extra(0.97) == pytest.approx(0.0128)
+    assert fd.offer_extra(0.30) == pytest.approx((0.0192 + 0.0175) / 2)
+
+
+def test_refresh_asks_once_a_day_and_only_for_leagues_with_games(tmp_path):
+    path = tmp_path / fd.FILE
+    get = espn({"eng.1": [soon(20)], "esp.1": [soon(30), soon(-1, "in")], "ita.1": [soon(50)],
+                "ger.1": [soon(-3, "post")], "fra.1": []})
+    start = (NOW + pd.Timedelta(hours=20)).isoformat()
+    api = FakeApi(book=[fixture("a", 17, start, (2.1, 3.4, 3.6)), fixture("b", 8, start, (1.9, 3.5, 4.2)),
+                        fixture("c", 8, start, (2.5, 3.1, 2.9))],          # sin Betfair: fuera
+                  exch=[fixture("a", 17, start, ref=(2.2, 3.5, 3.6)), fixture("b", 8, start, ref=(1.95, 3.6, 4.4))])
+    snap = fd.refresh(api, path, NOW, 36, BET, REF, log=lambda _: None, get=get)
+
+    assert api.calls == [((17, 8), BET), ((17, 8), REF)]                 # 2 ligas: 1 petición de cada casa
+    assert sorted(f["fixture_id"] for f in snap["partidos"]) == ["a", "b"]
+    assert snap["generado"] == "2026-12-11T17:20:00Z" and fd.load(path) == snap
+    assert path.read_text(encoding="utf-8").count("\n") == 4              # cabecera, un partido por línea y cierre
+
+    api.calls.clear()
+    assert fd.refresh(api, path, NOW + pd.Timedelta(hours=5), 36, BET, REF, log=lambda _: None, get=get) == snap
+    assert api.calls == []                                                # el mismo día UTC se reutilizan
+
+    quiet = espn({slug: [] for _, slug in fd.LEAGUES.values()})
+    assert fd.refresh(api, path, NOW + pd.Timedelta(days=1), 36, BET, REF, log=lambda _: None, get=quiet) == snap
+    assert api.calls == []                                                # sin partidos: no se gasta nada
+
+
+def test_refresh_leaves_the_nba_its_requests(tmp_path):
+    reserve = fd.nba_reserve(NOW)
+    assert reserve == fd.NBA_PER_DAY * 21                                 # del 11 al 31 de diciembre
+    msgs = []
+    down = espn({})                                                       # ESPN caído: se piden las cinco ligas
+    api = FakeApi(used=240 - reserve - 2)                                 # caben 2, hacen falta 3
+    snap = fd.refresh(api, tmp_path / fd.FILE, NOW, 36, BET, REF, log=msgs.append, get=down)
+    assert api.calls == [] and snap["generado"] is None
+    assert any("la NBA necesita" in m for m in msgs)
+
+    api = FakeApi(used=240 - reserve - 3)
+    fd.refresh(api, tmp_path / fd.FILE, NOW, 36, BET, REF, log=lambda _: None, get=down)
+    assert [c[1] for c in api.calls] == [BET, REF, REF]                   # 5 ligas: Betfair en dos tandas
+    assert [len(c[0]) for c in api.calls] == [5, 3, 2]
+
+
+def _snap(*fixtures, generado=NOW) -> dict:
+    snap = {"generado": None, "partidos": []}
+    book, exch = [f for f, _ in fixtures], [f for _, f in fixtures]
+    fd.merge(snap, book, exch, BET, REF, generado, generado + pd.Timedelta(days=3))
+    return snap
+
+
+def _pair(fid, start_h, book, ref, **kw):
+    start = (NOW + pd.Timedelta(hours=start_h)).isoformat()
+    return fixture(fid, 17, start, book=book, **kw), fixture(fid, 17, start, ref=ref, **kw)
+
+
+def test_rows_add_the_offer_to_the_teams_and_keep_the_report_columns():
+    snap = _snap(_pair("a", 20, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)))
+    df = fd.rows(snap, NOW, 36, offer=True, bankroll=10, kelly_fraction=0.5).set_index("outcome_id")
+    s = 1 / 2.5 + 1 / 3.5 + 1 / 3.1
+    p1, px = (1 / 2.5) / s, (1 / 3.5) / s
+    assert df.loc["101", "p_ref"] == pytest.approx(p1)
+    assert df.loc["101", "p_extra"] == pytest.approx(fd.offer_extra(p1))
+    assert df.loc["101", "EV"] == pytest.approx((p1 + fd.offer_extra(p1)) * 2.6 - 1)
+    assert df.loc["102", "p_extra"] == 0                                       # el empate, sin oferta
+    assert df.loc["102", "EV"] == pytest.approx(px * 3.4 - 1)
+    assert df.loc["102", "seleccion"] == "Empate" and df.loc["101", "seleccion"] == "Arsenal"
+    assert df.loc["101", "suma_ref"] == pytest.approx(s, abs=1e-4)
+    info = json.loads(df.loc["103", "liquidacion"])
+    assert info == {"kind": "1x2", "deporte": "futbol", "period": "game", "ot": False, "line": 0.0, "outcome": "2",
+                    "home": 1, "away": 2, "team": 2, "early2": True}
+    assert "team" not in json.loads(df.loc["102", "liquidacion"])
+    assert df.loc["101", "id"] == pick_id("a", fd.MARKET, "101", "0") and df.loc["101", "game_id"] == "fut:a"
+    assert (df["deporte"] == "futbol").all() and (df["liga"] == "Premier League").all()
+    assert (df["fuente"] == "ref").all() and (df["casa_ref"] == REF).all()
+
+    plain = fd.rows(snap, NOW, 36, offer=False, bankroll=10, kelly_fraction=0.5)
+    assert (plain["p_extra"] == 0).all() and "early2" not in plain["liquidacion"].iloc[0]
+
+
+def test_rows_only_from_todays_odds_and_within_the_horizon():
+    snap = _snap(_pair("a", 20, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)), _pair("far", 45, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)),
+                 _pair("thin", 10, (2.6, 3.4, 2.9), (2.0, 3.0, 3.0)))   # Betfair suma 1,17: sin liquidez
+    assert set(fd.rows(snap, NOW, 36, True, 10, 0.5)["fixture_id"]) == {"a"}
+    assert fd.rows(snap, NOW + pd.Timedelta(days=1), 36, True, 10, 0.5).empty    # cuotas de ayer: no
+    assert fd.rows(snap, NOW + pd.Timedelta(hours=21), 36, True, 10, 0.5).empty   # «a» ya ha empezado
+
+
+def test_football_tests_signals_and_caps():
+    # 2: Betfair 31,6 % + oferta 1,8 % a 3,30 → +10,4 %; 1: 40,7 % + 1,8 % a 2,30 → −2,3 %
+    games = [_pair(f"g{i}", 20 + i, (2.3, 3.5, 3.3), (2.45, 3.6, 3.15), names=(f"Local {i}", f"Visitante {i}"))
+             for i in range(6)]
+    low = _pair("low", 20, (1.95, 3.5, 4.4), (2.0, 3.55, 4.75), names=("Uno", "Dos"))     # 2: +2,1 % con la oferta
+    high = _pair("high", 20, (1.4, 4.8, 7.5), (1.45, 4.6, 7.0), names=("Tres", "Cuatro"))  # 2 a 7,50: fuera de rango
+    snap = _snap(*games, low, high)
+    df = grade_frame(fd.rows(snap, NOW, 36, True, 10, 0.5), RULES)
+    team2 = df[(df["outcome_id"] == "103") & df["fixture_id"].str.startswith("g")]
+    assert (team2["veredicto"] == "explorar").all() and (team2["explorar_tipo"] == "futbol").all()
+    assert (team2["nota"] == "C").all()                                   # nunca ganadora
+    assert team2["a_favor"].str.contains("Pago anticipado de bet365").all()
+    two = df[(df["fixture_id"] == "low") & (df["outcome_id"] == "103")].iloc[0]
+    assert two["veredicto"] == "poca_ventaja" and signal_type(two, RULES)[0] == "futbol"    # solo se apunta
+    far = df[(df["fixture_id"] == "high") & (df["outcome_id"] == "103")].iloc[0]
+    assert far["ev_mercado"] > 0.03 and far["veredicto"] == "descartada" and signal_type(far, RULES) is None
+
+    # El tope del fútbol va aparte del de la NBA y hay una prueba por partido
+    nba = pd.DataFrame([{"partido": f"N{i}", "veredicto": "explorar", "explorar_tipo": "principal", "ev_mercado": 0.05,
+                         "liquidacion": json.dumps({"kind": "spread", "period": "game"}), "mercado": "Spread"}
+                        for i in range(5)])
+    both = pd.concat([df, nba], ignore_index=True)
+    picked = both.loc[explore_candidates(both, RULES)]
+    assert (picked["explorar_tipo"] == "futbol").sum() == 4 and (picked["explorar_tipo"] == "principal").sum() == 4
+    assert picked.loc[picked["explorar_tipo"] == "futbol", "partido"].is_unique
+
+
+def test_the_page_shows_every_outcome_of_each_match():
+    snap = _snap(_pair("a", 20, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)))
+    df = grade_frame(fd.rows(snap, NOW, 36, True, 10, 0.5), RULES)
+    web = candidates(df)
+    assert sorted(web["outcome_id"]) == ["101", "102", "103"] and web["linea_principal"].all()
+
+
+# ---------------------------------------------------------------------------------------- resultados y cierre
+def _goal(team_id: str) -> dict:
+    return {"scoringPlay": True, "team": {"id": team_id}}
+
+
+def finished(start: pd.Timestamp, home: str, away: str, score: tuple[int, int], seq: str) -> dict:
+    ids = {"H": "10", "A": "20"}
+    return {"date": start.strftime("%Y-%m-%dT%H:%MZ"), "competitions": [{
+        "status": {"type": {"completed": True}},
+        "competitors": [{"homeAway": "home", "score": str(score[0]),
+                         "team": {"id": "10", "displayName": home, "shortDisplayName": home}},
+                        {"homeAway": "away", "score": str(score[1]),
+                         "team": {"id": "20", "displayName": away, "shortDisplayName": away}}],
+        "details": [_goal(ids[g]) for g in seq]}]}
+
+
+def _hist(start: pd.Timestamp, prices) -> dict:
+    t = (start - pd.Timedelta(minutes=10)).isoformat()
+    return {fd.MARKET: {"outcomes": {oid: {"players": {"0": [{"createdAt": t, "price": p, "active": True}]}}
+                                     for oid, p in zip(fd.SIDES, prices)}}}
+
+
+def test_update_results_reads_espn_goals_and_the_closing_odds(tmp_path):
+    start = NOW - pd.Timedelta(days=1)
+    snap = {"partidos": [
+        {"fixture_id": "a", "torneo": 17, "inicio_utc": fd._iso(start), "p1": 1, "p2": 2,
+         "local": "Arsenal", "visitante": "Chelsea"},
+        # OddsPapi los da al revés que ESPN: participant1 (Everton) es el visitante
+        {"fixture_id": "b", "torneo": 17, "inicio_utc": fd._iso(start), "p1": 3, "p2": 4,
+         "local": "Everton", "visitante": "Liverpool"},
+        {"fixture_id": "live", "torneo": 17, "inicio_utc": fd._iso(NOW - pd.Timedelta(hours=1)), "p1": 5, "p2": 6,
+         "local": "Fulham", "visitante": "Brentford"},
+    ]}
+    get = espn({"eng.1": [finished(start, "Arsenal", "Chelsea", (2, 2), "HHAA"),
+                          finished(start, "Liverpool", "Everton", (1, 2), "HAA")]})
+    api = FakeApi(history={("a", BET): _hist(start, (2.0, 3.6, 3.9)),
+                           ("b", BET): {fd.MARKET: _hist(start, (1.5, 4.0, 6.0))[fd.MARKET] | {"outcomes": {}}}})
+    store = Store(tmp_path / "db.sqlite")
+    data = {"partidos": {}, "cierre": {}}
+    fd.update_results(data, snap, NOW, api, store, [BET, "bet365"], log=lambda _: None, get=get)
+
+    assert data["partidos"]["fut:a"]["pts"] == {"1": 2, "2": 2}
+    assert data["partidos"]["fut:a"]["max_lead"] == {"1": 2, "2": 0}
+    assert data["partidos"]["fut:b"]["pts"] == {"3": 2, "4": 1}           # Everton (p1) ganó fuera 1-2
+    assert data["partidos"]["fut:b"]["max_lead"] == {"3": 1, "4": 1}
+    assert "fut:live" not in data["partidos"]                             # aún se juega
+    assert data["cierre"] == {"a|101|101": 2.0, "a|101|102": 3.6, "a|101|103": 3.9}
+    assert ("b", "bet365") in api.calls                                   # sin cierre en bet365.es: se prueba bet365
+
+    # El empate 2-2 tras ir 2-0: el 1 se cobra con el pago anticipado; el 2 y la X, como siempre
+    game = data["partidos"]["fut:a"]
+    info = {"kind": "1x2", "deporte": "futbol", "period": "game", "ot": False, "outcome": "1", "home": 1, "away": 2,
+            "team": 1, "early2": True}
+    assert grade(info, game)[0] == "ganada"
+    assert grade({**info, "early2": False}, game)[0] == "perdida"
+    assert grade({**info, "outcome": "2", "team": 2}, game)[0] == "perdida"
+    assert grade({**info, "outcome": "X"}, game)[0] == "ganada"
+
+    api.calls.clear()
+    fd.update_results(data, snap, NOW, api, store, [BET, "bet365"], log=lambda _: None, get=get)
+    assert api.calls == []                                                # ni se repite «a» ni «b» el mismo día
+
+
+def test_match_event_needs_a_clear_name_match():
+    start = NOW - pd.Timedelta(days=1)
+    f = {"fixture_id": "x", "inicio_utc": fd._iso(start), "local": "Real Madrid", "visitante": "Real Sociedad"}
+    ev = lambda h, a, dt=0: {**fd.parse_goals(finished(start + pd.Timedelta(hours=dt), h, a, (1, 0), "H")),
+                             "_inicio": start + pd.Timedelta(hours=dt)}
+    assert fd.match_event(f, [ev("Real Madrid", "Real Sociedad"), ev("Sevilla", "Real Betis")])[1] is False
+    assert fd.match_event(f, [ev("Real Sociedad", "Real Madrid")])[1] is True
+    assert fd.match_event(f, [ev("Real Madrid", "Real Sociedad", dt=24)]) is None    # otro día
+    assert fd.match_event(f, [ev("Getafe", "Osasuna")]) is None

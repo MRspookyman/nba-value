@@ -37,6 +37,9 @@ def row(rid="w", kind="moneyline", period="game", cuota=2.60, p_ref=0.40, p_casa
     ({"cuota": 6.0, "p_ref": 0.20, "p_casa": 0.16}, None),          # cuota fuera de rango
     ({"p_casa": 0.25}, None),                                       # Betfair y bet365 a 15 puntos
     ({"casa_ref": "kalshi"}, None),                                 # sin Betfair
+    ({"kind": "1x2", "deporte": "futbol"}, ("futbol", 0.04)),       # fútbol: resultado final
+    ({"kind": "1x2", "deporte": "futbol", "p_ref": 0.392}, ("futbol", 0.0192)),
+    ({"kind": "1x2"}, None),                                        # 1X2 de baloncesto (sin prórroga): no
 ])
 def test_signal_type(kw, expected):
     got = signal_type(pd.Series(row(**kw)), RULES)
@@ -121,6 +124,15 @@ def test_summary_groups_by_type_and_band_and_counts_each_game_once():
     alt = rows["alternativa|alta"]
     assert (alt["n"], alt["senales"]) == (2, 3) and alt["clv"] == pytest.approx((0.05 - 0.02) / 2)
     assert (s["pendientes"], s["total"], s["desde"]) == (1, 8, "2026-12-11T17:20:00Z")
+
+
+def test_summary_has_a_row_for_football():
+    log = {"senales": [_entry("x1|101|103", tipo="futbol", kind="1x2", clv=0.05),
+                       _entry("x2|101|101", tipo="futbol", kind="1x2", ev=0.02, clv=0.01)]}
+    rows = {r["clave"]: r for r in signals.summary(log, RULES)["tipos"]}
+    assert list(rows) == ["futbol|alta", "futbol|baja"]
+    assert rows["futbol|alta"]["nombre"] == "Fútbol: resultado final con el pago anticipado"
+    assert rows["futbol|alta"]["nota"] == "la regla de las pruebas de fútbol" and rows["futbol|baja"]["nota"] == ""
 
 
 @pytest.mark.parametrize("clvs, state", [

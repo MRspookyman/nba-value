@@ -37,6 +37,12 @@ class Config:
     early_payout_until: date | None  # oferta "+20 puntos" de bet365 en el ganador NBA, hasta esa fecha incluida
     data_dir: Path
     reports_dir: Path
+    football: bool = False  # fútbol en el informe diario (FUTBOL=1): 1X2 de las cinco grandes ligas
+    football_offer: bool = True  # pago anticipado de bet365 en el 1X2 (dos goles de ventaja)
+
+
+def _flag(value: str | None, default: bool) -> bool:
+    return default if value is None or not value.strip() else value.strip().lower() in ("1", "true", "si", "sí", "yes")
 
 
 def load_config() -> Config:
@@ -68,4 +74,6 @@ def load_config() -> Config:
         early_payout_until=date.fromisoformat(v) if (v := env("EARLY_PAYOUT_UNTIL", "").strip()) else None,
         data_dir=data_dir,
         reports_dir=reports_dir,
+        football=_flag(env("FUTBOL"), False),
+        football_offer=_flag(env("FUTBOL_PAGO_ANTICIPADO"), True),
     )

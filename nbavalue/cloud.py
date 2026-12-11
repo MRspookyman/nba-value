@@ -1,8 +1,12 @@
 """docs/resultados.json: resultados y cuotas de cierre de los últimos días para que la página liquide en el navegador.
 
 {"generado": ISO UTC,
- "partidos": {game_id ESPN: {"inicio_utc", "pts", "quarters", "overtime", "max_lead"}},  # por team_id ESPN
+ "partidos": {game_id ESPN: {"inicio_utc", "pts", "quarters", "overtime", "max_lead"},  # por team_id ESPN
+              "fut:<fixture_id>": {"inicio_utc", "deporte": "futbol", "pts", "max_lead"}},  # por participante
  "cierre": {"fixture_id|market_id|outcome_id": cuota de bet365 justo antes del inicio}}
+
+El fútbol (futbol_diario) sale de docs/futbol.json: los partidos que mostró la página, con sus goles de ESPN y el
+cierre del 1X2 de bet365.
 
 Cada ejecución fusiona con el archivo anterior, añade lo nuevo y descarta lo de hace más de WINDOW. Si ESPN u OddsPapi
 fallan se conserva lo que había (la página sigue liquidando con eso) y se avisa.
@@ -16,7 +20,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from . import nba_data
+from . import futbol_diario, nba_data
 from .config import Config
 from .markets import classify
 from .oddspapi import OddsPapi, OddsPapiError
@@ -74,16 +78,23 @@ def _update_games(cfg: Config, data: dict, since: pd.Timestamp, log) -> None:
     data["partidos"].update({str(gid): _game_entry(g) for gid, g in games.items()})
 
 
-def _update_closing(cfg: Config, data: dict, since: pd.Timestamp, store: Store, api: OddsPapi, log) -> None:
+def _books(cfg: Config, api: OddsPapi) -> list[str]:
+    wanted = dict.fromkeys((cfg.bet_bookmaker, cfg.bet_bookmaker_fallback))
+    return [s for w in wanted if (s := api.resolve_bookmaker(w))]
+
+
+def _update_closing(cfg: Config, data: dict, since: pd.Timestamp, store: Store, api: OddsPapi, log,
+                    football: set[str] = frozenset()) -> None:
+    """Cierres NBA de los partidos terminados de la ventana. Poda los de partidos que ya no están en ella, salvo los
+    de `football` (los partidos de fútbol de la ventana, que no salen en la lista de la NBA)."""
     try:
         catalog = api.markets()
         fixtures = api.finished_fixtures(cfg.tournament_id, since)
-        books = [s for w in dict.fromkeys((cfg.bet_bookmaker, cfg.bet_bookmaker_fallback))
-                 if (s := api.resolve_bookmaker(w))]
+        books = _books(cfg, api)
     except (OddsPapiError, requests.RequestException) as exc:
         log(f"[aviso] OddsPapi: sin cuotas de cierre nuevas ({exc}); se conservan las anteriores")
         return
-    live = {str(f["fixtureId"]) for f in fixtures}
+    live = {str(f["fixtureId"]) for f in fixtures} | set(football)
     data["cierre"] = {k: v for k, v in data["cierre"].items() if k.split("|", 1)[0] in live}
     done = {k.split("|", 1)[0] for k in data["cierre"]}
     todo = [f for f in fixtures if str(f["fixtureId"]) not in done
@@ -108,6 +119,16 @@ def _update_closing(cfg: Config, data: dict, since: pd.Timestamp, store: Store, 
     log(f"Cuotas de cierre: {len(todo)} partidos nuevos, {len(data['cierre'])} cuotas en la ventana")
 
 
+def _update_football(cfg: Config, data: dict, snap: dict, now: pd.Timestamp, store: Store, api: OddsPapi,
+                     log) -> None:
+    if not snap["partidos"]:
+        return
+    try:
+        futbol_diario.update_results(data, snap, now, api, store, _books(cfg, api), log)
+    except Exception as exc:  # noqa: BLE001 - el fútbol no puede dejar sin resultados a la NBA
+        log(f"[aviso] fútbol: sin resultados nuevos ({exc}); se conservan los anteriores")
+
+
 def update(cfg: Config, path: Path, now: pd.Timestamp | None = None, log=print) -> dict:
     """Actualiza y escribe `path`; devuelve el contenido escrito."""
     now = now if now is not None else pd.Timestamp.now(tz="UTC")
@@ -116,7 +137,14 @@ def update(cfg: Config, path: Path, now: pd.Timestamp | None = None, log=print) 
     _update_games(cfg, data, since, log)
     data["partidos"] = prune_games(data["partidos"], since)
     store = Store(cfg.data_dir / "nbavalue.sqlite")
-    _update_closing(cfg, data, since, store, OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget), log)
+    api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
+    try:
+        snap = futbol_diario.load(Path(path).with_name(futbol_diario.FILE))
+    except (OSError, ValueError) as exc:
+        log(f"[aviso] {futbol_diario.FILE} ilegible ({exc}); sin resultados de fútbol")
+        snap = {"partidos": []}
+    _update_closing(cfg, data, since, store, api, log, football=futbol_diario.fixture_ids(snap, since))
+    _update_football(cfg, data, snap, now, store, api, log)
     out = {"generado": now.isoformat(timespec="seconds"), **data}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, separators=(",", ":"), sort_keys=True), encoding="utf-8")

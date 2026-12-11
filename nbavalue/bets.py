@@ -32,9 +32,33 @@ def _cmp(value: float, line: float, over: bool) -> str:
     return WON if (value > line) == over else LOST
 
 
+def _football(info: dict, game: dict) -> tuple[str, str] | None:
+    """Resultado final (1X2) del fútbol, con el pago anticipado si `early2`: la apuesta al 1 o al 2 se cobra también
+    si el equipo llegó a ir dos goles por delante (`max_lead`). Goles y ventaja por id de participante."""
+    pts = {str(k): v for k, v in (game.get("pts") or {}).items()}
+    k1, k2 = str(info["home"]), str(info["away"])
+    if pts.get(k1) is None or pts.get(k2) is None:
+        return None
+    g1, g2 = int(pts[k1]), int(pts[k2])
+    detail = f"{g1}-{g2} (local-visitante)"
+    if info["outcome"] == "X":
+        return (WON if g1 == g2 else LOST), detail
+    mine, theirs = (g1, g2) if str(info["team"]) == k1 else (g2, g1)
+    if mine > theirs:
+        return WON, detail
+    if not info.get("early2"):
+        return LOST, detail
+    lead = {str(k): v for k, v in (game.get("max_lead") or {}).items()}.get(str(info["team"]))
+    if lead is None:
+        return None
+    return (WON, f"{detail} · pago anticipado") if lead >= 2 else (LOST, detail)
+
+
 def grade(info: dict, game: dict) -> tuple[str, str] | None:
     """(estado, detalle) según las reglas habituales de bet365; None si faltan datos."""
     kind, outcome = info["kind"], info["outcome"]
+    if info.get("deporte") == "futbol" and kind == "1x2":
+        return _football(info, game)
     if kind.startswith("player"):
         row = game["players"].get(info["player_id"])
         if row is None or not row.get("MIN"):

@@ -1,10 +1,11 @@
 """Registro de señales (docs/senales.json): mide qué tipos de apuesta funcionan sin tener que apostarlos todos.
 
 Cada ejecución apunta las cuotas de bet365 que son una señal (`selection.signal_type`): Betfair Exchange sin margen ve
-al menos un 1 % de ventaja en el Ganador, el hándicap o los puntos totales del partido y pasan los filtros de
-seguridad de las ganadoras. Cuando el partido ya tiene cuotas de cierre en resultados.json, se calcula su CLV: lo que
-valía la cuota con la probabilidad de cierre sin margen de bet365. El CLV es la medida del backtest y la que antes
-converge (con 50 apuestas dice más que el beneficio con 500).
+al menos un 1 % de ventaja en el Ganador, el hándicap o los puntos totales del partido de la NBA, o en el resultado
+final del fútbol contando el pago anticipado de bet365, y pasan los filtros de seguridad de las ganadoras. Cuando el
+partido ya tiene cuotas de cierre en resultados.json, se calcula su CLV: lo que valía la cuota con la probabilidad de
+cierre sin margen de bet365. El CLV es la medida del backtest y la que antes converge (con 50 apuestas dice más que
+el beneficio con 500).
 
 Una señal es una cuota (partido|mercado|selección) y vale la primera vez que la vio la página, que es cuando se puede
 apostar; si se vuelve a ver, se apunta la última cuota aparte. El resumen agrupa por tipo y por tramo de ventaja
@@ -31,9 +32,11 @@ SETTLE_AFTER = pd.Timedelta(hours=4)  # el partido ya ha terminado
 GIVE_UP = pd.Timedelta(days=5)        # sin cuota de cierre en 5 días ya no llegará (resultados.json guarda 21)
 GRADUATE_N = 50          # «funciona»: al menos 50 partidos y todo el intervalo del 95 % por encima de 0
 VERDICT_N = 20           # «no funciona»: al menos 20 partidos y todo el intervalo por debajo de 0
-TYPES = ("ganador", "principal", "alternativa")
+TYPES = ("ganador", "principal", "alternativa", "futbol")
 _NAMES = {"ganador": "Ganador del partido", "principal": "Línea principal de hándicap y puntos",
-          "alternativa": "Líneas alternativas de hándicap y puntos"}
+          "alternativa": "Líneas alternativas de hándicap y puntos",
+          "futbol": "Fútbol: resultado final con el pago anticipado"}
+_NOTES = {("ganador", "alta"): "la regla de las ganadoras", ("futbol", "alta"): "la regla de las pruebas de fútbol"}
 
 
 def load(path: Path) -> dict:
@@ -177,7 +180,7 @@ def summary(log: dict, rules: Rules) -> dict:
             rng = (f"ventaja desde {_pct(rules.min_ev)}" if band == "alta"
                    else f"ventaja de {_pct(EXPLORE_MIN_EV)} a {_pct(rules.min_ev)}")
             rows.append({"clave": f"{tipo}|{band}", "nombre": _NAMES[tipo], "rango": rng,
-                         "nota": "la regla de las ganadoras" if (tipo, band) == ("ganador", "alta") else "",
+                         "nota": _NOTES.get((tipo, band), ""),
                          "n": n, "senales": sum(len(v) for v in clusters.values()), "clv": round(mean, 4), "ic": ic,
                          "estado": state})
     pending = sum(1 for e in log["senales"] if "clv" not in e and not e.get("sin_cierre"))

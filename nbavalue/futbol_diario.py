@@ -1,0 +1,392 @@
+"""Fútbol en el informe diario: el resultado final (1X2) de las cinco grandes ligas con el pago anticipado de bet365.
+
+La regla (ESTUDIO.md, «Fútbol: la regla y el pago anticipado»): apostar al 1 o al 2 en bet365 cuando Betfair Exchange
+sin margen, más lo que añade el pago anticipado (bet365 da por ganada la apuesta si el equipo se pone dos goles por
+delante, aunque luego no gane), ve al menos un 3 % de ventaja, con los filtros de las ganadoras de la NBA (cuota de
+1,30 a 5; Betfair y bet365 sin margen a menos de 12 puntos). En el backtest (8 ligas, 2024-25 a 2026-27) batió al
+cierre un +3,9 % de media en 700 apuestas (intervalo del 95 %: +3,2 % a +4,6 %); sin la oferta, −4,0 %: toda la
+ventaja es la oferta. Por eso entra como apuesta de prueba («Para explorar», con el mínimo) y el registro de señales
+mide su CLV.
+
+- `refresh`: cuotas 1X2 de bet365 y de Betfair, como mucho una vez al día (UTC) y solo si ESPN (gratis) dice que hay
+  partidos en las próximas horas y quedan peticiones para la NBA el resto del mes. Se guardan en docs/futbol.json,
+  que también dice qué partidos hay que liquidar.
+- `rows`: las cuotas de los partidos por empezar, con las columnas de las de la NBA (`value.evaluate`).
+- `update_results`: goles (ESPN) y cuotas de cierre de bet365 (historial de OddsPapi, gratis) de los partidos ya
+  terminados, en docs/resultados.json, para que la página liquide sola y mida el CLV.
+
+docs/futbol.json: {"generado": ISO UTC de la última petición, "casa", "referencia",
+                   "partidos": [{fixture_id, torneo, liga, inicio_utc, p1, p2, local, visitante, enlace, visto,
+                                 casa: {outcomeId: cuota}, ref: {outcomeId: cuota}}, ...]}  # uno por línea
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import requests
+
+from .futbol import ESPN, _rows, leads, name_score, parse_goals
+from .oddspapi import OddsPapiError
+from .probability import devig, expected_value, kelly
+from .value import BOOK_MAX_OVERROUND, LOCAL_TZ, REF_MAX_OVERROUND, market_prices, pick_id
+
+FILE = "futbol.json"
+MARKET = "101"                                 # «Full Time Result» de OddsPapi: el 1X2 a 90 minutos
+SIDES = {"101": "1", "102": "X", "103": "2"}   # outcomeId -> resultado
+MARKET_NAME = "Resultado final"
+# Id de torneo en OddsPapi (el de Sportradar) -> (nombre, liga en ESPN)
+LEAGUES = {17: ("Premier League", "eng.1"), 8: ("LaLiga", "esp.1"), 23: ("Serie A", "ita.1"),
+           35: ("Bundesliga", "ger.1"), 34: ("Ligue 1", "fra.1")}
+REF_CHUNK = 3        # Betfair: ligas por petición (3 a la vez funcionó en el sondeo; más no se ha probado)
+NBA_PER_DAY = 6      # peticiones de la NBA al día (dos informes y los cierres): se reservan las del resto del mes
+KEEP_AHEAD = pd.Timedelta(hours=12)      # se guardan los partidos hasta 12 h más allá del horizonte del informe
+WINDOW = pd.Timedelta(days=21)           # partidos jugados que se guardan para liquidar (como resultados.json)
+END_AFTER = pd.Timedelta(hours=2, minutes=15)  # un partido, con el descanso, dura unas dos horas
+MATCH_SLACK = pd.Timedelta(hours=6)      # diferencia máxima de hora de inicio entre OddsPapi y ESPN
+GAME_PREFIX = "fut:"                     # clave de los partidos de fútbol en resultados.json
+LEAD = 2                                 # goles de ventaja del pago anticipado
+MAX_CLOSING_PER_RUN = 60                 # /historical-odds tarda 5,1 s por llamada
+EMPTY_RETRY_S = 24 * 3600
+# Pago anticipado: P(ponerse dos goles por delante y no ganar) según la probabilidad de ganar. Tabla de ESTUDIO.md
+# (21.628 partidos de 8 ligas, de 2019-20 a 2026-27, con el cierre sin margen), en el centro de cada tramo de 10
+# puntos; el de 90-100 % (43 partidos) no entra. Fuera de los extremos se toma el valor del extremo.
+OFFER_P = (0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85)
+OFFER_X = (0.0216, 0.0209, 0.0192, 0.0175, 0.0186, 0.0161, 0.0207, 0.0121, 0.0128)
+
+
+def offer_extra(p: float) -> float:
+    """Lo que el pago anticipado añade a la probabilidad de cobrar una apuesta al 1 o al 2 que gana con prob. `p`."""
+    return float(np.interp(p, OFFER_P, OFFER_X))
+
+
+def _iso(ts) -> str:
+    return pd.Timestamp(ts).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _utc_day(ts) -> object:
+    return pd.Timestamp(ts).tz_convert("UTC").date()
+
+
+def _int(x) -> int | None:
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+# ------------------------------------------------------------------------------------------------ docs/futbol.json
+def load(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {"generado": data.get("generado"), "casa": data.get("casa"), "referencia": data.get("referencia"),
+            "partidos": [f for f in data.get("partidos") or [] if isinstance(f, dict) and f.get("fixture_id")]}
+
+
+def save(path: Path, snap: dict) -> Path:
+    """Un partido por línea, por hora de inicio (los diffs de git se leen bien)."""
+    items = sorted(snap["partidos"], key=lambda f: (f["inicio_utc"], str(f["fixture_id"])))
+    body = ",\n".join(json.dumps(f, ensure_ascii=False, separators=(",", ":"), sort_keys=True) for f in items)
+    head = json.dumps({k: snap.get(k) for k in ("generado", "casa", "referencia")}, ensure_ascii=False,
+                      separators=(",", ":"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(head[:-1] + f',"partidos":[\n{body}\n]}}\n', encoding="utf-8")
+    return path
+
+
+def fixture_ids(snap: dict, since: pd.Timestamp | None = None) -> set[str]:
+    """Ids de los partidos de `snap` (que empiezan desde `since`, si se da)."""
+    return {str(f["fixture_id"]) for f in snap["partidos"]
+            if since is None or pd.Timestamp(f["inicio_utc"]) >= since}
+
+
+# ------------------------------------------------------------------------------------------------------ cuotas
+def _espn(get, slug: str, dates: str) -> list[dict]:
+    resp = get(ESPN.format(slug=slug), params={"dates": dates, "limit": 1000}, timeout=30,
+               headers={"User-Agent": "Mozilla/5.0"})
+    resp.raise_for_status()
+    return resp.json().get("events") or []
+
+
+def upcoming(now: pd.Timestamp, hours: float, get=None, log=print) -> dict[int, int | None]:
+    """Partidos de cada liga que empiezan en las próximas `hours` horas según ESPN (gratis); None si ESPN no responde
+    para esa liga."""
+    get = get or requests.get
+    end = now + pd.Timedelta(hours=hours)
+    dates = f"{now:%Y%m%d}-{end:%Y%m%d}"
+    out: dict[int, int | None] = {}
+    for tid, (_, slug) in LEAGUES.items():
+        try:
+            events = _espn(get, slug, dates)
+        except (requests.RequestException, ValueError) as exc:
+            log(f"[aviso] ESPN {slug}: {exc}")
+            out[tid] = None
+            continue
+        n = 0
+        for e in events:
+            start = pd.to_datetime(e.get("date"), utc=True, errors="coerce")
+            state = ((e.get("status") or {}).get("type") or {}).get("state")
+            n += bool(pd.notna(start) and now < start <= end and state in (None, "pre"))
+        out[tid] = n
+    return out
+
+
+def nba_reserve(now: pd.Timestamp) -> int:
+    """Peticiones que necesita la NBA el resto del mes, hoy incluido (el plan gratuito se cuenta por mes)."""
+    last = (now.normalize() + pd.offsets.MonthEnd(0)).day
+    return NBA_PER_DAY * (last - now.day + 1)
+
+
+def _prices(f: dict, slug: str) -> dict[str, float] | None:
+    """Las tres cuotas 1X2 activas de una casa en un partido de /odds-by-tournaments, o None."""
+    book = (f.get("bookmakerOdds") or {}).get(slug) or {}
+    if book.get("suspended") or book.get("bookmakerIsActive") is False:
+        return None
+    market = (book.get("markets") or {}).get(MARKET)
+    if not market or not market.get("marketActive", True):
+        return None
+    prices = market_prices(market, "0")
+    return prices if set(prices) == set(SIDES) else None
+
+
+def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, now: pd.Timestamp,
+          until: pd.Timestamp) -> int:
+    """Añade o actualiza en `snap` los partidos por empezar (hasta `until`) con las cuotas 1X2 de las dos casas, y
+    quita los de hace más de WINDOW. Devuelve cuántos partidos tienen cuotas nuevas."""
+    ex = {str(f.get("fixtureId")): f for f in exch}
+    by_id = {str(f["fixture_id"]): f for f in snap["partidos"]}
+    n = 0
+    for f in book:
+        fid, tid = str(f.get("fixtureId") or ""), _int(f.get("tournamentId"))
+        start = pd.to_datetime(f.get("startTime"), utc=True, errors="coerce")
+        if not fid or tid not in LEAGUES or pd.isna(start) or not now < start <= until:
+            continue
+        if f.get("participant1Id") is None or f.get("participant2Id") is None:
+            continue
+        b, x = _prices(f, bet), _prices(ex.get(fid) or {}, ref)
+        if b is None or x is None:
+            continue
+        by_id[fid] = {**by_id.get(fid, {}), "fixture_id": fid, "torneo": tid, "liga": LEAGUES[tid][0],
+                      "inicio_utc": _iso(start), "p1": f["participant1Id"], "p2": f["participant2Id"],
+                      "local": f.get("participant1Name") or "", "visitante": f.get("participant2Name") or "",
+                      "enlace": ((f.get("bookmakerOdds") or {}).get(bet) or {}).get("fixturePath") or "",
+                      "visto": _iso(now), "casa": b, "ref": x}
+        n += 1
+    snap["partidos"] = [f for f in by_id.values() if pd.Timestamp(f["inicio_utc"]) >= now - WINDOW]
+    snap.update(generado=_iso(now), casa=bet, referencia=ref)
+    return n
+
+
+def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, ref_wanted: str, log=print,
+            get=None) -> dict:
+    """docs/futbol.json al día. Pide las cuotas 1X2 de bet365 y de Betfair de las ligas con partidos en las próximas
+    `hours` horas si hoy (día UTC) aún no se han pedido y caben en el presupuesto del mes sin tocar la reserva de la
+    NBA: 1 petición de bet365 y 1 de Betfair por cada REF_CHUNK ligas (3 con las cinco). Devuelve el contenido."""
+    snap = load(path)
+    if snap["generado"] and _utc_day(snap["generado"]) == _utc_day(now):
+        log(f"Fútbol: se usan las cuotas pedidas hoy a las {pd.Timestamp(snap['generado']).tz_convert(LOCAL_TZ):%H:%M}")
+        return snap
+    ahead = upcoming(now, hours, get, log)
+    leagues = [t for t, n in ahead.items() if n is None or n > 0]
+    if not leagues:
+        log(f"Fútbol: ningún partido de las cinco grandes ligas en las próximas {hours:.0f} h; no se piden cuotas")
+        return snap
+    need = 1 + math.ceil(len(leagues) / REF_CHUNK)
+    try:
+        used, limit = api.usage()
+        cap = min(api.monthly_budget, limit or api.monthly_budget)
+        reserve = nba_reserve(now)
+        if used + need + reserve > cap:
+            log(f"[aviso] Fútbol: hoy no se piden cuotas. Van {used} peticiones de {cap} este mes y la NBA necesita "
+                f"unas {reserve} hasta fin de mes; el fútbol gastaría {need}")
+            return snap
+        bet, ref = api.resolve_bookmaker(bet_wanted), api.resolve_bookmaker(ref_wanted)
+        if not bet or not ref:
+            log("[aviso] Fútbol: bet365 o Betfair no están en el plan de OddsPapi")
+            return snap
+        book = api.odds_by_tournaments(leagues, bet)
+    except (OddsPapiError, requests.RequestException) as exc:
+        log(f"[aviso] Fútbol: sin cuotas de bet365 ({exc})")
+        return snap
+    exch: list[dict] = []
+    for i in range(0, len(leagues), REF_CHUNK):
+        part = leagues[i:i + REF_CHUNK]
+        try:
+            exch += api.odds_by_tournaments(part, ref)
+        except (OddsPapiError, requests.RequestException) as exc:
+            log(f"[aviso] Fútbol: sin cuotas de Betfair de las ligas {part} ({exc})")
+    n = merge(snap, _rows(book), _rows(exch), bet, ref, now, now + pd.Timedelta(hours=hours) + KEEP_AHEAD)
+    save(path, snap)
+    try:
+        spent = f"; van {api.usage()[0]} peticiones de {cap} este mes"
+    except (OddsPapiError, requests.RequestException):
+        spent = ""
+    names = ", ".join(LEAGUES[t][0] for t in leagues)
+    log(f"Fútbol: {n} partidos con cuotas 1X2 de {bet} y {ref} ({names}){spent}")
+    return snap
+
+
+def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: float,
+         kelly_fraction: float) -> pd.DataFrame:
+    """Las cuotas 1X2 de los partidos que empiezan en las próximas `hours` horas, de las pedidas hoy, con las columnas
+    de `value.evaluate` (más `deporte`, `liga`, `suma_ref`, `suma_casa` y `cuotas_de`). La probabilidad es la de
+    Betfair sin margen; `p_extra`, lo que añade el pago anticipado al 1 y al 2 (si `offer`)."""
+    gen = snap.get("generado")
+    if not gen or _utc_day(gen) != _utc_day(now):
+        return pd.DataFrame()
+    end = now + pd.Timedelta(hours=hours)
+    bet, ref = snap.get("casa") or "bet365", snap.get("referencia") or "betfair-ex"
+    order = list(SIDES)
+    out = []
+    for f in snap["partidos"]:
+        start = pd.Timestamp(f["inicio_utc"])
+        b, x = f.get("casa") or {}, f.get("ref") or {}
+        if f.get("visto") != gen or not now < start <= end or set(b) != set(SIDES) or set(x) != set(SIDES):
+            continue
+        s_ref, s_book = sum(1 / x[o] for o in order), sum(1 / b[o] for o in order)
+        if not 0.98 <= s_ref <= REF_MAX_OVERROUND:
+            continue  # Betfair sin liquidez en este partido: su precio no sirve de referencia
+        p_ref = dict(zip(order, devig([x[o] for o in order])))
+        p_book = dict(zip(order, devig([b[o] for o in order]))) if 0.98 <= s_book <= BOOK_MAX_OVERROUND else {}
+        names = {"1": f["local"], "X": "Empate", "2": f["visitante"]}
+        for oid, side in SIDES.items():
+            price, p = float(b[oid]), p_ref[oid]
+            extra = offer_extra(p) if offer and side != "X" else 0.0
+            p_paid = min(p + extra, 1.0)
+            info = {"kind": "1x2", "deporte": "futbol", "period": "game", "ot": False, "line": 0.0, "outcome": side,
+                    "home": f["p1"], "away": f["p2"]}
+            if side != "X":
+                info["team"] = f["p1"] if side == "1" else f["p2"]
+            if extra:
+                info["early2"] = True
+            out.append({
+                "inicio": start.tz_convert(LOCAL_TZ).strftime("%d/%m %H:%M"),
+                "partido": f"{f['local']} – {f['visitante']}",
+                "mercado": MARKET_NAME, "seleccion": names[side], "cuota": price, "p_modelo": None, "p_ref": p,
+                "p": p, "p_push": 0.0, "p_extra": p_paid - p, "cuota_justa": 1 / p_paid,
+                "EV": expected_value(p_paid, 0.0, price),
+                "stake": round(bankroll * kelly_fraction * kelly(p_paid, 0.0, price), 2), "fuente": "ref",
+                "casa_ref": ref, "cuota_ref": float(x[oid]), "cuota_ref_otra": None, "cuota_otra": None,
+                "suma_ref": round(s_ref, 4), "suma_casa": round(s_book, 4), "ref_fiable": "sharp",
+                "p_casa": p_book.get(oid), "aviso": "", "contexto": "", "link": f.get("enlace") or "",
+                "id": pick_id(f["fixture_id"], MARKET, oid, "0"), "bookmaker": bet, "fixture_id": f["fixture_id"],
+                "market_id": MARKET, "outcome_id": oid, "player_key": "0", "game_id": GAME_PREFIX + f["fixture_id"],
+                "inicio_utc": start.isoformat(), "liquidacion": json.dumps(info), "deporte": "futbol",
+                "liga": f.get("liga") or "", "cuotas_de": gen,
+            })
+    return pd.DataFrame(out)
+
+
+# ------------------------------------------------------------------------------------------ resultados y cierre
+def _finished(snap: dict, now: pd.Timestamp) -> list[dict]:
+    return [f for f in snap["partidos"] if now - WINDOW <= pd.Timestamp(f["inicio_utc"]) <= now - END_AFTER]
+
+
+def match_event(f: dict, events: list[dict]) -> tuple[dict, bool] | None:
+    """El partido de ESPN de `f`: misma hora de inicio (± MATCH_SLACK) y los nombres más parecidos, en el orden de
+    OddsPapi o al revés (True si ESPN da como local a participant2). None si no hay uno claro."""
+    start = pd.Timestamp(f["inicio_utc"])
+    scored = []
+    for n, e in enumerate(events):
+        if abs(e["_inicio"] - start) > MATCH_SLACK:
+            continue
+        same = (name_score(f["local"], e["local"], e["local_corto"])
+                + name_score(f["visitante"], e["visitante"], e["visitante_corto"])) / 2
+        swap = (name_score(f["local"], e["visitante"], e["visitante_corto"])
+                + name_score(f["visitante"], e["local"], e["local_corto"])) / 2
+        scored += [(same, n, False), (swap, n, True)]
+    if not scored:
+        return None
+    best, n, swapped = max(scored)
+    rival = max((s for s, m, _ in scored if m != n), default=0.0)
+    alone = all(m == n for _, m, _ in scored)
+    if best - rival >= 0.1 and (best >= 0.5 or (alone and best >= 0.3)):
+        return events[n], swapped
+    return None
+
+
+def result_entry(f: dict, event: dict, swapped: bool) -> dict:
+    """Entrada de resultados.json: goles y máxima ventaja de cada equipo, por id de participante de OddsPapi (los de
+    `liquidacion`). Sin la secuencia de goles no hay `max_lead` y el pago anticipado se marca a mano."""
+    g1, g2 = (event["gv"], event["gl"]) if swapped else (event["gl"], event["gv"])
+    k1, k2 = str(f["p1"]), str(f["p2"])
+    out = {"inicio_utc": pd.Timestamp(f["inicio_utc"]).isoformat(), "deporte": "futbol", "pts": {k1: g1, k2: g2}}
+    if event.get("goles") is not None:
+        home, away = leads(event["goles"])
+        l1, l2 = (away, home) if swapped else (home, away)
+        out["max_lead"] = {k1: int(l1), k2: int(l2)}
+    return out
+
+
+def _results(data: dict, done: list[dict], get, log) -> None:
+    todo = [f for f in done if GAME_PREFIX + str(f["fixture_id"]) not in data["partidos"]]
+    by_league: dict[int, list[dict]] = {}
+    for f in todo:
+        by_league.setdefault(f["torneo"], []).append(f)
+    found = 0
+    for tid, fs in by_league.items():
+        if tid not in LEAGUES:
+            continue
+        slug = LEAGUES[tid][1]
+        starts = [pd.Timestamp(f["inicio_utc"]) for f in fs]
+        dates = f"{min(starts) - pd.Timedelta(days=1):%Y%m%d}-{max(starts) + pd.Timedelta(days=1):%Y%m%d}"
+        try:
+            raw = _espn(get, slug, dates)
+        except (requests.RequestException, ValueError) as exc:
+            log(f"[aviso] ESPN {slug}: sin resultados de fútbol ({exc}); se reintentará")
+            continue
+        events = []
+        for e in raw:
+            g = parse_goals(e)
+            start = pd.to_datetime(e.get("date"), utc=True, errors="coerce")
+            if g and pd.notna(start):
+                events.append({**g, "_inicio": start})
+        for f in fs:
+            m = match_event(f, events)
+            if m is not None:
+                data["partidos"][GAME_PREFIX + str(f["fixture_id"])] = result_entry(f, *m)
+                found += 1
+    if todo:
+        log(f"Fútbol: {found} de {len(todo)} partidos terminados con resultado de ESPN")
+
+
+def _closing(data: dict, done: list[dict], api, store, books: list[str], log) -> None:
+    from .cloud import closing_prices  # cloud importa este módulo
+
+    have = {k.split("|", 1)[0] for k in data["cierre"]}
+    todo = [f for f in done if str(f["fixture_id"]) not in have
+            and store.cache_get(f"cierre:vacio:{f['fixture_id']}", EMPTY_RETRY_S) is None]
+    todo = sorted(todo, key=lambda f: f["inicio_utc"], reverse=True)[:MAX_CLOSING_PER_RUN]
+    n = 0
+    for f in todo:
+        fid, start = str(f["fixture_id"]), pd.Timestamp(f["inicio_utc"])
+        prices: dict[str, float] = {}
+        try:
+            for slug in books:
+                prices = closing_prices(api.price_history(fid, slug), {MARKET}, start)
+                if len(prices) == len(SIDES):
+                    break
+        except (OddsPapiError, requests.RequestException) as exc:
+            log(f"[aviso] OddsPapi: historial de {fid} no disponible ({exc}); se reintentará en la próxima ejecución")
+            return
+        if len(prices) == len(SIDES):  # sin las tres no se puede quitar el margen
+            data["cierre"].update({f"{fid}|{k}": v for k, v in prices.items()})
+            n += 1
+        else:
+            store.cache_put(f"cierre:vacio:{fid}", True)
+    if todo:
+        log(f"Fútbol: cuotas de cierre de {n} de {len(todo)} partidos")
+
+
+def update_results(data: dict, snap: dict, now: pd.Timestamp, api, store, books: list[str], log=print,
+                   get=None) -> None:
+    """Completa `data` (resultados.json) con los partidos de fútbol de `snap` ya terminados: resultado y máxima
+    ventaja de cada equipo (clave fut:<fixture_id>) y cuotas de cierre de bet365 del 1X2 ("cierre")."""
+    done = _finished(snap, now)
+    if not done:
+        return
+    _results(data, done, get or requests.get, log)
+    _closing(data, done, api, store, books, log)

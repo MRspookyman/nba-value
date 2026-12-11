@@ -117,3 +117,32 @@ def test_fixture_without_history_is_not_requested_again_the_same_day(env, monkey
 
 def test_closing_price_ignores_quarter_markets_and_suspended_or_live_prices():
     assert cloud.closing_prices(HISTORY, cloud.game_markets(CATALOG), START) == {"101|1": 1.85}
+
+
+def test_football_results_and_closing_odds_live_next_to_the_nba(env, monkeypatch):
+    """Los partidos de docs/futbol.json: su resultado (clave fut:) y su cierre, que la poda de la NBA no borra."""
+    from nbavalue import futbol_diario
+
+    cfg, path, api = env
+    monkeypatch.setattr(cloud.nba_data, "game_results", lambda cfg, since: {})
+    start = NOW - pd.Timedelta(days=1)
+    futbol_diario.save(path.with_name(futbol_diario.FILE), {"generado": None, "partidos": [
+        {"fixture_id": "fb1", "torneo": 17, "inicio_utc": futbol_diario._iso(start), "p1": 7, "p2": 8,
+         "local": "Arsenal", "visitante": "Chelsea"}]})
+    data = json.loads(path.read_text())
+    data["cierre"].update({"fb1|101|101": 2.0, "fb1|101|102": 3.5, "fb1|101|103": 4.0})
+    path.write_text(json.dumps(data))
+    team = lambda side, name, score: {"homeAway": side, "score": score,  # noqa: E731
+                                      "team": {"id": side, "displayName": name, "shortDisplayName": name}}
+    event = {"date": start.strftime("%Y-%m-%dT%H:%MZ"), "competitions": [{
+        "status": {"type": {"completed": True}},
+        "competitors": [team("home", "Arsenal", "2"), team("away", "Chelsea", "1")],
+        "details": [{"scoringPlay": True, "team": {"id": t}} for t in ("away", "home", "home")]}]}
+    monkeypatch.setattr(futbol_diario, "_espn", lambda get, slug, dates: [event] if slug == "eng.1" else [])
+
+    out = cloud.update(cfg, path, NOW, log=lambda _: None)
+    assert {"fb1|101|101", "fb1|101|102", "fb1|101|103"} <= set(out["cierre"])
+    assert "f_old|101|1" not in out["cierre"]                            # la poda de la NBA sigue igual
+    assert out["partidos"]["fut:fb1"] == {"inicio_utc": start.isoformat(), "deporte": "futbol",
+                                          "pts": {"7": 2, "8": 1}, "max_lead": {"7": 1, "8": 1}}
+    assert ("fb1", "bet365.es") not in api.calls                         # ya tenía cierre

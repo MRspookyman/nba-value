@@ -259,7 +259,12 @@ A cuota 4 eso suma unos 7 puntos de ventaja; a cuota 2, unos 3,5. La regla con l
 - **Que bet365.es te muestre la oferta:** en esas ligas y en el mercado «Resultado final». También hay que ver con qué condiciones; la +20 de la NBA exige sencilla, antes del partido y sin *cash out*.
 - **Que la oferta siga:** toda la ventaja sale de la oferta, porque sin ella la cuota pierde un 4 %. Si bet365 la retira o la cambia, desaparece.
 
-El paso siguiente sería añadir el fútbol al informe diario como «Para explorar», con el importe mínimo, y medirlo en el registro de señales.
+**5. En el informe diario (11 de diciembre de 2026).** El fútbol entra como «Para explorar», con el importe mínimo (`nbavalue/futbol_diario.py`, ver el README):
+
+- **Cuotas:** las de bet365.es y Betfair se piden como mucho una vez al día y solo de las ligas que juegan en las próximas 36 horas. Antes de pedirlas, se deja para la NBA una reserva de 6 peticiones por cada día que queda del mes.
+- **Selección:** la regla del backtest. Betfair sin margen con los tres resultados, más la tabla del pago anticipado, ve al menos un 3 % frente a bet365, con los filtros de las ganadoras. Como mucho 4 al día, una por partido.
+- **Medida:** la banda de 1–3 % va al registro de señales. Allí se mide el CLV de todas, con el cierre de bet365 de los tres resultados. Pasaría a ganadora con 50 partidos y todo el intervalo del CLV por encima de 0.
+- **Pendiente:** comprobar en bet365.es que los partidos muestran «Pago anticipado» y con qué condiciones. Si no está, `FUTBOL_PAGO_ANTICIPADO=0` o `FUTBOL=0` en el workflow.
 
 ## 2. Plan
 
@@ -274,8 +279,10 @@ El paso siguiente sería añadir el fútbol al informe diario como «Para explor
 | `KELLY_FRACTION` | `0.5` | Riesgo alto pero acotado (antes era `1.0`) |
 | `MIN_STAKE` | `0.10` | Mínimo de bet365.es |
 | `EARLY_PAYOUT_UNTIL` | `2026-12-31` | Te aparece la oferta; si bet365 la renueva, cambia la fecha; si desaparece, déjalo vacío |
+| `FUTBOL` | `1` | 1X2 de las cinco grandes ligas como «Para explorar» |
+| `FUTBOL_PAGO_ANTICIPADO` | `1` | Suma el «Pago anticipado» de bet365 (dos goles de ventaja); sin él no hay ventaja: `0` si bet365 lo quita |
 
-Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en invierno), sin tu PC. Gasta unas 125 peticiones al mes de las 250 del plan gratuito. La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
+Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en invierno), sin tu PC. La NBA gasta unas 150–170 peticiones al mes y el fútbol unas 50, de las 250 del plan gratuito (el tope del programa es 240). La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
 
 ### Rutina (hacia las 18:17 y las 23:17)
 
@@ -287,7 +294,8 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
    - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así;
    - si ha subido mucho, desconfía: suele ser una noticia que Betfair ya ha descontado;
-   - si la página avisa de que las cuotas tienen más de 3 h, lanza antes una ejecución nueva con el enlace del aviso (gasta 2 peticiones de las 240 del mes).
+   - si la página avisa de que las cuotas tienen más de 3 h, lanza antes una ejecución nueva con el enlace del aviso (gasta 2 peticiones de las 240 del mes);
+   - en el fútbol, apuesta solo si el partido muestra «Pago anticipado». Sus cuotas son de la primera ejecución del día (una nueva no las renueva): compara con la mínima.
 3. Pulsa **Ya la he apostado** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*. Las pruebas se guardan aparte y no cuentan en la validación de las ganadoras.
 4. No hagas nada más. La liquidación (incluida la oferta +20), el CLV y las pausas se calculan en la página con los resultados que publica la nube.
 
