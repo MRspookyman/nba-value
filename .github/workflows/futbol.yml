@@ -1,0 +1,57 @@
+# Estudio de fútbol: ¿funciona la regla de las ganadoras (Betfair Exchange sin margen frente a bet365) en las ligas
+# europeas? El backtest usa los CSV gratuitos de football-data.co.uk y no gasta peticiones de OddsPapi. El sondeo de
+# OddsPapi (qué ligas tienen ahora bet365.es y Betfair, y sus señales) gasta unas 5: solo se hace si se pide al
+# lanzarlo a mano o si el mensaje del commit lleva [oddspapi]. El informe sale en la página de la ejecución y se
+# descarga como artefacto "futbol".
+name: futbol
+on:
+  workflow_dispatch:
+    inputs:
+      oddspapi:
+        description: "Sondear también OddsPapi (unas 5 peticiones del mes)"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "nbavalue/futbol.py"
+      - ".github/workflows/futbol.yml"
+permissions:
+  contents: read
+jobs:
+  futbol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -q -r requirements.txt
+      - name: Caché de los CSV ya descargados
+        uses: actions/cache/restore@v4
+        with:
+          path: data_futbol/futbol
+          key: futbol-${{ github.run_id }}
+          restore-keys: futbol-
+      - name: Estudio
+        env:
+          DATA_DIR: data_futbol
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          REF_BOOKMAKER: betfair-ex
+          MONTHLY_REQUEST_BUDGET: "240"
+          PYTHONIOENCODING: utf-8
+          TZ: Europe/Madrid
+          SONDEO: ${{ inputs.oddspapi || contains(github.event.head_commit.message, '[oddspapi]') }}
+        run: |
+          if [ "$SONDEO" = "true" ]; then python -m nbavalue futbol --oddspapi; else python -m nbavalue futbol; fi
+          cat reports/futbol_*.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Guardar la caché
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data_futbol/futbol
+          key: futbol-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: futbol
+          path: reports/futbol_*

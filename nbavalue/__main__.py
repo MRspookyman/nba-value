@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import cloud, nba_data, signals
+from . import cloud, futbol, nba_data, signals
 from .config import Config, load_config
 from .context import TeamContext
 from .html_report import write_app_files, write_bets_page, write_html
@@ -425,6 +425,21 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     print(backtest_cuotas.strategies(rows).round(3).to_string(index=False))
 
 
+def cmd_futbol(cfg: Config, args) -> None:
+    """Estudio de fútbol: backtest gratuito con football-data.co.uk y, con --oddspapi, sondeo de las ligas en OddsPapi
+    (unas 5 peticiones). Escribe reports/futbol_*.md y los imprime."""
+    leagues = args.ligas or list(futbol.LEAGUES)
+    paths = futbol.download(cfg.data_dir / "futbol", leagues, args.temporadas or futbol.SEASONS)
+    text = futbol.backtest_report(futbol.load(paths))
+    (cfg.reports_dir / "futbol_backtest.md").write_text(text, encoding="utf-8")
+    print(text)
+    if args.oddspapi:
+        api = OddsPapi(cfg.oddspapi_key, Store(cfg.data_dir / "nbavalue.sqlite"), cfg.monthly_budget)
+        text = futbol.discover(api, cfg.bet_bookmaker, cfg.ref_bookmaker.split(",")[0].strip())
+        (cfg.reports_dir / "futbol_oddspapi.md").write_text(text, encoding="utf-8")
+        print(text)
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -467,6 +482,11 @@ def main() -> None:
     bo.add_argument("--no-fetch", action="store_true", help="Usa solo el historial ya descargado")
     bo.add_argument("--refresh", action="store_true", help="Vuelve a descargar estadísticas NBA")
 
+    fb = sub.add_parser("futbol", help="Estudio: la regla de Betfair frente a bet365 en las ligas de fútbol")
+    fb.add_argument("--ligas", nargs="+", choices=list(futbol.LEAGUES), help="Códigos de football-data.co.uk")
+    fb.add_argument("--temporadas", nargs="+", help="Temporadas, p. ej. 2425 2526")
+    fb.add_argument("--oddspapi", action="store_true", help="Sondea también OddsPapi (unas 5 peticiones)")
+
     args = ap.parse_args()
     cfg = load_config()
     if getattr(args, "hours", None) is None:
@@ -474,7 +494,7 @@ def main() -> None:
     try:
         {"report": cmd_report, "predict": cmd_predict, "ratings": cmd_ratings, "account": cmd_account,
          "show": cmd_show, "daily": cmd_daily,
-         "backtest": cmd_backtest, "backtest-cuotas": cmd_backtest_odds}[args.cmd](cfg, args)
+         "backtest": cmd_backtest, "backtest-cuotas": cmd_backtest_odds, "futbol": cmd_futbol}[args.cmd](cfg, args)
     except OddsPapiError as exc:
         sys.exit(f"Error OddsPapi: {exc}")
 
