@@ -15,6 +15,8 @@ Todo funciona con recursos gratuitos y **nada se ejecuta ni se instala en tu ord
 
 GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/** (página del día) y **https://mrspookyman.github.io/nba-value/apuestas.html** (tus apuestas), para verlo desde el móvil.
 
+**Como app en el móvil:** en Android (Chrome), botón **Instalar en el móvil** al final de «Hoy» o menú ⋮ → «Instalar aplicación»; en iPhone (Safari), Compartir → «Añadir a pantalla de inicio». Se abre a pantalla completa y, sin conexión, enseña lo último que se cargó (`docs/manifest.webmanifest`, `docs/sw.js` y `docs/icons/`).
+
 ## Ejecución diaria en la nube
 
 El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:17 y 22:17 UTC** (18:17 y 23:17 en Madrid en invierno; 19:17 y 0:17 con el horario de verano) y cuando lo lanzas a mano desde *Actions*. Va en el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones programadas (el 10/12 se saltó las dos). En cada ejecución:
@@ -62,7 +64,7 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
   - prórroga incluida o no, según el mercado (sin prórroga = suma de los cuatro cuartos);
   - ganador empatado a tiempo reglamentario, push en líneas enteras de hándicap o total: devuelta;
   - ganador con la oferta +20 activa: si se pierde, se mira la ventaja máxima del equipo en la jugada a jugada y se da por ganada si llegó a +20.
-  Los mercados que no se saben liquidar (props, cuartos, primera canasta) se liquidan a mano en la propia página.
+  Los mercados que no se saben liquidar (props, cuartos, primera canasta) se marcan a mano en la propia página cuando el partido ya ha podido acabar (2 h 30 min después del inicio); también las automáticas si el resultado tarda más de 4 horas. Marcar o borrar se puede deshacer en el aviso que aparece abajo, y una apuesta borrada no vuelve al importar una copia antigua.
 - **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los dos lados de cada mercado de ganador, hándicap y total de partido completo. La página les quita el margen y calcula **CLV = probabilidad de cierre sin margen × tu cuota − 1**, más la oferta +20 si la tenía. Comparar las cuotas tal cual (tu cuota / cierre − 1) inflaría el CLV con todo el margen de bet365, unos 4–6 puntos. Sin el otro lado del mercado, el CLV de esa apuesta queda en blanco.
 - **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo (ganadoras frente al resto) y, con 5 o más apuestas terminadas, por mercado.
 - `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.

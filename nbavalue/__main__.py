@@ -14,7 +14,7 @@ import pandas as pd
 from . import cloud, nba_data
 from .config import Config, load_config
 from .context import TeamContext
-from .html_report import write_bets_page, write_html
+from .html_report import write_app_files, write_bets_page, write_html
 from .injuries import build_injuries, fetch_injuries
 from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
 from .matchup import MatchupStats
@@ -315,6 +315,7 @@ def cmd_daily(cfg: Config, args) -> None:
     site.mkdir(exist_ok=True)
     shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
     write_bets_page(site / "apuestas.html")
+    write_app_files(site)
     cloud.update(cfg, site / "resultados.json")
     (site / ".nojekyll").touch()
     print(f"Página lista en {site}/")
