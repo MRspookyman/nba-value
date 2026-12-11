@@ -14,6 +14,7 @@ import pandas as pd
 
 from .injuries import Injury, team_impact
 from .injuries import OWN_SHARE as INJURY_OWN_SHARE
+from .context import TeamContext
 from .lineup import Lineups, blend_margin
 from .markets import PERIOD_FRACTION, MarketSpec, classify
 from .matchup import MatchupStats
@@ -287,6 +288,16 @@ def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
     return dict(zip(prices.keys(), fair))
 
 
+def market_prices(market: dict | None, player_key: str) -> dict[str, float]:
+    """{outcomeId: cuota} activas de un mercado (sin quitar el margen)."""
+    out = {}
+    for oid, oc in ((market or {}).get("outcomes") or {}).items():
+        pl = (oc.get("players") or {}).get(player_key)
+        if pl and pl.get("active") and pl.get("price", 0) > FILLER_PRICE:
+            out[str(oid)] = float(pl["price"])
+    return out
+
+
 def check_spread_sign(fixtures: list[dict], slug: str, markets: dict[str, dict]) -> tuple[int, int, int]:
     """Comprueba con el favorito del moneyline qué lado lleva el hándicap del catálogo.
 
@@ -384,6 +395,7 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         if spec is not None and spec.stat in STAT_COLUMNS:
                             scale, context = _player_context(pid, spec.stat, team_ids, players, matchup)
                     fair, fair_src, fair_book, ref_check = None, "casa", bet_slug, ""
+                    ref_prices: dict[str, float] = {}
                     book_fair = fair_prob(book_markets, mid, oid, pkey, outcome, cat, markets, ou_index,
                                           BOOK_MAX_OVERROUND)
                     for slug, rm in ref_markets:
@@ -398,6 +410,8 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         else:
                             ref_check = "sharp"
                         fair, fair_src, fair_book = cand, "ref", slug
+                        if not (cat.get("playerProp") and _LADDER_RE.match(outcome)):  # la escalera usa otro mercado
+                            ref_prices = market_prices(rm.get(mid), pkey)
                         break
                     if fair is None:
                         fair = book_fair
@@ -418,6 +432,12 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         stats.counts["sin modelo ni referencia"] += 1
                         continue
                     row["casa_ref"] = fair_book if fair is not None else ""
+                    # Cuotas de la referencia (esta selección y la contraria) para enseñar el cálculo en la página
+                    row["cuota_ref"] = ref_prices.get(oid)
+                    row["cuota_ref_otra"] = next((v for k, v in ref_prices.items() if k != oid), None) \
+                        if len(ref_prices) == 2 else None
+                    own = market_prices(mk, pkey)
+                    row["cuota_otra"] = next((v for k, v in own.items() if k != oid), None) if len(own) == 2 else None
                     row["ref_fiable"] = ref_check if row["fuente"] in ("ref", "modelo+ref") else ""
                     row["p_casa"] = book_fair
                     row["aviso"] = warning
@@ -566,8 +586,9 @@ def _selection_label(ctx: GameContext, cat: dict, spec: MarketSpec | None, outco
 
 
 def game_cards(ctxs: dict[str, GameContext], teams: pd.DataFrame, model: TeamModel,
-               matchup: MatchupStats) -> list[dict]:
-    """Ficha de cada partido para el informe: predicción (con y sin lesiones), medias, defensa y bajas."""
+               matchup: MatchupStats, context: TeamContext | None = None) -> list[dict]:
+    """Ficha de cada partido para el informe: predicción (con y sin lesiones), medias, defensa y bajas y, si hay
+    `context`, casa/fuera, descanso, últimos resultados, enfrentamientos y cambios de plantilla de cada equipo."""
     tri = dict(zip(teams["team_id"], teams["tri"]))
     ratings = model.ratings(teams).set_index("equipo")
     ranks = {"ORtg": ratings["ORtg"].rank(ascending=False, method="min"),
@@ -578,11 +599,11 @@ def game_cards(ctxs: dict[str, GameContext], teams: pd.DataFrame, model: TeamMod
         p, base = ctx.pred, ctx.base_pred or ctx.pred
         margin = p.home_pts - p.away_pts
         side = []
+        day = ctx.start.tz_convert("America/New_York").tz_localize(None).normalize()
         for tid, role in ((away, "Visitante"), (home, "Local")):
             t = tri.get(tid, "?")
             r = ratings.loc[t] if t in ratings.index else None
-            info = {"tri": t, "rol": role, "b2b": model.is_b2b(tid, ctx.start.tz_convert("America/New_York")
-                                                                .tz_localize(None).normalize()),
+            info = {"tri": t, "rol": role, "b2b": model.is_b2b(tid, day),
                     "ajuste_lesiones": round(ctx.injury_adj.get(tid, 0.0), 1),
                     "bajas": [{"jugador": i.player, "estado": i.status, "impacto": i.impact,
                                "cuenta": i.active_recently, "nota": i.comment} for i in ctx.injuries.get(tid, [])]}
@@ -591,6 +612,11 @@ def game_cards(ctxs: dict[str, GameContext], teams: pd.DataFrame, model: TeamMod
                 info.update({f"{k}_rank": int(ranks[k][t]) for k in ranks})
             if tid in matchup.teams.index:
                 info.update(matchup.card(tid))
+            if context is not None:
+                try:
+                    info["contexto"] = context.card(tid, home if tid == away else away, tid == home, day)
+                except Exception:  # noqa: BLE001 - la ficha es informativa: sin contexto, la página sigue
+                    info["contexto"] = None
             side.append(info)
         cards.append({
             "partido": ctx.label, "inicio": ctx.start.tz_convert(LOCAL_TZ).strftime("%d/%m %H:%M"),

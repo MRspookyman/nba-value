@@ -9,13 +9,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from nbavalue.context import TeamContext
 from nbavalue.injuries import build_injuries
 from nbavalue.matchup import MatchupStats
 from nbavalue.nba_data import match_team
 from nbavalue.player_model import PlayerModel, normalize_name
 from nbavalue.probability import CountDist, devig, kelly, over_integer_normal
 from nbavalue.team_model import TeamModel
-from nbavalue.value import RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate
+from nbavalue.value import RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate, game_cards
 
 TEAMS = {1: ("BOS", "Celtics", 8.0), 2: ("LAL", "Lakers", 0.0), 3: ("DEN", "Nuggets", 4.0), 4: ("POR", "Trail Blazers", -6.0)}
 ASOF = pd.Timestamp("2026-12-09")
@@ -369,3 +370,61 @@ def test_filler_tail_quote_cannot_anchor_player_mean():
     with_main = {**tail_only, "45": quote(1.95, 2.00)}
     line, p = market_anchor(with_main, catalog, "7", "rebounds", REF_MAX_OVERROUND)
     assert line == 4.5 and p == pytest.approx(devig([1.95, 2.00])[0])
+
+
+def test_rows_carry_both_sides_of_the_reference_and_book_prices(run):
+    _, _, df, _ = run
+    r = _row(df, "Winner (incl. overtime)", "Celtics")
+    # Lo que la página enseña en «El cálculo»: las dos cuotas de la referencia reproducen su probabilidad sin margen
+    s = 1 / r["cuota_ref"] + 1 / r["cuota_ref_otra"]
+    assert r["casa_ref"] == "pinnacle" and (1 / r["cuota_ref"]) / s == pytest.approx(r["p_ref"], abs=1e-9)
+    assert r["cuota_otra"] > 1
+
+
+def test_game_cards_add_team_context(data, run):
+    tlogs, plogs, tm, _, mu = data
+    _, ctxs, _, _ = run
+    tri = {k: v[0] for k, v in TEAMS.items()}
+    cards = game_cards(ctxs, _teams(), tm, mu, TeamContext(tlogs, plogs, None, tri, ASOF))
+    away, home = cards[0]["equipos"]
+    for t in (away, home):
+        c = t["contexto"]
+        assert set(c) >= {"en_casa", "fuera", "rol_split", "descanso", "ultimos", "h2h", "fichajes", "salidas"}
+        assert len(c["ultimos"]) == 5 and c["descanso"]["dias"] is not None
+    assert home["contexto"]["rol_split"] == home["contexto"]["en_casa"]
+    assert away["contexto"]["rol_split"] == away["contexto"]["fuera"]
+    assert "contexto" not in game_cards(ctxs, _teams(), tm, mu)[0]["equipos"][0]
+
+
+def test_report_pipeline_from_evaluate_to_page(data, run, tmp_path):
+    """Lo que hace `report` después de evaluar: nota y veredicto, plan, en_plan y página (sin red)."""
+    import re
+
+    from nbavalue.html_report import write_html
+    from nbavalue.selection import Rules, daily_plan, grade_frame, plan_candidates
+
+    tlogs, plogs, tm, _, mu = data
+    _, ctxs, df, _ = run
+    rules = Rules(min_ev=0.03, max_odds=5.0, kelly_fraction=0.5, min_stake=0.10, max_picks=5, max_exposure=1.0)
+    df = grade_frame(df.sort_values("EV", ascending=False), rules)
+    plan = daily_plan(df, rules, {"actual": 10.0, "en_juego": 0.0}, ("A", "B"))
+    df["en_plan"] = df.index.isin(plan_candidates(df, rules, ("A", "B")))
+    df["stake_plan"] = plan["stake"].reindex(df.index)
+    df["redondeada"] = plan["redondeada"].reindex(df.index)
+    tri = {k: v[0] for k, v in TEAMS.items()}
+    cards = game_cards(ctxs, _teams(), tm, mu, TeamContext(tlogs, plogs, None, tri, ASOF))
+    state = {"banca_nominal": 10.0, "kelly": 0.5, "min_stake": 0.1, "max_exposure": 1.0, "min_ev": 0.03,
+             "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12}
+    html = write_html(df, tmp_path / "index.html", "09/12/2026 18:17 | bet365", "bet365.es", cards, state).read_text(
+        encoding="utf-8")
+    rows = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S)[1])
+    assert rows and all(r["veredicto"] in ("ganadora", "sin_validar", "descartada", "poca_ventaja", "solo_modelo",
+                                           "sin_valor") for r in rows)
+    # Toda ganadora es del Ganador del partido; las del plan son ganadoras
+    for r in rows:
+        if r["veredicto"] == "ganadora":
+            assert json.loads(r["liquidacion"])["kind"] == "moneyline"
+        if r["en_plan"]:
+            assert r["veredicto"] == "ganadora"
+    winner = [r for r in rows if r["mercado"] == "Winner (incl. overtime)"]
+    assert len(winner) == 2   # los dos lados del Ganador salen siempre

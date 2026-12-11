@@ -17,13 +17,13 @@ GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/** (p�
 
 ## Ejecución diaria en la nube
 
-El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:00 y 22:00 UTC** (18:00 y 23:00 en Madrid en invierno; 19:00 y 0:00 con el horario de verano) y cuando lo lanzas a mano desde *Actions*. En cada ejecución:
+El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:17 y 22:17 UTC** (18:17 y 23:17 en Madrid en invierno; 19:17 y 0:17 con el horario de verano) y cuando lo lanzas a mano desde *Actions*. Va en el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones programadas (el 10/12 se saltó las dos). En cada ejecución:
 
 1. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair, y genera el informe con el plan del día;
 2. escribe en `docs/` la página del día (`index.html`), la página de tus apuestas (`apuestas.html`) y `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, ver abajo);
 3. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
 
-- **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:00 los partidos de esa noche empiezan en 1,5–5,5 h.
+- **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:17 los partidos de esa noche empiezan en 1,5–5,5 h.
 - **Ajustes:** los parámetros del plan (`MIN_EV`, `KELLY_FRACTION`, `INITIAL_BANKROLL`, `EARLY_PAYOUT_UNTIL`…) están en el bloque `env` del workflow; cámbialos ahí.
 - **Caché:** `data/` (estadísticas ESPN, catálogos y cuotas de OddsPapi) se guarda entre ejecuciones con `actions/cache`; nunca se sube al repositorio.
 - **Si falla:** GitHub te avisa por correo y el detalle está en la pestaña *Actions*. Sin el secreto `ODDSPAPI_KEY` la ejecución se para con un error que lo indica. Si ESPN u OddsPapi fallan al pedir resultados o cuotas de cierre, se conserva el `resultados.json` anterior y se reintenta en la siguiente ejecución.
@@ -32,16 +32,27 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 La página está pensada para el móvil y tiene dos pestañas abajo:
 
 - **Hoy:** la app recomienda, pero decides tú.
-  - **Recomendadas:** las apuestas del plan, con cuota (y la mínima aceptable), importe y lo que ganarías.
-  - **Otras opciones**, agrupadas por **semáforo** y ordenadas por la ventaja que ve el mercado:
-    - **Buenas** (verde): sin alarmas graves y como mucho una leve.
-    - **Con dudas** (amarillo): una alarma grave o dos leves.
-    - **Mejor evitar** (rojo): dos alarmas graves, o solo el modelo ve valor.
-    - Alarmas graves: Betfair no ve ventaja o no hay precio de Betfair; modelo y mercado se separan más de 10 puntos; un titular en duda. Leves: cuota por encima de 3,5; probabilidad por debajo del 25 %; Betfair y bet365 separados más de 5 puntos; apuesta de jugador; referencia poco líquida.
-  - Entran las que el mercado ve con EV ≥ 0 y las que solo ve el modelo con EV ≥ 5 % y a menos de 15 puntos del mercado. Solo partido completo y props, una línea por lado de cada mercado, hasta 5 por partido y 60 en total.
-  - Cada una muestra su semáforo y su alarma principal sin abrirla; al abrirla, **todas las señales** (✓ a favor, alarmas con su motivo), la probabilidad según Betfair, bet365 sin margen, el modelo y la que paga la cuota; la predicción del partido frente a la línea; balance, últimos 10, ataque/defensa/ritmo y bajas; el backtest de ese tipo de apuesta y **tu propio historial** con él.
+  - **Ganadoras:** las que cumplen la regla validada (ver [ESTUDIO.md](ESTUDIO.md)):
+    - Ganador del partido;
+    - Betfair sin margen ve una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);
+    - Betfair y bet365 sin margen a menos de 12 puntos;
+    - cuota entre 1,30 y `MAX_ODDS`.
+
+    Cada una enseña la cuota (y la mínima para apostar), el importe para tu banca y lo que ganarías. «Cómo se ha analizado» trae la regla punto por punto, el cálculo paso a paso (cuotas de Betfair → probabilidad sin margen → oferta +20 → ventaja → Kelly → importe → cuota mínima), en qué se basa y la ficha del partido. «Ganadora» quiere decir que deja beneficio a la larga, no que gane esa noche.
+  - **Todas las cuotas,** por partido: el Ganador y la línea principal de hándicap y de puntos (los dos lados), y hasta 4 líneas alternativas o de un equipo donde alguien ve valor. Cada una lleva su veredicto:
+    - **Ganadora:** cumple la regla.
+    - **Sin validar:** Betfair ve valor, pero fuera del Ganador, donde la regla no está probada.
+    - **Descartada:** Betfair ve valor, pero falla un filtro (cuota, discrepancia).
+    - **Poca ventaja:** Betfair ve menos de `MIN_EV`.
+    - **Solo modelo:** solo el modelo propio ve valor.
+    - **Sin valor:** bet365 paga menos de lo que vale.
+  - **Ficha del partido:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas. Es contexto, no señal: en el banco de pruebas ninguno de estos factores gana a la línea de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
+  - **Avisos:**
+    - cuotas de más de 3 h, con un enlace para lanzar una ejecución nueva;
+    - partidos ya empezados;
+    - al guardar, una cuota más de un 5 % por encima de la del informe: suele ser una noticia que Betfair ya ha descontado.
   - Cualquiera se puede guardar con «Ya la he apostado».
-- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado por tipo y por semáforo de lo que apostaste), más la copia de seguridad.
+- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de lo que apostaste según su tipo: ganadoras, con algo de valor sin validar, solo del modelo o sin valor), más la copia de seguridad.
 
 ## Registro de apuestas (en tu navegador)
 
@@ -52,8 +63,8 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
   - ganador empatado a tiempo reglamentario, push en líneas enteras de hándicap o total: devuelta;
   - ganador con la oferta +20 activa: si se pierde, se mira la ventaja máxima del equipo en la jugada a jugada y se da por ganada si llegó a +20.
   Los mercados que no se saben liquidar (props, cuartos, primera canasta) se liquidan a mano en la propia página.
-- **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los mercados de ganador, hándicap y total de partido completo; la página la compara con tu cuota.
-- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo de recomendación y, con 5 o más apuestas terminadas, por mercado.
+- **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los dos lados de cada mercado de ganador, hándicap y total de partido completo. La página les quita el margen y calcula **CLV = probabilidad de cierre sin margen × tu cuota − 1**, más la oferta +20 si la tenía. Comparar las cuotas tal cual (tu cuota / cierre − 1) inflaría el CLV con todo el margen de bet365, unos 4–6 puntos. Sin el otro lado del mercado, el CLV de esa apuesta queda en blanco.
+- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo (ganadoras frente al resto) y, con 5 o más apuestas terminadas, por mercado.
 - `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.
 
 ## Ejecución en local (opcional)
@@ -71,7 +82,7 @@ Ojo: cada `report` local gasta peticiones del mismo presupuesto mensual que usa 
 ## Sistema a largo plazo (banca inicial 10 €)
 
 ### 1. Nota de cada selección: por qué es buena y por qué no
-Cada cuota recibe una puntuación de 0 a 100 y una nota. En la página, "Por qué nota…" lista los motivos ✓ a favor y ✗ en contra.
+Cada cuota recibe una puntuación de 0 a 100, una nota y un veredicto. En la página, «Cómo se ha analizado» enseña la regla punto por punto (✓ cumple, ✗ no cumple, ⚠ aviso) y el cálculo; el CSV del informe trae además los motivos a favor y en contra (`a_favor`, `en_contra`) y el veredicto con su motivo (`veredicto`, `motivo`).
 
 | Criterio | Puntos |
 |---|---|
@@ -85,8 +96,9 @@ Cada cuota recibe una puntuación de 0 a 100 y una nota. En la página, "Por qu�
 | Aviso de lesión (jugador o titular en duda) | −15 |
 | Prop de jugador o mercado de cuarto/mitad | −5 |
 
-- **Nota:** A ≥ 60, B ≥ 40, C ≥ 20.
+- **Nota:** si se cumple la regla validada, A (≥ 60 puntos) o B (el resto: dudas de lesiones, cuota alta…). Si no, C (≥ 20) o X. **A o B = «ganadora».** La puntuación solo ordena: una duda de lesión baja de A a B, pero no quita la ventaja medida.
 - **Como mucho C** (se ve en el informe, nunca entra en el plan):
+  - cualquier mercado que no sea el **Ganador del partido** (hándicaps, totales, líneas alternativas, props, cuartos): la ventaja de Betfair solo se ha medido en el Ganador, y en el resto Betfair mueve poco dinero;
   - origen `modelo+casa`: no hay mercado sharp y el valor sale solo de que el modelo discrepa de bet365;
   - Betfair por sí solo no llega a `MIN_EV` y el resto lo pone el modelo;
   - la referencia es Kalshi o Polymarket: su ventaja frente a bet365 no está validada.
@@ -104,10 +116,10 @@ La nube no conoce tus apuestas, así que calcula el plan sobre la **banca nomina
 - **Sin correlación:** una sola apuesta por familia en cada partido (lado: ganador o hándicap; puntos: totales; o el mismo jugador) y como mucho 2 por partido.
 - **Límite diario:** como mucho `MAX_PICKS_DAY` apuestas.
 - **Stake:** Kelly fraccionado (`KELLY_FRACTION`) sobre la banca.
-- **Mínimo de la casa:** se descartan las apuestas cuyo stake Kelly no llega a `MIN_STAKE`.
+- **Mínimo de la casa:** si el Kelly fraccionado no llega a `MIN_STAKE` pero el Kelly completo sí, se apuesta `MIN_STAKE` (por debajo del Kelly completo el crecimiento esperado sigue siendo positivo). Si ni el completo llega, se descarta.
 - **Tope de exposición:** si el total de las apuestas abiertas supera `MAX_EXPOSURE` × banca, todos los stakes se escalan a la baja.
 
-El plan sale arriba en la página; el botón de cada selección la guarda en tu registro con el stake del plan.
+El plan sale arriba en la página («Ganadoras»). La nube marca qué apuestas entran (`en_plan`) y la página calcula el importe con tu banca real. El botón de cada selección la guarda en tu registro con ese importe.
 
 ### 3. Fases, pausas y revisiones (calculadas en la página con tu registro)
 1. **Validación** (las primeras `VALIDATION_BETS` = 50 apuestas liquidadas): notas A y B.
@@ -121,9 +133,9 @@ El plan sale arriba en la página; el botón de cada selección la guarda en tu 
    - CLV por debajo de −2 % después de 30 apuestas;
    - beneficio real muy por debajo del esperado.
 
-El panel de apuestas desglosa ROI y CLV **por nota**. Si las A no rinden mejor que las B, hay que recalibrar los pesos de la puntuación.
+El panel de apuestas desglosa ROI y CLV **por tipo** (ganadoras frente a lo que apuestas por tu cuenta) y por mercado.
 
-> **Kelly fraccionado (`KELLY_FRACTION`, 0,25 por defecto en local; el workflow usa 0,5 como el plan de [ESTUDIO.md](ESTUDIO.md)):** el Kelly completo solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas sobreapuesta siempre ([Baker y McHale, 2013](https://doi.org/10.1287/deca.2013.0271)): con una banca de 10 € proponía el 10–20 % en una sola apuesta y caídas del 50 % o más. Su factor de encogimiento $k = s^2 / (s^2 + ((b+1)/b)^2\sigma^2)$, con una ventaja típica $s \approx 4\%$ a cuota 2 y un error de probabilidad $\sigma \approx 3$ puntos, da $k \approx 0{,}3$. Con stakes tan pequeños, muchas apuestas no llegan a `MIN_STAKE` y se quedan fuera del plan: es lo esperado con 10 €.
+> **Kelly fraccionado (`KELLY_FRACTION`, 0,25 por defecto en local; el workflow usa 0,5 como el plan de [ESTUDIO.md](ESTUDIO.md)):** el Kelly completo solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas sobreapuesta siempre ([Baker y McHale, 2013](https://doi.org/10.1287/deca.2013.0271)): con una banca de 10 € proponía el 10–20 % en una sola apuesta y caídas del 50 % o más. Su factor de encogimiento $k = s^2 / (s^2 + ((b+1)/b)^2\sigma^2)$, con una ventaja típica $s \approx 4\%$ a cuota 2 y un error de probabilidad $\sigma \approx 3$ puntos, da $k \approx 0{,}3$. Con stakes tan pequeños, muchas apuestas no llegan a `MIN_STAKE`: se suben al mínimo si el Kelly completo lo cubre y, si no, se quedan fuera del plan. Es lo esperado con 10 €.
 
 ### 4. Oferta "20 puntos de ventaja - NBA" de bet365
 

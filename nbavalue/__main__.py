@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import webbrowser
@@ -12,6 +13,7 @@ import pandas as pd
 
 from . import cloud, nba_data
 from .config import Config, load_config
+from .context import TeamContext
 from .html_report import write_bets_page, write_html
 from .injuries import build_injuries, fetch_injuries
 from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
@@ -19,11 +21,15 @@ from .matchup import MatchupStats
 from .oddspapi import OddsPapi, OddsPapiError
 from .player_model import PlayerModel
 from .probability import norm_cdf
-from .selection import Rules, daily_plan, grade_frame
+from .selection import Rules, daily_plan, grade_frame, plan_candidates
 from .store import Store
 from .team_model import GamePrediction, TeamModel
 from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, build_contexts, check_spread_sign,
                     evaluate, game_cards)
+
+
+# Horas UTC de las ejecuciones programadas de .github/workflows/daily.yml (la página calcula la próxima)
+RUN_TIMES_UTC = ("17:17", "22:17")
 
 
 def _now_et() -> pd.Timestamp:
@@ -48,6 +54,21 @@ def _lineups(cfg: Config, tlogs: pd.DataFrame, plogs: pd.DataFrame, asof) -> tup
         return Lineups(LineupModel.from_nba_logs(all_t, all_p, asof), plogs, asof), None
     except Exception as exc:  # noqa: BLE001 - sin él se sigue con el modelo de equipos
         return None, f"Sin modelo de alineaciones ({exc}); solo modelo de equipos"
+
+
+def _team_context(cfg: Config, teams: pd.DataFrame, tlogs: pd.DataFrame, plogs: pd.DataFrame,
+                  asof) -> tuple[TeamContext | None, str | None]:
+    """Contexto de la ficha de cada partido. Los fichajes y salidas necesitan la temporada anterior; sin ella, la
+    ficha sale sin ellos."""
+    warning = None
+    try:
+        prev = nba_data.player_logs(cfg, season=nba_data.previous_seasons(cfg.season, 1)[0])
+    except Exception as exc:  # noqa: BLE001 - solo es contexto
+        prev, warning = None, f"Sin la temporada anterior ({exc}): la ficha no enseña fichajes ni salidas"
+    try:
+        return TeamContext(tlogs, plogs, prev, dict(zip(teams["team_id"], teams["tri"])), asof), warning
+    except Exception as exc:  # noqa: BLE001
+        return None, f"Sin contexto de equipos para la ficha ({exc})"
 
 
 def _injuries(store: Store, teams, plogs, pm: PlayerModel, asof) -> tuple[dict, str | None]:
@@ -151,7 +172,8 @@ def cmd_report(cfg: Config, args) -> None:
     stats = RunStats()
     injuries, inj_warning = _injuries(store, teams, plogs, pm, asof)
     lineups, lu_warning = _lineups(cfg, tlogs, plogs, asof)
-    stats.warnings += [w for w in (inj_warning, lu_warning) if w]
+    team_ctx, ctx_warning = _team_context(cfg, teams, tlogs, plogs, asof)
+    stats.warnings += [w for w in (inj_warning, lu_warning, ctx_warning) if w]
     matchup = MatchupStats(tlogs, asof)
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
@@ -163,7 +185,7 @@ def cmd_report(cfg: Config, args) -> None:
     now = pd.Timestamp.now(tz="UTC")
     ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
     df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
-    cards = game_cards(ctxs, teams, tm, matchup)
+    cards = game_cards(ctxs, teams, tm, matchup, team_ctx)
 
     used, limit = api.usage()
     print(f"Casa: {bet_slug} | referencia: {ref_label or '-'} | partidos: {len(ctxs)} | "
@@ -182,7 +204,11 @@ def cmd_report(cfg: Config, args) -> None:
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     df = grade_frame(df.sort_values("EV", ascending=False), rules)
     plan = daily_plan(df, rules, bank, ("A", "B"))
+    # en_plan: elegida por el plan sin mirar el importe (la página lo calcula con la banca real del navegador);
+    # stake_plan: el importe para la banca nominal.
+    df["en_plan"] = df.index.isin(plan_candidates(df, rules, ("A", "B")))
     df["stake_plan"] = plan["stake"].reindex(df.index)
+    df["redondeada"] = plan["redondeada"].reindex(df.index)
     stamp = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
     out = cfg.reports_dir / f"value_{stamp}.csv"
     df.to_csv(out, index=False, encoding="utf-8-sig")
@@ -213,10 +239,18 @@ def cmd_report(cfg: Config, args) -> None:
 
 
 def _page_state(cfg: Config, min_ev: float) -> dict:
-    """Reglas de la banca que usa la página (la banca real del usuario está en su navegador)."""
+    """Reglas que usa la página (la banca real del usuario está en su navegador), cuándo se generó (para avisar si las
+    cuotas son viejas), las horas de las próximas ejecuciones y, en GitHub Actions, el enlace para lanzar una."""
+    rules = _rules(cfg)
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    run = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/daily.yml"
+           if repo else None)
     return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
             "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
-            "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds}
+            "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
+            "min_odds": rules.min_odds, "max_gap": rules.max_gap,
+            "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+            "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
 
 
 def _empty_index(cfg: Config, book: str, cards: list[dict]) -> None:
@@ -238,8 +272,9 @@ def _print_plan(plan: pd.DataFrame, bankroll: float) -> None:
     print(f"\nPLAN DEL DÍA (banca nominal {bankroll:.2f} €): {len(plan)} apuestas, {plan['stake'].sum():.2f} € "
           f"en total, ganancia esperada {plan['ganancia_esperada'].sum():+.2f} €")
     for r in plan.itertuples():
+        rounded = f" (Kelly {r.stake_kelly:.2f} €: se sube al mínimo)" if r.redondeada else ""
         print(f"\n  [{r.nota} {r.score}] {r.id}  {r.partido} · {r.seleccion} ({r.mercado}) @ {r.cuota:.2f}"
-              f"  stake {r.stake:.2f} €  EV {r.EV:+.1%}  P {r.p:.0%}")
+              f"  stake {r.stake:.2f} €{rounded}  EV {r.EV:+.1%}  P {r.p:.0%}")
         for txt in filter(None, r.a_favor.split(" | ")):
             print(f"      + {txt}")
         for txt in filter(None, r.en_contra.split(" | ")):

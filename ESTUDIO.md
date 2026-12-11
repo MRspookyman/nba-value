@@ -69,12 +69,85 @@
   - no se aplica si haces *cash out* total;
   - solo para clientes elegibles (te aparece en Ofertas).
 
+### Factores de contexto frente a la línea de cierre
+
+**La pregunta:** ¿mejoran la decisión jugar en casa o fuera, el descanso, los viajes, la forma, las rachas, los enfrentamientos previos o los fichajes?
+
+**Los datos:** 3.783 partidos de `historico/` con línea de cierre:
+- 2021-22 y 2022-23, con líneas de consenso;
+- 2025-26 y 2026-27, con líneas de DraftKings hasta el 9 de diciembre.
+
+**La medida:** el % de veces que el equipo cubre el hándicap de cierre (sin contar los empates). Para ganar a −110 hace falta un 52,4 %. Un factor solo sirve si pasa de ese umbral en las dos épocas.
+
+| Situación (equipo apostado) | 2021-23 | 2025-27 | Total [IC 95 %] |
+|---|---|---|---|
+| Local, todos los partidos | 49,7 % | 49,7 % | 49,7 % [48,1–51,3] |
+| Visitante no favorito de +10 o más | 54,3 % | 52,3 % | 53,4 % [49,1–57,7] |
+| Rival en back-to-back y yo no | 50,9 % | 47,9 % | 49,9 % [46,7–53,1] |
+| Local en back-to-back | 47,9 % | 52,0 % | 49,6 % [45,4–53,7] |
+| Ventaja de descanso de 2+ días | 57,3 % | 52,3 % | 55,8 % [50,8–60,9] |
+| Visitante que viaja más de 2.000 km | 52,0 % | 48,8 % | 50,8 % [46,1–55,5] |
+| Local DEN o UTAH (altitud) | 48,4 % | 44,8 % | 47,2 % [41,0–53,4] |
+| Viene de 5+ victorias seguidas | 46,6 % | 41,3 % | 44,7 % [39,8–49,5] |
+| Viene de 5+ derrotas seguidas | 49,6 % | 55,3 % | 52,1 % [47,6–56,7] |
+| Cubrió el hándicap en sus 5 últimos | 52,4 % | 48,6 % | 51,2 % [44,5–57,8] |
+| Local con split casa − fuera de +10 o más | 53,5 % | 44,6 % | 51,3 % [44,8–57,8] |
+| Ganó al hándicap por 10+ en el enfrentamiento anterior | 48,4 % | 46,8 % | – |
+| Continuidad de plantilla < 55 % (muchos fichajes), partidos 1-15 | 53,3 % | 51,7 % | 52,2 % [41,9–62,5] |
+| Continuidad < 55 %, partidos 16+ | 56,4 % | 58,6 % | 57,6 % [52,0–63,3] |
+
+| Totales | 2021-23 | 2025-27 | Total [IC 95 %] |
+|---|---|---|---|
+| «Menos de», todos | 49,2 % | 52,0 % | 50,2 % [48,6–51,8] |
+| **«Menos de», partidos 1-10 de la temporada** | 56,6 % | 57,0 % | 56,7 % [52,1–61,3] |
+| «Menos de», partidos 11-25 | 49,7 % | 51,0 % | 50,2 % [46,6–53,8] |
+| «Menos de», visitante en back-to-back | 46,9 % | 47,9 % | 47,2 % [43,6–50,9] |
+
+**Regresión conjunta.** Se explica el residuo del local frente al hándicap de cierre en 2.795 partidos con todos los datos, con errores agrupados por equipo y temporada. Entran nueve factores:
+- back-to-back propio y del rival, ventaja de descanso, kilómetros y husos horarios del viaje;
+- forma (residuo frente al hándicap y margen de los últimos 10), split casa − fuera y racha de 5+.
+
+Juntos explican el **0,45 %** de la varianza (R² = 0,0045). Solo la racha de 5+ victorias sale significativa: −2,25 puntos, t = −2,59. Es uno de nueve factores, justo lo que se espera por azar con tantas pruebas.
+
+**Quitar el margen del moneyline de cierre.** El margen medio del cierre es del 4,2 %.
+
+| Probabilidad | n | Multiplicativo | Potencia | Real |
+|---|---|---|---|---|
+| 0–15 % | 300 | 11,6 % | 8,9 % | 8,7 % |
+| 15–25 % | 686 | 20,2 % | 18,3 % | 22,4 % |
+| 25–35 % | 1.013 | 30,1 % | 28,8 % | 28,8 % |
+| 45–55 % | 1.090 | 50,0 % | 50,0 % | 50,0 % |
+| 75–85 % | 686 | 79,8 % | 81,7 % | 77,6 % |
+| 85–100 % | 300 | 88,4 % | 91,1 % | 91,3 % |
+
+- El método multiplicativo, el que usa la app, sobrestima a los muy no favoritos (< 15 %), como describen Clarke, Kovalchik e Ingram (2017).
+- En conjunto acierta igual que el de potencia. Log-loss: 0,6138 frente a 0,6150 en 2021-23, y 0,5767 frente a 0,5758 en 2025-27.
+- El sesgo queda fuera del plan: con `MAX_ODDS=5` no se apuesta por debajo del 20 %.
+- Betfair tiene un margen del 1–2 %, así que el método pesa todavía menos.
+
+**Conclusión: el mercado ya incluye estos factores.** Lo que la literatura encontró en otras épocas no se repite ahora, como la fatiga del back-to-back del local (Ashman et al. 2010). Aguantan en las dos épocas:
+- **los «Menos de» en los 10 primeros partidos de la temporada**, como en Girdner et al. (2013). Solo sirve en octubre y noviembre, y habría que probarlo con las cuotas de bet365;
+- **ir contra los equipos que vienen de 5+ victorias**, como en Camerer (1989). Apostar contra ellos cubre un 55,3 % [50,5–60,2]: el intervalo aún toca el umbral;
+- **los equipos con muchos fichajes desde el partido 16**, candidato débil: son pocos equipos y se han hecho muchas pruebas.
+
+Ninguno entra en el plan. La página los enseña en la ficha de cada partido como contexto, no como señal.
+
 ### Literatura y contexto
 
 - **Apostar contra el consenso del mercado** ([Kaunitz, Zhong y Kreiner 2017](https://arxiv.org/abs/1710.02824)):
   - +3,5 % de retorno en 56.435 apuestas simuladas;
   - +6,2 % en 672 apuestas reales;
   - las casas les **limitaron las cuentas en pocos meses**. Es la misma lógica que la regla de Betfair.
+- **Intercambio frente a casas tradicionales** ([Franck, Verbeek y Nüesch 2010](https://ideas.repec.org/a/eee/intfor/v26yi3p448-459.html), *International Journal of Forecasting* 26(3)):
+  - 5.478 partidos de fútbol de las cinco grandes ligas europeas;
+  - Betfair predice mejor que ocho casas tradicionales;
+  - apostar en la casa cuando paga más que Betfair da rentabilidad por encima de la media, y a veces positiva.
+
+  Es la base de la regla. En la NBA solo la respalda nuestro backtest.
+- **Fatiga** ([Ashman, Bowman y Lambrinos 2010](https://ideas.repec.org/a/sae/jospec/v11y2010i6p602-613.html), *Journal of Sports Economics*): el mercado no descontaba del todo el back-to-back del local. Con los datos de 2021-27 ya no se ve.
+- **Rachas** ([Camerer 1989](https://resolver.caltech.edu/CaltechAUTHORS:20110211-141748791), *American Economic Review*): el mercado sobrevalora a los equipos en racha. Aquí el efecto es débil y no supera la comisión.
+- **Totales al inicio de temporada** ([Girdner, Davis, Fodor y Kirch 2013](https://ubplj.org/index.php/jpm/article/view/601), *Journal of Prediction Markets*): los «Menos de» de la primera semana de 2009-2012 dieron un 11,1 % por partido. Aquí cubren el 56,7 % en los 10 primeros partidos.
+- **Quitar el margen** ([Clarke, Kovalchik e Ingram 2017](https://www.sciencepublishinggroup.com/article/10.11648/j.ajss.20170506.12)): el método de potencia corrige el sesgo favorito-longshot del multiplicativo.
 - **Fracción de Kelly** ([Thorp 2006](https://gwern.net/doc/statistics/decision/2006-thorp.pdf); [Baker y McHale 2013](https://doi.org/10.1287/deca.2013.0271)). Probabilidad de caer a la mitad en algún momento, con probabilidades exactas:
   - Kelly completo: 50 %;
   - medio Kelly: 12,5 %, conservando el 75 % del crecimiento;
@@ -87,6 +160,17 @@
   - las condiciones de bet365.es prohíben el *arbitrage* y permiten cerrar la cuenta ([T&C](https://help.bet365.es/s/en-es/terms-and-conditions));
   - en España, la Audiencia Provincial de Cantabria dijo que ganar por encima de la media no basta para restringir una cuenta ([PwC](https://periscopiofiscalylegal.pwc.es/la-audiencia-provincial-de-santander-se-pronuncia-sobre-las-restricciones-de-cuentas-de-juego-y-los-usuarios-ganadores/)), pero los límites de stake siguen ocurriendo.
 - **Impuestos:** las ganancias de apuestas online tributan en la base general del IRPF ([AEAT](https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/irpf-2025/c02-irpf-cuestiones-generales/sujecion-irpf-aspectos-materiales/delimitacion-negativa-hecho-imponible-rentas-sujetas/gravamen-especial-sobre-premios-determinadas-apuestas.html)).
+
+### Revisión de cómo se aplica la regla (11 de diciembre de 2026)
+
+| Problema | Consecuencia | Cambio |
+|---|---|---|
+| La nota A/B solo exigía que Betfair viera valor, en cualquier mercado | El 10/12 se recomendó un «Menos de 232,5», una línea alternativa de totales donde Betfair casi no mueve dinero y que el backtest nunca probó | A/B («ganadora») solo en el **Ganador del partido**. El resto no pasa de C y la página lo marca «sin validar» |
+| El CLV del registro comparaba la cuota con la de cierre tal cual (cuota / cierre − 1) | Inflaba el CLV con todo el margen de bet365 (4–6 puntos) y podía ocultar un CLV negativo, que es la condición de pausa | CLV = probabilidad de cierre sin margen × cuota − 1, con los dos lados del mercado, más la oferta +20 |
+| Las ejecuciones programadas en punto no se lanzaron el 10/12 | El 10/12 la página siguió con las cuotas de las 17:30 hasta pasada la medianoche | Cron en el minuto 17. La página avisa si las cuotas tienen más de 3 h y enlaza a la ejecución manual |
+| Si el medio Kelly no llegaba a 0,10 €, la apuesta desaparecía, aunque fuera A | Con 10 € de banca se perdían casi todas las señales pequeñas | Se apuesta el mínimo si el Kelly completo lo cubre (sigue siendo crecimiento positivo) |
+| Si bet365 sube la cuota después del informe, la ventaja calculada parece mayor | Suele ser una noticia que Betfair ya ha descontado: es justo cuando no hay que apostar | Aviso al guardar una cuota más de un 5 % por encima de la del informe |
+| La ventaja de algunas ganadoras solo existe gracias a la oferta +20 | Si la oferta termina o vale menos de lo estimado, desaparece | Se avisa en el análisis, con la ventaja que quedaría sin la oferta |
 
 ## 2. Plan
 
@@ -102,15 +186,19 @@
 | `MIN_STAKE` | `0.10` | Mínimo de bet365.es |
 | `EARLY_PAYOUT_UNTIL` | `2026-12-31` | Te aparece la oferta; si bet365 la renueva, cambia la fecha; si desaparece, déjalo vacío |
 
-Todo se ejecuta en GitHub Actions a las 18:00 y a las 23:00 (hora de Madrid en invierno), sin tu PC. Gasta unas 125 peticiones al mes de las 250 del plan gratuito. La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
+Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en invierno), sin tu PC. Gasta unas 125 peticiones al mes de las 250 del plan gratuito. La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
 
-### Rutina (a las 18:00 y a las 23:00)
+### Rutina (hacia las 18:17 y las 23:17)
 
-1. Abre la página (pestaña *Hoy*). Si no hay apuesta, ese día no se apuesta. Será lo más habitual.
-2. Para cada apuesta del plan (solo notas A/B, y todas tienen respaldo de Betfair):
-   - abre el partido en bet365 y busca el mercado que indica la página (casi siempre el **Ganador**);
+1. Abre la página (pestaña *Hoy*).
+   - Arriba salen las **ganadoras**: las que cumplen la regla. Si no hay ninguna, ese día no se apuesta. Será lo más habitual.
+   - Debajo están todas las cuotas de cada partido, con su veredicto y su análisis, y la ficha del partido.
+2. Para cada ganadora (siempre el **Ganador del partido**, con respaldo de Betfair):
+   - abre el partido en bet365;
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
-   - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así.
+   - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así;
+   - si ha subido mucho, desconfía: suele ser una noticia que Betfair ya ha descontado;
+   - si la página avisa de que las cuotas tienen más de 3 h, lanza antes una ejecución nueva con el enlace del aviso (gasta 2 peticiones de las 240 del mes).
 3. Pulsa **Ya la he apostado** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*.
 4. No hagas nada más. La liquidación (incluida la oferta +20), el CLV y las pausas se calculan en la página con los resultados que publica la nube.
 

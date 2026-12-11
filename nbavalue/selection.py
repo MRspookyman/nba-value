@@ -1,4 +1,4 @@
-"""Selección de apuestas: nota A/B/C con motivos a favor y en contra y plan del día.
+"""Selección de apuestas: veredicto («ganadora» o no), nota A/B/C con motivos a favor y en contra y plan del día.
 
 La banca real y las fases (validación, pausa) se calculan en el navegador con el registro de apuestas del usuario."""
 
@@ -14,6 +14,17 @@ from .probability import expected_value
 
 GRADES = ("A", "B", "C", "X")  # X = descartada
 
+# La regla validada (ESTUDIO.md): apostar en bet365 cuando Betfair Exchange, por sí solo, ve al menos MIN_EV de
+# ventaja en el GANADOR del partido. El backtest solo descargó Betfair para ese mercado; hándicaps, totales, líneas
+# alternativas, props y cuartos no se han probado y en Betfair tienen poco dinero, así que no pasan de nota C.
+VALIDATED_KINDS = ("moneyline",)
+SHARP_REFS = ("betfair-ex",)
+
+# Veredicto que ve el usuario en la página. «ganadora» = cumple la regla validada: deja beneficio a la larga
+# según la evidencia disponible, no que vaya a ganar esa noche.
+VERDICTS = ("ganadora", "sin_validar", "poca_ventaja", "descartada", "solo_modelo", "sin_valor")
+MODEL_MIN_EDGE = 0.05  # «solo_modelo»: el modelo ve al menos un 5 % (el mercado no)
+
 
 @dataclass(frozen=True)
 class Rules:
@@ -28,22 +39,54 @@ class Rules:
     max_per_game: int = 2
 
 
+def _info(row: pd.Series) -> dict:
+    raw = row.get("liquidacion")
+    return json.loads(raw) if isinstance(raw, str) and raw else {"kind": "manual"}
+
+
+def validated_market(row: pd.Series) -> bool:
+    """Ganador del partido completo (con prórroga): el único mercado donde se ha medido la ventaja de Betfair."""
+    info = _info(row)
+    return info.get("kind") in VALIDATED_KINDS and info.get("period", "game") == "game"
+
+
+def sharp_reference(row: pd.Series) -> bool:
+    """La probabilidad de mercado viene de Betfair Exchange (no de Kalshi/Polymarket ni de la propia bet365)."""
+    check = row.get("ref_fiable") if isinstance(row.get("ref_fiable"), str) and row.get("ref_fiable") else "sharp"
+    ref = str(row.get("casa_ref") or "")
+    return (row.get("fuente") in ("modelo+ref", "ref") and check == "sharp"
+            and (not ref or ref.split("+", 1)[0] in SHARP_REFS) and pd.notna(row.get("p_ref")))
+
+
+def market_ev(row: pd.Series) -> float | None:
+    """EV con la probabilidad de la referencia sin el modelo (más la oferta +20 si aplica)."""
+    pr = row.get("p_ref")
+    if row.get("fuente") not in ("modelo+ref", "modelo+casa", "ref") or pr is None or pd.isna(pr):
+        return None
+    push = float(row.get("p_push") or 0.0)
+    extra = float(row.get("p_extra") or 0.0)
+    return round(expected_value(float(pr) * (1 - push) + extra, push, float(row["cuota"])), 6)
+
+
 # ----------------------------------------------------------------- evaluación
 def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]]:
     """Puntuación 0-100, nota y motivos. Una sola condición eliminatoria pone la nota X.
 
     Los backtests (`backtest`, `backtest-cuotas` y ESTUDIO.md) coinciden: el modelo propio acierta menos que el
     mercado y sus apuestas contra bet365 pierden al cierre; la única regla con CLV positivo es apostar cuando Betfair
-    Exchange, por sí solo, ve valor en bet365. Kalshi y Polymarket (poca liquidez) no se han podido validar. Por eso
-    A/B exige Betfair con EV propio ≥ MIN_EV; el resto no pasa de C (no entra en el plan)."""
+    Exchange, por sí solo, ve valor en el ganador de bet365. Por eso la nota A/B es exactamente esa regla
+    (`validated_market`, Betfair con EV propio ≥ MIN_EV, sin discrepancias ni cuotas fuera de rango) y la puntuación
+    solo ordena: las dudas de lesiones o una cuota alta bajan de A a B, pero no quitan la ventaja medida. El resto
+    no pasa de C (no entra en el plan)."""
     pros: list[str] = []
     cons: list[str] = []
-    fatal = capped = False
+    fatal = False
     score = 0.0
     price, ev, p, src = float(row["cuota"]), float(row["EV"]), float(row["p"]), row["fuente"]
     push = float(row.get("p_push") or 0.0)
     extra = float(row.get("p_extra") or 0.0)  # oferta +20 de bet365 en el ganador
     ref = row.get("casa_ref") or "mercado"
+    rule_ok = True  # la regla validada se cumple (se pone a False con el primer motivo que la rompe)
 
     if ev < rules.min_ev:
         cons.append(f"EV {ev:+.1%} por debajo del mínimo ({rules.min_ev:.0%})")
@@ -62,16 +105,22 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
                         else f"{ref} sin margen paga menos que bet365 (el modelo no cubre este mercado)")
         else:
             score += 8
-            capped = True
+            rule_ok = False
             cons.append(f"{ref} tiene poca liquidez y su ventaja frente a bet365 no está validada en ningún backtest: "
                         "como mucho nota C")
     elif src == "modelo+casa":
-        capped = True
+        rule_ok = False
         cons.append("Sin mercado sharp: el valor sale solo de que el modelo discrepa de bet365, y en el backtest "
                     "esas apuestas pierden al cierre. Como mucho nota C")
     else:
+        rule_ok = False
         cons.append("Solo modelo, sin ningún precio de mercado: no ve lesiones ni rotaciones")
         fatal = True
+
+    if not validated_market(row):
+        rule_ok = False
+        cons.append("Mercado sin validar: la ventaja de Betfair solo se ha medido en el Ganador del partido; en "
+                    "hándicaps, totales y líneas alternativas Betfair tiene poco dinero. Como mucho nota C")
 
     pm, pr, pc = row.get("p_modelo"), row.get("p_ref"), row.get("p_casa")
     if src in ("modelo+ref", "ref") and pd.notna(pr):
@@ -80,7 +129,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
             score += 15
             pros.append(f"{ref} por sí solo ya ve valor: EV {ev_ref:+.1%} sin contar el modelo")
         else:
-            capped = True
+            rule_ok = False
             cons.append(f"{ref} ({float(pr):.1%}) solo da EV {ev_ref:+.1%} frente a bet365, menos del mínimo "
                         f"({rules.min_ev:.0%}); el resto lo pone el modelo, que acierta menos que el mercado. "
                         "Como mucho nota C")
@@ -123,7 +172,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         score -= 15
         cons.append(row["aviso"])
 
-    info = json.loads(row.get("liquidacion") or '{"kind": "manual"}')
+    info = _info(row)
     if info["kind"].startswith("player"):
         score -= 5
         cons.append("Prop de jugador: depende de sus minutos y rol de esa noche")
@@ -134,10 +183,40 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         cons.append("No se liquida sola: tendrás que marcar el resultado a mano")
 
     score_i = int(round(max(0.0, min(100.0, score))))
-    grade = "X" if fatal else "A" if score_i >= 60 else "B" if score_i >= 40 else "C" if score_i >= 20 else "X"
-    if capped and grade in ("A", "B"):
-        grade = "C"
+    if fatal:
+        grade = "X"
+    elif rule_ok:
+        grade = "A" if score_i >= 60 else "B"
+    else:
+        grade = "C" if score_i >= 20 else "X"
     return score_i, grade, pros, cons
+
+
+def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
+    """(veredicto, motivo en una frase) para la página. «ganadora» ⇔ nota A/B ⇔ cumple la regla validada."""
+    ev_m = market_ev(row)
+    sharp = sharp_reference(row)
+    pm = row.get("p_modelo")
+    ev_model = None
+    if pm is not None and pd.notna(pm):
+        push, extra = float(row.get("p_push") or 0.0), float(row.get("p_extra") or 0.0)
+        ev_model = expected_value(float(pm) + extra, push, float(row["cuota"]))
+    if grade in ("A", "B"):
+        return "ganadora", (f"Betfair ve una ventaja de {ev_m:+.1%} en el Ganador: cumple la regla validada"
+                            if ev_m is not None else "Cumple la regla validada")
+    if sharp and ev_m is not None and ev_m >= rules.min_ev:
+        if not validated_market(row):
+            return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
+                                   "(solo vale en el Ganador)")
+        return "descartada", f"Betfair ve {ev_m:+.1%}, pero falla un filtro de seguridad (cuota o discrepancia)"
+    if ev_m is not None and ev_m > 0:
+        return "poca_ventaja", f"El mercado ve {ev_m:+.1%}, menos del mínimo del {rules.min_ev:.0%}: el ruido se lo come"
+    if ev_model is not None and ev_model >= MODEL_MIN_EDGE:
+        return "solo_modelo", (f"Solo el modelo ve {ev_model:+.1%}; el mercado "
+                               + ("no da precio" if ev_m is None else f"{ev_m:+.1%}")
+                               + ". En el backtest, eso pierde")
+    return "sin_valor", ("El mercado no ve ventaja" + (f" ({ev_m:+.1%})" if ev_m is not None else "")
+                         + ": bet365 paga menos de lo que vale")
 
 
 def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
@@ -147,13 +226,17 @@ def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
     out["nota"] = [r[1] for r in res]
     out["a_favor"] = [" | ".join(r[2]) for r in res]
     out["en_contra"] = [" | ".join(r[3]) for r in res]
+    ver = [verdict(r, g, rules) for (_, r), g in zip(out.iterrows(), out["nota"])]
+    out["veredicto"] = [v[0] for v in ver]
+    out["motivo"] = [v[1] for v in ver]
+    out["ev_mercado"] = [market_ev(r) for _, r in out.iterrows()]
     return out
 
 
 # ----------------------------------------------------------------- plan del día
 def _family(row: pd.Series) -> str:
     """Grupo de correlación dentro de un partido: misma familia = apuestas que ganan o pierden juntas."""
-    info = json.loads(row.get("liquidacion") or '{"kind": "manual"}')
+    info = _info(row)
     kind = info["kind"]
     if kind.startswith("player"):
         return f"jugador:{info.get('player_id')}"
@@ -164,11 +247,23 @@ def _family(row: pd.Series) -> str:
     return f"otro:{row['mercado']}"
 
 
-def daily_plan(graded: pd.DataFrame, rules: Rules, bank: dict, allowed: tuple[str, ...]) -> pd.DataFrame:
-    """Mejores apuestas sin correlación, con stake Kelly sobre la banca y sin superar el dinero disponible.
+def stake_to_bet(kelly_stake: float, rules: Rules) -> tuple[float | None, bool]:
+    """(importe, redondeado). Kelly fraccionado; si no llega al mínimo de la casa pero el mínimo no pasa del Kelly
+    completo, se apuesta el mínimo (sigue siendo una apuesta de crecimiento positivo: Kelly es óptimo hasta 1× y
+    pierde dinero esperado en logaritmo solo por encima de 2×). Si ni el Kelly completo llega, no se apuesta."""
+    if not kelly_stake or kelly_stake <= 0 or pd.isna(kelly_stake):
+        return None, False
+    if kelly_stake >= rules.min_stake:
+        return round(float(kelly_stake), 2), False
+    full = kelly_stake / rules.kelly_fraction if rules.kelly_fraction > 0 else 0.0
+    if full >= rules.min_stake:
+        return rules.min_stake, True
+    return None, False
 
-    En la nube `bank` es la banca nominal ({"actual": INITIAL_BANKROLL, "en_juego": 0}): la banca real y las apuestas
-    abiertas solo existen en el registro guardado en el navegador del usuario."""
+
+def plan_candidates(graded: pd.DataFrame, rules: Rules, allowed: tuple[str, ...] = ("A", "B")) -> list:
+    """Índices de las ganadoras que entran en el plan, sin mirar el importe: las mejores (nota, puntuación, EV) con
+    una sola apuesta por familia en cada partido y como mucho `max_per_game` por partido y `max_picks` en total."""
     order = {g: i for i, g in enumerate(GRADES)}
     cand = graded[graded["nota"].isin(allowed) & (graded["stake"] > 0)].copy()
     cand["_o"] = cand["nota"].map(order)
@@ -176,15 +271,27 @@ def daily_plan(graded: pd.DataFrame, rules: Rules, bank: dict, allowed: tuple[st
     taken, families, per_game = [], set(), Counter()
     for idx, r in cand.iterrows():
         fam = (r["partido"], _family(r))
-        # Misma familia en un partido = ganan o pierden juntas; tope de apuestas por partido; mínimo de la casa
-        if fam in families or per_game[r["partido"]] >= rules.max_per_game or r["stake"] < rules.min_stake:
+        # Misma familia en un partido = ganan o pierden juntas; tope de apuestas por partido
+        if fam in families or per_game[r["partido"]] >= rules.max_per_game:
             continue
         families.add(fam)
         per_game[r["partido"]] += 1
         taken.append(idx)
         if len(taken) == rules.max_picks:
             break
-    plan = graded.loc[taken].copy()
+    return taken
+
+
+def daily_plan(graded: pd.DataFrame, rules: Rules, bank: dict, allowed: tuple[str, ...]) -> pd.DataFrame:
+    """Plan del día para la banca de `bank`: las ganadoras de `plan_candidates` con su importe (`stake_to_bet`) y
+    sin superar el dinero disponible. `stake_kelly` guarda el Kelly sin redondear, que la página reescala a la banca
+    real del navegador. En la nube `bank` es la banca nominal ({"actual": INITIAL_BANKROLL, "en_juego": 0})."""
+    plan = graded.loc[plan_candidates(graded, rules, allowed)].copy()
+    plan["stake_kelly"] = plan["stake"]
+    bets = [stake_to_bet(k, rules) for k in plan["stake_kelly"]]
+    plan["stake"] = [b[0] for b in bets]
+    plan["redondeada"] = [b[1] for b in bets]
+    plan = plan[plan["stake"].notna()].copy()
     budget = max(0.0, bank["actual"] * rules.max_exposure - bank["en_juego"])
     total = float(plan["stake"].sum())
     if total > budget > 0:  # Kelly de apuestas simultáneas: no se puede apostar más de lo que hay
@@ -192,6 +299,6 @@ def daily_plan(graded: pd.DataFrame, rules: Rules, bank: dict, allowed: tuple[st
         plan = plan[plan["stake"] >= rules.min_stake]
     elif budget <= 0:
         plan = plan.iloc[0:0]
-    plan["stake"] = plan["stake"].round(2)
+    plan["stake"] = plan["stake"].astype(float).round(2)
     plan["ganancia_esperada"] = (plan["stake"] * plan["EV"]).round(2)
     return plan
