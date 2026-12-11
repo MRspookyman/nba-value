@@ -2,6 +2,13 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0D1014">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Valor NBA">
 <title>Mis apuestas · Valor NBA</title>
 <style>
 :root{color-scheme:dark;--bg:#0D1014;--surface:#161B22;--raised:#202733;--line:#29313D;--text:#E9EDF2;--muted:#97A3B4;
@@ -42,7 +49,7 @@ a{color:inherit}
 .warn{display:flex;gap:8px;align-items:flex-start;color:var(--warn);font-size:14px;margin-top:10px}
 .warn svg,.done svg,.link svg{flex:none}
 .done{display:flex;align-items:center;gap:8px;min-height:48px;color:var(--good);font-weight:600}
-.done a{margin-left:auto;color:var(--muted);font-weight:400;font-size:14px}
+.done a{margin-left:auto;color:var(--muted);font-weight:400;font-size:14px;padding:12px 0 12px 16px}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 details>summary{list-style:none;cursor:pointer}
 details>summary::-webkit-details-marker{display:none}
@@ -55,19 +62,37 @@ details>summary::-webkit-details-marker{display:none}
 .an ul{margin:0;padding-left:18px;color:var(--muted)}
 .an li{margin:4px 0}
 .an li b{color:var(--text);font-weight:600}
-.verdict{font-size:15px;color:var(--muted);margin-top:8px}
-.verdict b{color:var(--text)}
-.verdict.pos b,.meta.pos{color:var(--good)}
-.verdict.warn b,.meta.warn,.warnt{color:var(--warn)}
+.meta.pos{color:var(--good)}
+.warnt{color:var(--warn)}
 .meta.neg{color:var(--bad)}
-.tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
-.tag i{width:8px;height:8px;border-radius:50%;background:currentColor}
-.tag.pos{color:var(--good)}.tag.warn{color:var(--warn)}.tag.neg{color:var(--bad)}
-.sig{list-style:none;padding:0!important}
-.sig li{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
-.sig li svg{flex:none;margin-top:1px}
-.sig li.pos{color:var(--good)}.sig li.neg{color:var(--bad)}
-.sig li span{color:var(--text)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;line-height:1;padding:5px 9px;
+  border-radius:999px;background:var(--raised);color:var(--muted);white-space:nowrap}
+.chip svg{width:14px;height:14px;stroke-width:2.4}
+.chip.win{background:var(--good);color:var(--good-ink)}
+.chip.caution{color:var(--warn)}.chip.neg{color:var(--bad)}
+.why1{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
+.card.win{box-shadow:inset 0 0 0 1.5px var(--good)}
+.list>li.opt.win{box-shadow:inset 3px 0 0 var(--good);padding-left:12px}
+.check{list-style:none;margin:0;padding:0!important}
+.check li{display:flex;gap:8px;align-items:flex-start;margin:6px 0;color:var(--text)}
+.check li svg{flex:none;margin-top:1px}
+.check li.ok svg{color:var(--good)}.check li.no svg{color:var(--bad)}.check li.warn svg{color:var(--warn)}
+.calc{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+.calc dt{color:var(--muted)}.calc dd{margin:0;text-align:right;color:var(--text);font-weight:600;white-space:nowrap}
+.calc .tot{border-top:1px solid var(--line);padding-top:6px;color:var(--text)}
+.game{border-top:1px solid var(--line)}
+.game>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;padding:8px 0}
+.game>summary .r{text-align:right}
+.game>.why{margin:0 0 4px}
+.ficha{font-size:14px}
+.ficha p+p,.team p{margin-top:4px}
+.team{margin-top:14px}
+.team h5{font-size:15px;margin:0 0 4px}
+.team h5 span{font-size:13px;font-weight:400;color:var(--muted)}
+.form{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--muted)}
+.res{display:inline-block;width:18px;text-align:center;border-radius:4px;font-style:normal;font-weight:700;font-size:12px;margin-right:4px}
+.res.g{background:rgba(74,222,128,.15);color:var(--good)}.res.p{background:rgba(248,113,113,.15);color:var(--bad)}
+.warn a{color:var(--text)}
 .bars{display:grid;gap:6px}
 .bar{display:grid;grid-template-columns:8.5em 1fr 4em;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .bar i{display:block;height:8px;border-radius:4px;background:var(--raised);overflow:hidden}
@@ -95,7 +120,14 @@ input{display:block;width:100%;margin-top:6px;min-height:48px;border:1px solid v
 .hint.bad{color:var(--warn)}
 .foot{color:var(--muted);font-size:13px;margin-top:28px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
-.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;background:rgba(13,16,20,.94);
+html{scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+[hidden]{display:none!important}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;width:max-content;
+  max-width:calc(100% - 32px);display:flex;align-items:center;gap:12px;background:var(--raised);color:var(--text);border-radius:12px;
+  padding:6px 6px 6px 16px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-size:14px}
+.toast button{min-height:40px;border:0;background:none;color:var(--good);font:600 14px system-ui,sans-serif;padding:0 12px;cursor:pointer}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;background:var(--bg);
   border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .nav a{flex:1;max-width:240px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 8px;color:var(--muted);
   text-decoration:none;font-size:12px;font-weight:600}
@@ -113,13 +145,13 @@ input{display:block;width:100%;margin-top:6px;min-height:48px;border:1px solid v
 <div id="notice"></div>
 <div id="chart"></div>
 <h2 id="pendH">Pendientes</h2><ul class="list" id="pend"></ul>
-<h2 id="histH">Historial</h2><ul class="list" id="hist"></ul>
+<h2 id="histH">Historial</h2><ul class="list" id="hist"></ul><button type="button" class="btn quiet" id="more" hidden></button>
 <details class="more" id="breakBox" open><summary>Tu criterio frente al de la app</summary><div id="breaks"></div></details>
 <details class="more"><summary>Banca y copia de seguridad</summary>
   <form id="bankForm"><div class="fields" style="grid-template-columns:1fr;margin-top:4px"><label class="f">Banca inicial (€)<input id="banca" name="banca" inputmode="decimal" autocomplete="off"></label></div>
     <button type="submit" class="btn quiet">Guardar banca</button></form>
   <div class="row" style="margin-top:12px"><button type="button" class="btn quiet" id="export">Exportar copia</button>
-    <label class="btn quiet" for="import">Importar copia</label><input type="file" id="import" accept="application/json,.json" hidden></div>
+    <button type="button" class="btn quiet" id="importBtn">Importar copia</button><input type="file" id="import" accept="application/json,.json" hidden></div>
   <p class="foot" style="margin-top:12px">Tus apuestas están solo en este navegador. Si cambias de móvil o borras los datos, se pierden:
   exporta una copia de vez en cuando. Al importar se combinan sin duplicar.</p>
 </details>
@@ -166,13 +198,30 @@ function setResult(b, estado, detalle) {
   b.beneficio = estado === 'ganada' ? round2(b.stake * (b.cuota - 1)) : estado === 'perdida' ? -b.stake
     : estado === 'devuelta' ? 0 : null;
 }
-// Liquida las pendientes con resultados.json y completa la cuota de cierre. Devuelve cuántas apuestas cambió.
+// Probabilidad de cierre sin margen: la cuota de cierre de la selección frente a las del resto de su mercado
+// (multiplicativo, como en el backtest). null si falta alguna.
+function closingProb(cierre, b) {
+  const pre = `${b.fixture_id}|${b.market_id}|`, mine = +cierre[pre + b.outcome_id];
+  if (!(mine > 1)) return null;
+  let inv = 0, n = 0;
+  for (const k in cierre) if (k.startsWith(pre) && +cierre[k] > 1) { inv += 1 / cierre[k]; n++; }
+  return n >= 2 ? (1 / mine) / inv : null;
+}
+// CLV: lo que valía tu cuota con la probabilidad de cierre sin margen (más la oferta +20, que también cobra).
+// Comparar con la cuota de cierre tal cual (cuota / cierre − 1) lo infla con todo el margen de la casa.
+const clvOf = b => b.p_cierre > 0 ? (+b.p_cierre + (+b.p_extra || 0)) * b.cuota - 1 : null;
+// Liquida las pendientes con resultados.json y completa la cuota y la probabilidad de cierre. Devuelve cuántas
+// apuestas cambió.
 function applyResults(store, res) {
   let n = 0;
   for (const b of store.apuestas) {
     let changed = false;
     const close = res.cierre ? res.cierre[`${b.fixture_id}|${b.market_id}|${b.outcome_id}`] : null;
     if (b.cuota_cierre == null && close > 0) { b.cuota_cierre = +close; changed = true; }
+    if (b.p_cierre == null && b.cuota_cierre > 0 && res.cierre) {
+      const p = closingProb(res.cierre, b);
+      if (p != null) { b.p_cierre = Math.round(p * 1e4) / 1e4; changed = true; }
+    }
     if (b.estado === 'pendiente') {
       const g = gradeBet(parseInfo(b.liquidacion), res.partidos ? res.partidos[b.game_id] : null);
       if (g) { setResult(b, g[0], g[1]); changed = true; }
@@ -188,7 +237,7 @@ function loadStore() {
 }
 const saveStore = s => localStorage.setItem(STORE_KEY, JSON.stringify(s));
 const eur = x => (+x).toFixed(2).replace('.', ',') + ' €';
-const fmtPct = (x, d = 1) => (x >= 0 ? '+' : '') + (x * 100).toFixed(d).replace('.', ',') + '%';
+const fmtPct = (x, d = 1) => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(d).replace('.', ',') + ' %';
 // Kelly completo con push (stake devuelto), como probability.kelly
 function kellyFrac(pWin, pPush, price) {
   const b = price - 1, pLose = 1 - pWin - pPush;
@@ -212,7 +261,7 @@ function summarize(bets) {
   const st = bets.filter(b => SETTLED.includes(b.estado)), dec = st.filter(b => b.estado !== 'devuelta');
   const sum = (xs, f) => xs.reduce((s, b) => s + f(b), 0);
   const staked = sum(st, b => +b.stake), profit = sum(st, b => +b.beneficio || 0);
-  const clvs = st.filter(b => b.cuota_cierre > 0).map(b => b.cuota / b.cuota_cierre - 1);
+  const clvs = st.map(clvOf).filter(x => x != null);
   return {apuestas: bets.length, liquidadas: st.length, pendientes: bets.length - st.length,
           apostado: round2(staked), beneficio: round2(profit), roi: staked ? profit / staked : 0,
           acierto: dec.length ? dec.filter(b => b.estado === 'ganada').length / dec.length : 0,
@@ -225,20 +274,20 @@ function phaseOf(bets, bank, rules) {
   let notas = ['A', 'B'], fase, validacion = null;
   if (bank.actual <= 0.5 * bank.inicial) {
     notas = [];
-    fase = `Pausa: la banca (${eur(bank.actual)}) ha caído a la mitad de la inicial. Revisa el CLV y el estudio antes de seguir`;
+    fase = `Pausa: la banca (${eur(bank.actual)}) ha caído a la mitad de la inicial. Antes de seguir, mira en Mis apuestas qué tipo de apuesta está perdiendo`;
   } else if (n < v) {
-    fase = `Validación: ${n}/${v} apuestas liquidadas, notas A y B`;
+    fase = `Validación: ${n}/${v} apuestas terminadas`;
     validacion = [n, v];
   } else if (s.clv != null && s.clv < 0) {
     notas = [];
-    fase = `Pausa: CLV medio ${fmtPct(s.clv)} tras ${n} apuestas; la ventaja no se confirma`;
-  } else fase = 'Crecimiento: CLV no negativo, se permiten notas A y B';
+    fase = `Pausa: tras ${n} apuestas, tus cuotas valen de media ${fmtPct(s.clv)} frente a la de cierre; la ventaja no se confirma`;
+  } else fase = 'Crecimiento: tus cuotas baten de media a la de cierre';
   if (bank.caida >= 0.30)
-    reviews.push(`La banca está un ${Math.round(bank.caida * 100)}% por debajo de su máximo (${eur(bank.maximo)}). Revisa en el panel qué nota y tipo de mercado están perdiendo.`);
+    reviews.push(`La banca está un ${Math.round(bank.caida * 100)} % por debajo de su máximo (${eur(bank.maximo)}). Mira en «Tu criterio frente al de la app» qué tipo de apuesta está perdiendo.`);
   if (n && n % 50 === 0)
-    reviews.push(`Revisión de ${n} apuestas: ROI ${fmtPct(s.roi)}, CLV ${s.clv == null ? '–' : fmtPct(s.clv)}. Compara con el beneficio esperado.`);
+    reviews.push(`Revisión de ${n} apuestas: rentabilidad ${fmtPct(s.roi)}, frente al cierre ${s.clv == null ? '–' : fmtPct(s.clv)}. Compárala con el beneficio esperado (la línea discontinua del gráfico).`);
   if (n >= 30 && s.clv != null && s.clv < -0.02)
-    reviews.push(`Tus cuotas quedan un ${(Math.abs(s.clv) * 100).toFixed(1).replace('.', ',')}% por debajo del cierre: apuesta antes (cuando sale el informe) o sube MIN_EV.`);
+    reviews.push(`Tus cuotas quedan un ${(Math.abs(s.clv) * 100).toFixed(1).replace('.', ',')} % por debajo de la de cierre: apuesta antes, en cuanto sale el informe.`);
   if (n >= 50 && s.beneficio < s.beneficio_esperado - 3 * Math.max(1, bank.inicial * 0.1))
     reviews.push('El beneficio real va muy por debajo del esperado: el modelo puede estar sobrestimando su ventaja.');
   return {fase, notas, revisiones: reviews, liquidadas: n, validacion, pausa: !notas.length};
@@ -247,18 +296,53 @@ function phaseOf(bets, bank, rules) {
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const num = s => parseFloat(String(s).replace(',', '.'));
+const num = s => {  // «10», «12,5», «1.000», «1.000,50», «10 €»; NaN si no es un número
+  s = String(s ?? '').trim().replace(/[\s€]/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '');
+  return /^\d+([.,]\d+)?$/.test(s) ? parseFloat(s.replace(',', '.')) : NaN;
+};
 const dec = (x, d = 2) => (+x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const pctx = (x, d = 0) => dec(x * 100, d) + ' %';
 const signedEur = x => (x > 0 ? '+' : x < 0 ? '−' : '') + eur(Math.abs(x));
 const tone = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
-const when = iso => iso ? new Date(iso).toLocaleString('es-ES', {weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+const when = iso => {
+  if (!iso) return '';
+  const d = new Date(iso), far = Math.abs(d - Date.now()) > 6 * 864e5;
+  return d.toLocaleString('es-ES', {weekday: 'short', day: 'numeric', ...(far ? {month: 'short'} : {}), hour: '2-digit', minute: '2-digit'});
+};
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Aviso breve abajo, con «Deshacer» opcional
+function toast(msg, undo) {
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button">Deshacer</button>' : ''}`;
+  if (undo) t.querySelector('button').onclick = () => { t.remove(); undo(); };
+  document.body.append(t);
+  setTimeout(() => t.remove(), 6000);
+}
+// Los <details> con data-k conservan abierto/cerrado al volver a pintar la página
+const openState = () => new Map([...document.querySelectorAll('details[data-k]')].map(d => [d.dataset.k, d.open]));
+const reopen = m => { for (const d of document.querySelectorAll('details[data-k]')) if (m.has(d.dataset.k)) d.open = m.get(d.dataset.k); };
 const MKT = [[/^Winner/i, 'Ganador del partido'], [/^Over Under Team/i, 'Puntos de un equipo'],
   [/^Over Under First Half/i, 'Puntos en la 1.ª parte'], [/^Over Under/i, 'Puntos totales'],
   [/First Half Result/i, 'Ganador de la 1.ª parte'], [/handicap|spread/i, 'Hándicap']];
 const mktLabel = m => { for (const [re, t] of MKT) if (re.test(m || '')) return t + (/incl\. overtime/i.test(m) ? ', con prórroga' : ''); return m || ''; };
 const selLabel = s => String(s || '').replace(/\bOver\b/g, 'Más de').replace(/\bUnder\b/g, 'Menos de').replace(/(\d)\.(\d)/g, '$1,$2');
-const ICON = {"hoy": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2.5\"/><path d=\"M8 3v4M16 3v4M3.5 10h17\"/><\/svg>", "lista": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/><\/svg>", "ok": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 12.5l5 5 10-11\"/><\/svg>", "aviso": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4l9 16H3z\"/><path d=\"M12 10v4M12 17h.01\"/><\/svg>", "fuera": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/><\/svg>", "alto": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z\"/><path d=\"M8.5 8.5l7 7M15.5 8.5l-7 7\"/><\/svg>"};
+const ICON = {"hoy": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2.5\"/><path d=\"M8 3v4M16 3v4M3.5 10h17\"/><\/svg>", "lista": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/><\/svg>", "ok": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 12.5l5 5 10-11\"/><\/svg>", "aviso": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4l9 16H3z\"/><path d=\"M12 10v4M12 17h.01\"/><\/svg>", "fuera": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/><\/svg>", "no": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/><\/svg>", "alto": "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z\"/><path d=\"M8.5 8.5l7 7M15.5 8.5l-7 7\"/><\/svg>"};
+// App instalable: service worker (sin conexión enseña lo último que se vio) y botón «Instalar» donde se pueda
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+addEventListener('DOMContentLoaded', () => {
+  const box = document.getElementById('install');
+  if (!box || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent))
+    box.innerHTML = '<p class="meta">Para tenerla como app en el iPhone: botón Compartir de Safari → «Añadir a pantalla de inicio».</p>';
+  addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    box.innerHTML = '<button type="button" class="btn quiet">Instalar en el móvil</button>';
+    box.querySelector('button').onclick = async () => { e.prompt(); await e.userChoice; box.innerHTML = ''; };
+  });
+});
 </script>
 <script>
 // Reglas que guardó la página «Hoy» en este navegador; si no, las de por defecto
@@ -267,7 +351,8 @@ const RULES = (() => {
   try { return {...d, ...JSON.parse(localStorage.getItem(RULES_KEY) || '{}')}; } catch { return d; }
 })();
 let store = loadStore() || {banca_inicial: RULES.banca_nominal || 10, apuestas: []};
-let results = null, resultsNote = 'cargando resultados…';
+let results = null, resultsNote = 'cargando resultados…', showAll = false;
+const ESTADO = {ganada: 'Ganada', perdida: 'Perdida', devuelta: 'Anulada', pendiente: 'Pendiente'};
 
 function persist() {
   try { saveStore(store); return true; }
@@ -282,41 +367,54 @@ function chart(st) {
   const lo = Math.min(...real, ...exp), hi = Math.max(...real, ...exp), span = (hi - lo) || 1;
   const x = i => pad + i * (w - 2 * pad) / (real.length - 1), y = v => h - pad - (v - lo) * (h - 2 * pad) / span;
   const pts = vals => vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const c = real.at(-1) >= 0 ? 'var(--good)' : 'var(--bad)';
+  const fin = real.at(-1), c = fin >= 0 ? 'var(--good)' : 'var(--bad)';
   return `<div class="card"><p class="meta">Beneficio acumulado · línea discontinua: el esperado</p>
-    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;margin-top:8px" role="img" aria-label="Beneficio acumulado real y esperado">
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;margin-top:8px" role="img" aria-label="Beneficio acumulado: ${signedEur(fin)}; esperado ${signedEur(exp.at(-1))}">
     <line x1="0" x2="${w}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>
+    <text x="${pad}" y="${Math.max(y(0) - 6, 24).toFixed(1)}" fill="var(--muted)" font-size="24">0 €</text>
     <polyline points="${pts(exp)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 5"/>
-    <polyline points="${pts(real)}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/></svg></div>`;
+    <polyline points="${pts(real)}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="${w - pad}" y="${Math.min(Math.max(y(fin) - 10, 26), h - 4).toFixed(1)}" fill="${c}" font-size="26" font-weight="600" text-anchor="end">${signedEur(fin)}</text></svg></div>`;
 }
 
-function breakdown(st, key, label, fmt = k => k) {
+function breakdown(st, keyOf, label) {
   const groups = new Map();
-  for (const b of st) { const k = b[key] || 'sin dato'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+  for (const b of st) { const k = keyOf(b) || 'sin dato'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
   const rows = [...groups].map(([k, bs]) => [k, summarize(bs)]).sort((a, b) => b[1].apostado - a[1].apostado);
-  return `<h2>${label}</h2><ul class="list">${rows.map(([k, s]) => `<li><div>${esc(fmt(k))}<p class="meta">${s.liquidadas} apuestas · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}</p></div>
+  return `<h2>${label}</h2><ul class="list">${rows.map(([k, s]) => `<li><div>${esc(k)}<p class="meta">${plural(s.liquidadas, 'apuesta', 'apuestas')} · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}</p></div>
     <div class="r"><b class="${tone(s.beneficio)}">${signedEur(s.beneficio)}</b><p class="meta">ROI ${pctx(s.roi, 1)}</p></div></li>`).join('')}</ul>`;
 }
 
 const isAuto = b => { const i = parseInfo(b.liquidacion); return !!(i && AUTO_KINDS.includes(i.kind) && i.period === 'game'); };
+// Marcar a mano solo cuando el partido ya ha podido acabar; las que se liquidan solas, si los resultados tardan
+const HOUR = 36e5;
+function canMark(b) {
+  if (b.estado !== 'pendiente') return false;
+  const t = Date.parse(b.inicio_utc), now = Date.now();
+  if (!isAuto(b)) return !(t > now - 2.5 * HOUR);
+  return !(t > now - 4 * HOUR) || (!results && !(t > now - 2.5 * HOUR));
+}
 function betRow(b) {
   const right = b.estado === 'pendiente' ? `<b>${eur(b.stake)}</b><p class="meta">a ${dec(b.cuota)}</p>`
-    : `<b class="${tone(b.beneficio)}">${b.estado === 'devuelta' ? 'Devuelta' : signedEur(+b.beneficio)}</b><p class="meta">${b.estado}</p>`;
-  const clv = b.cuota_cierre > 0 ? ` · cierre ${dec(b.cuota_cierre)} (CLV ${pctx(b.cuota / b.cuota_cierre - 1, 1)})` : '';
-  const manual = b.estado === 'pendiente' && !isAuto(b);
-  const acts = manual
+    : `<b class="${tone(b.beneficio)}">${b.estado === 'devuelta' ? '0,00 €' : signedEur(+b.beneficio)}</b><p class="meta">${ESTADO[b.estado] || esc(b.estado)}</p>`;
+  const c = clvOf(b), clv = b.cuota_cierre > 0 ? ` · cierre ${dec(b.cuota_cierre)}${c == null ? '' : ` (CLV ${pctx(c, 1)})`}` : '';
+  const mark = canMark(b), note = b.estado !== 'pendiente' ? ''
+    : mark ? (isAuto(b) ? 'El resultado tarda en llegar: puedes marcarla tú.' : 'Este mercado no se liquida solo: márcala según el resultado.')
+    : isAuto(b) ? '' : 'Este mercado no se liquida solo: podrás marcarla cuando acabe el partido.';
+  const acts = mark
     ? `<div class="row" style="margin-top:10px"><button type="button" class="btn quiet" data-act="ganada">Ganada</button>
-       <button type="button" class="btn quiet" data-act="perdida">Perdida</button><button type="button" class="btn quiet" data-act="devuelta">Nula</button></div>` : '';
-  return `<li style="display:block" data-uid="${esc(b.uid)}"><details><summary style="display:flex;justify-content:space-between;gap:12px">
+       <button type="button" class="btn quiet" data-act="perdida">Perdida</button><button type="button" class="btn quiet" data-act="devuelta">Anulada</button></div>` : '';
+  return `<li style="display:block" data-uid="${esc(b.uid)}"><details data-k="b-${esc(b.uid)}"><summary style="display:flex;justify-content:space-between;gap:12px">
       <div><b>${esc(selLabel(b.seleccion))}</b><p class="meta">${esc(b.partido)} · ${esc(when(b.inicio_utc))}</p></div><div class="r">${right}</div></summary>
       <p class="meta" style="margin-top:8px">${esc(mktLabel(b.mercado))} · cuota ${dec(b.cuota)} · ${eur(b.stake)} · ventaja ${pctx(+b.ev || 0, 1)}${clv}</p>
       ${b.detalle && b.detalle !== 'manual' ? `<p class="meta">Resultado: ${esc(b.detalle)}</p>` : ''}
       <div class="links">${b.detalle === 'manual' ? '<button type="button" class="link" data-act="reabrir">Deshacer resultado</button>' : '<span></span>'}
         <button type="button" class="link" data-act="borrar" style="color:var(--bad)">Borrar</button></div></details>
-    ${manual ? '<p class="meta" style="margin-top:8px">Este mercado no se liquida solo: márcalo cuando acabe.</p>' : ''}${acts}</li>`;
+    ${note ? `<p class="meta" style="margin-top:8px">${note}</p>` : ''}${acts}</li>`;
 }
 
 function render() {
+  const keep = openState();
   const bets = store.apuestas, bank = bankState(store), s = summarize(bets), ph = phaseOf(bets, bank, RULES);
   const st = bets.filter(b => SETTLED.includes(b.estado)).sort(bySettleOrder);
   const won = st.filter(b => b.estado === 'ganada').length, lost = st.filter(b => b.estado === 'perdida').length;
@@ -333,30 +431,41 @@ function render() {
   $('pendH').hidden = $('pend').hidden = !pend.length;
   $('pend').innerHTML = pend.map(betRow).join('');
   $('histH').hidden = !hist.length && !pend.length ? false : !hist.length;
-  $('hist').innerHTML = hist.map(betRow).join('')
+  $('hist').innerHTML = (showAll ? hist : hist.slice(0, 10)).map(betRow).join('')
     || (pend.length ? '' : '<li class="meta" style="display:block">Aún no has guardado apuestas. En <a href="index.html">Hoy</a>, pulsa «Ya la he apostado» después de apostar.</li>');
-  // Validación: cómo van las recomendadas frente a las que eliges tú (aceptables o solo del modelo)
-  const CATN = {recomendada: 'Recomendadas por la app', mercado: 'Valor de mercado (bajo el mínimo)', modelo: 'Solo el modelo'};
+  $('more').hidden = showAll || hist.length <= 10;
+  $('more').textContent = `Ver todas (${hist.length})`;
+  // Validación: cómo van las ganadoras frente a las que eliges tú
+  const CATN = {recomendada: 'Ganadoras (las que propone la app)', mercado: 'Con algo de valor, sin validar',
+                modelo: 'Solo el modelo', sin_valor: 'Sin valor según el mercado'};
   const LUZ = {buena: 'Semáforo verde (buenas)', dudas: 'Semáforo amarillo (con dudas)', evitar: 'Semáforo rojo (evitar)'};
   const withCat = st.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
   $('breakBox').hidden = !st.length;
-  $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, 'categoria', 'Por tipo', k => CATN[k] || k)
-    + (st.some(b => b.semaforo) ? breakdown(st.filter(b => b.semaforo), 'semaforo', 'Por semáforo', k => LUZ[k] || k) : '')
-    + (st.length >= 5 ? breakdown(st, 'mercado', 'Por mercado', mktLabel) : '');
+  $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, b => CATN[b.categoria] || b.categoria, 'Por tipo')
+    + (st.some(b => b.semaforo) ? breakdown(st.filter(b => b.semaforo), b => LUZ[b.semaforo] || b.semaforo, 'Por semáforo') : '')
+    + (st.length >= 5 ? breakdown(st, b => mktLabel(b.mercado), 'Por mercado') : '');
   if (document.activeElement !== $('banca')) $('banca').value = dec(store.banca_inicial);
+  reopen(keep);
 }
 
 document.querySelector('main').addEventListener('click', e => {
   const btn = e.target.closest('button[data-act]'); if (!btn) return;
   const uid = btn.closest('li[data-uid]').dataset.uid, b = store.apuestas.find(x => x.uid === uid), act = btn.dataset.act;
   if (!b) return;
+  const before = JSON.stringify(store);
+  const undo = () => { store = JSON.parse(before); if (persist()) render(); };
+  let msg;
   if (act === 'borrar') {
-    if (!confirm(`¿Borrar «${selLabel(b.seleccion)}» (${b.partido})?`)) return;
+    const effect = b.estado === 'pendiente' ? '' : ` Tu banca cambiará en ${signedEur(-(+b.beneficio || 0))}.`;
+    if (!confirm(`¿Borrar «${selLabel(b.seleccion)}» (${b.partido})?${effect}`)) return;
     store.apuestas = store.apuestas.filter(x => x !== b);
-  } else if (act === 'reabrir') setResult(b, 'pendiente', '');
-  else setResult(b, act, 'manual');
-  if (persist()) render();
+    store.borradas = [...new Set([...(store.borradas || []), b.uid])];
+    msg = 'Apuesta borrada';
+  } else if (act === 'reabrir') { setResult(b, 'pendiente', ''); msg = 'Vuelve a estar pendiente'; }
+  else { setResult(b, act, 'manual'); msg = `Marcada como ${ESTADO[act].toLowerCase()}`; }
+  if (persist()) { render(); toast(msg, undo); }
 });
+$('more').addEventListener('click', () => { showAll = true; render(); });
 $('bankForm').addEventListener('submit', e => {
   e.preventDefault();
   const v = num($('banca').value);
@@ -372,7 +481,9 @@ $('export').addEventListener('click', () => {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
-// Importar combina por uid: no duplica y una liquidada sustituye a su copia pendiente.
+// Importar combina por uid: no duplica, una liquidada sustituye a su copia pendiente y no revive las borradas.
+$('importBtn').addEventListener('click', () => $('import').click());
+const validBet = b => b && typeof b.uid === 'string' && b.uid && +b.stake > 0 && +b.cuota > 1 && Object.hasOwn(ESTADO, b.estado);
 $('import').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
@@ -380,17 +491,24 @@ $('import').addEventListener('change', async e => {
   try { data = JSON.parse(await file.text()); } catch { data = null; }
   if (!data || !Array.isArray(data.apuestas)) { alert('Ese archivo no es una copia de Mis apuestas.'); return; }
   if (!loadStore() && data.banca_inicial > 0) store.banca_inicial = +data.banca_inicial;
-  const idx = new Map(store.apuestas.map((b, i) => [b.uid, i]));
-  let added = 0, updated = 0;
-  for (const b of data.apuestas) {
-    if (!b || !b.uid) continue;
+  const gone = new Set(store.borradas || []), idx = new Map(store.apuestas.map((b, i) => [b.uid, i]));
+  let added = 0, updated = 0, bad = 0;
+  for (const raw of data.apuestas) {
+    if (!validBet(raw)) { bad++; continue; }
+    if (gone.has(raw.uid)) continue;
+    const b = {...raw, stake: +raw.stake, cuota: +raw.cuota};
+    if (b.estado !== 'pendiente') setResult(b, b.estado, b.detalle);
     if (!idx.has(b.uid)) { idx.set(b.uid, store.apuestas.push(b) - 1); added++; }
-    else if (store.apuestas[idx.get(b.uid)].estado === 'pendiente' && b.estado !== 'pendiente') {
-      store.apuestas[idx.get(b.uid)] = b; updated++;
+    else {
+      const cur = store.apuestas[idx.get(b.uid)];
+      if (cur.estado === 'pendiente' && b.estado !== 'pendiente') { store.apuestas[idx.get(b.uid)] = {...cur, ...b}; updated++; }
     }
   }
   if (results) applyResults(store, results);
-  if (persist()) { render(); alert(`Copia importada: ${added} apuestas nuevas, ${updated} actualizadas.`); }
+  if (persist()) {
+    render();
+    toast(`Copia importada: ${plural(added, 'nueva', 'nuevas')}, ${plural(updated, 'actualizada', 'actualizadas')}${bad ? `, ${plural(bad, 'descartada por datos incompletos', 'descartadas por datos incompletos')}` : ''}.`);
+  }
 });
 window.addEventListener('storage', e => { if (e.key === STORE_KEY) { store = loadStore() || store; render(); } });
 

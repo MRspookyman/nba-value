@@ -1,0 +1,29 @@
+{
+ "name": "Valor NBA",
+ "short_name": "Valor NBA",
+ "lang": "es",
+ "description": "Apuestas de valor de la NBA: bet365 frente a Betfair, y tu registro.",
+ "start_url": "./index.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#0D1014",
+ "theme_color": "#0D1014",
+ "icons": [
+  {
+   "src": "icons/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icons/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icons/maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
