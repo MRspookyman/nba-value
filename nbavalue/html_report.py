@@ -189,7 +189,7 @@ const num = s => {  // «10», «12,5», «1.000», «1.000,50», «10 €»; Na
   return /^\d+([.,]\d+)?$/.test(s) ? parseFloat(s.replace(',', '.')) : NaN;
 };
 const dec = (x, d = 2) => (+x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
-const pctx = (x, d = 0) => dec(x * 100, d) + ' %';
+const pctx = (x, d = 0) => dec(x * 100, d) + '\u00a0%';
 const signedEur = x => (x > 0 ? '+' : x < 0 ? '−' : '') + eur(Math.abs(x));
 const tone = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
 const when = iso => {
@@ -266,7 +266,7 @@ const GAP_ALARM = 0.10;  // modelo y mercado separados más de 10 puntos: aviso
 const UP_ALARM = 1.05;   // cuota apuntada > 5 % por encima de la del informe: aviso de noticia
 
 const sgn = (x, d = 1) => (x > 0 ? '+' : x < 0 ? '−' : '') + dec(Math.abs(x), d);
-const sgnp = (x, d = 1) => sgn(x * 100, d) + ' %';
+const sgnp = (x, d = 1) => sgn(x * 100, d) + '\u00a0%';
 const refName = r => String(r.casa_ref || '').split('+')[0] === 'betfair-ex' ? 'Betfair'
   : r.casa_ref && !String(r.casa_ref).startsWith('bet365') ? r.casa_ref : '';
 const started = r => Date.parse(r.inicio_utc) <= Date.now();
@@ -970,7 +970,7 @@ function loadStore() {
 }
 const saveStore = s => localStorage.setItem(STORE_KEY, JSON.stringify(s));
 const eur = x => (+x).toFixed(2).replace('.', ',') + ' €';
-const fmtPct = (x, d = 1) => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(d).replace('.', ',') + ' %';
+const fmtPct = (x, d = 1) => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(d).replace('.', ',') + '\u00a0%';
 // Kelly completo con push (stake devuelto), como probability.kelly
 function kellyFrac(pWin, pPush, price) {
   const b = price - 1, pLose = 1 - pWin - pPush;
