@@ -172,6 +172,22 @@ Ninguno entra en el plan. La página los enseña en la ficha de cada partido com
 | Si bet365 sube la cuota después del informe, la ventaja calculada parece mayor | Suele ser una noticia que Betfair ya ha descontado: es justo cuando no hay que apostar | Aviso al guardar una cuota más de un 5 % por encima de la del informe |
 | La ventaja de algunas ganadoras solo existe gracias a la oferta +20 | Si la oferta termina o vale menos de lo estimado, desaparece | Se avisa en el análisis, con la ventaja que quedaría sin la oferta |
 
+### Más apuestas sin bajar el listón (11 de diciembre de 2026)
+
+La regla validada da pocas apuestas: 3–4 al mes sin la oferta +20 y 13–20 con ella. Eso deja muy poca información para mejorar. Bajar `MIN_EV` o aceptar cualquier mercado no es la solución: el backtest dice que fuera de la regla el CLV es negativo (el modelo propio, de −2,5 % a −9,5 %, y las incoherencias entre líneas alternativas, de −0,4 % a −8 %). Lo que sí se puede hacer es aplicar la misma lógica en más sitios y medir cada uno por separado:
+
+| Nivel | Qué es | Importe | Cómo se mide |
+|---|---|---|---|
+| **Ganadoras** | Ganador del partido, Betfair ve ≥ `MIN_EV` (la regla validada) | Medio Kelly | Validación de 50 apuestas en *Mis apuestas* y registro de señales |
+| **Para explorar** | Ganador con un 1 % a `MIN_EV`; línea principal o alternativas de hándicap y puntos con ≥ `MIN_EV`; mismos filtros de seguridad | El mínimo (0,10 €), como mucho 4 al día | *Mis apuestas*, aparte («Para explorar», por tipo) y registro de señales |
+| **Registro de señales** | Todas las señales anteriores, se apuesten o no | Nada | CLV al cierre por tipo y tramo de ventaja: tabla «Qué funciona» |
+
+- **Por qué el CLV y no el beneficio:** con cuotas de 2 a 4 y un 5 % de ventaja, el beneficio necesita más de mil apuestas para separar la suerte de la ventaja; el CLV, unas 50. El 10/12 se acertaron 6 de 8 apuestas cuando lo esperado era 3,5: ese día no dice nada del método.
+- **Cuándo un tipo pasa a ganadora:** con 50 partidos o más y todo el intervalo del 95 % del CLV por encima de 0. Con 20 o más y todo el intervalo por debajo, se deja. Las líneas de un mismo partido cuentan como una, porque ganan o pierden juntas.
+- **Por qué con el mínimo:** el importe de prueba no sigue a Kelly, porque la ventaja no está probada; 0,10 € es el precio de medir. Cuatro pruebas al día son 0,40 € en juego, el 5 % de una banca de 8–10 €. Las pruebas no cuentan en la validación de las ganadoras ni les quitan sitio en el tope de exposición.
+- **El 10/12 con estas reglas** (cuotas de las 17:30): ganadora Chicago @3,65 (ganó 106–101). Pruebas: CLE–MIA Menos de 232,5 @2,23 (ganada, 228), MIN–SAC Menos de 206,5 @3,35 (perdida, 215) y Sacramento @4,25 con +1,0 % (ganada, 109–106). Es un solo día: sirve para ver qué propondría, no para medirlo.
+- **Fútbol:** es la ampliación con más fundamento. Franck, Verbeek y Nüesch (2010) midieron justo esta regla (Betfair frente a las casas) en fútbol europeo, y allí Betfair mueve mucho más dinero que en la NBA. Antes de proponerlo hace falta un backtest con cuotas históricas, revisar cuántas peticiones de OddsPapi cuesta (Betfair admite 1–3 competiciones por petición) y la liquidación (1X2, con empate).
+
 ## 2. Plan
 
 ### Configuración (en `.github/workflows/daily.yml`)
@@ -193,13 +209,13 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 1. Abre la página (pestaña *Hoy*).
    - Arriba salen las **ganadoras**: las que cumplen la regla. Si no hay ninguna, ese día no se apuesta. Será lo más habitual.
    - Debajo están todas las cuotas de cada partido, con su veredicto y su análisis, y la ficha del partido.
-2. Para cada ganadora (siempre el **Ganador del partido**, con respaldo de Betfair):
+2. Para cada ganadora (siempre el **Ganador del partido**, con respaldo de Betfair) y cada apuesta **para explorar** (con 0,10 €):
    - abre el partido en bet365;
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
    - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así;
    - si ha subido mucho, desconfía: suele ser una noticia que Betfair ya ha descontado;
    - si la página avisa de que las cuotas tienen más de 3 h, lanza antes una ejecución nueva con el enlace del aviso (gasta 2 peticiones de las 240 del mes).
-3. Pulsa **Ya la he apostado** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*.
+3. Pulsa **Ya la he apostado** en la página y pon la cuota real. Se guarda en tu navegador; exporta una copia de vez en cuando desde *Mis apuestas*. Las pruebas se guardan aparte y no cuentan en la validación de las ganadoras.
 4. No hagas nada más. La liquidación (incluida la oferta +20), el CLV y las pausas se calculan en la página con los resultados que publica la nube.
 
 ### Control del riesgo (automático)
@@ -211,6 +227,7 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 ### Qué esperar
 
 - **Validación:** unas 50 apuestas, es decir, 2–4 meses.
+- **Volumen:** de 0 a 2 ganadoras al día y de 0 a 4 pruebas. El registro de señales apunta muchas más (todas las líneas con señal), así que la tabla «Qué funciona» tendrá muestra mucho antes que tus apuestas.
 - **Beneficio esperado:** de céntimos a pocos euros, por ejemplo 15 apuestas al mes × 0,30 € × un 5 % de ventaja ≈ +0,25 € al mes. Con 10 € esto es una **prueba del método**, no una fuente de ingresos.
 - **Si tras 50 apuestas el CLV es positivo:**
   - se puede plantear subir la banca;
@@ -219,7 +236,8 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 
 ### Fuera del plan, salvo que la evidencia cambie
 
-- Apuestas del modelo propio, props, cuartos y líneas alternativas.
+- Apuestas del modelo propio, props, cuartos y puntos de un equipo.
+- Hándicap, puntos totales y líneas alternativas con importe de Kelly: por ahora solo como prueba con el mínimo, hasta que el registro de señales diga que funcionan.
 - Referencias de Kalshi y Polymarket, y apuestas combinadas.
 - Seguir los movimientos de bet365.
 - Recuperar pérdidas subiendo el stake.

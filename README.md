@@ -21,9 +21,10 @@ GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/** (p�
 
 El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:17 y 22:17 UTC** (18:17 y 23:17 en Madrid en invierno; 19:17 y 0:17 con el horario de verano) y cuando lo lanzas a mano desde *Actions*. Va en el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones programadas (el 10/12 se saltó las dos). En cada ejecución:
 
-1. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair, y genera el informe con el plan del día;
-2. escribe en `docs/` la página del día (`index.html`), la página de tus apuestas (`apuestas.html`) y `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, ver abajo);
-3. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
+1. actualiza `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, ver abajo) y, con esas cuotas de cierre, el CLV de las señales de los partidos ya jugados (`senales.json`, ver «Registro de señales»);
+2. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair, y genera el informe con el plan del día y las apuestas de prueba;
+3. escribe en `docs/` la página del día (`index.html`) y la de tus apuestas (`apuestas.html`), y apunta en `senales.json` las señales de hoy;
+4. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
 
 - **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:17 los partidos de esa noche empiezan en 1,5–5,5 h.
 - **Ajustes:** los parámetros del plan (`MIN_EV`, `KELLY_FRACTION`, `INITIAL_BANKROLL`, `EARLY_PAYOUT_UNTIL`…) están en el bloque `env` del workflow; cámbialos ahí.
@@ -41,9 +42,16 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
     - cuota entre 1,30 y `MAX_ODDS`.
 
     Cada una enseña la cuota (y la mínima para apostar), el importe para tu banca y lo que ganarías. «Cómo se ha analizado» trae la regla punto por punto, el cálculo paso a paso (cuotas de Betfair → probabilidad sin margen → oferta +20 → ventaja → Kelly → importe → cuota mínima), en qué se basa y la ficha del partido. «Ganadora» quiere decir que deja beneficio a la larga, no que gane esa noche.
+  - **Para explorar:** apuestas de prueba con el importe mínimo (`MIN_STAKE`, sin Kelly) para medir dónde más funciona la lógica de las ganadoras. Son las señales (Betfair sin margen frente a bet365, con los mismos filtros de seguridad) que aún no tienen pruebas:
+    - **Ganador con poca ventaja:** de un 1 % hasta `MIN_EV`;
+    - **línea principal** de hándicap y de puntos (la más cercana al 50 %) con al menos `MIN_EV`;
+    - **líneas alternativas** de hándicap y de puntos con al menos `MIN_EV`. Betfair mueve poco dinero en ellas: es el tipo con menos garantías.
+
+    Como mucho 4 al día, una por familia y partido, sin repetir la familia de una ganadora y con un máximo de 2 apuestas por partido entre las dos secciones. No salen con el plan en pausa. En «Mis apuestas» se cuentan aparte: no entran en la validación de las ganadoras ni les quitan sitio en el tope de exposición.
   - **Todas las cuotas,** por partido: el Ganador y la línea principal de hándicap y de puntos (los dos lados), y hasta 4 líneas alternativas o de un equipo donde alguien ve valor. Cada una lleva su veredicto:
     - **Ganadora:** cumple la regla.
-    - **Sin validar:** Betfair ve valor, pero fuera del Ganador, donde la regla no está probada.
+    - **Para explorar:** una señal sin pruebas todavía (ver arriba). Las que no entran en las pruebas del día también quedan apuntadas en el registro de señales.
+    - **Sin validar:** Betfair ve valor, pero fuera del Ganador, el hándicap y los puntos del partido, donde la regla no está probada.
     - **Descartada:** Betfair ve valor, pero falla un filtro (cuota, discrepancia).
     - **Poca ventaja:** Betfair ve menos de `MIN_EV`.
     - **Solo modelo:** solo el modelo propio ve valor.
@@ -54,7 +62,18 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
     - partidos ya empezados;
     - al guardar, una cuota más de un 5 % por encima de la del informe: suele ser una noticia que Betfair ya ha descontado.
   - Cualquiera se puede guardar con «Ya la he apostado».
-- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de lo que apostaste según su tipo: ganadoras, con algo de valor sin validar, solo del modelo o sin valor), más la copia de seguridad.
+  - **Qué funciona** (en «Cómo se decide si una apuesta es ganadora»): el CLV de cada tipo de señal según el registro de señales.
+- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de lo que apostaste según su tipo: ganadoras, para explorar —también por tipo de prueba—, con algo de valor sin validar, solo del modelo o sin valor), más la copia de seguridad.
+
+## Registro de señales (`docs/senales.json`)
+
+Para saber qué funciona no hace falta apostarlo todo: basta con apuntar cada señal y medir su CLV. En cada ejecución, `nbavalue/signals.py`:
+
+- **apunta** las cuotas de bet365 de partidos que aún no han empezado donde Betfair sin margen ve al menos un 1 % de ventaja (Ganador, hándicap y puntos totales del partido) y que pasan los filtros de seguridad de las ganadoras, se propongan o no. Vale la primera vez que la vio la página; si se vuelve a ver, se guarda aparte la última cuota;
+- **mide el CLV** cuando el partido ya tiene cuotas de cierre en `resultados.json`: la cuota frente a la probabilidad de cierre sin margen de bet365 (con el empate exacto y la oferta +20, como el EV). Sin cierre en 5 días, queda sin medir; a los 120 días, se borra;
+- **resume** por tipo (Ganador, línea principal, alternativas) y tramo de ventaja (desde `MIN_EV` o de 1 % a `MIN_EV`): CLV medio e intervalo del 95 %. Cada partido y mercado cuenta una vez, porque sus líneas se mueven juntas. Un tipo **funciona** con 50 partidos o más y todo el intervalo por encima de 0 (entonces se puede pasar a ganadora) y **no funciona** con 20 o más y todo el intervalo por debajo.
+
+El resumen sale en la página («Qué funciona»). El tramo «Ganador desde `MIN_EV`» es la regla de las ganadoras: el registro la sigue validando con todas sus señales, no solo con las que apuestas. El archivo lleva una señal por línea para que los cambios se lean bien en git; no tiene datos personales.
 
 ## Registro de apuestas (en tu navegador)
 
@@ -135,7 +154,7 @@ El plan sale arriba en la página («Ganadoras»). La nube marca qué apuestas e
    - CLV por debajo de −2 % después de 30 apuestas;
    - beneficio real muy por debajo del esperado.
 
-El panel de apuestas desglosa ROI y CLV **por tipo** (ganadoras frente a lo que apuestas por tu cuenta) y por mercado.
+La validación, la pausa por CLV y las revisiones miran solo las ganadoras (lo que propone la app); la pausa por banca mira todo el dinero. El panel de apuestas desglosa ROI y CLV **por tipo** (ganadoras, pruebas y lo que apuestas por tu cuenta), las pruebas por tipo, y por mercado.
 
 > **Kelly fraccionado (`KELLY_FRACTION`, 0,25 por defecto en local; el workflow usa 0,5 como el plan de [ESTUDIO.md](ESTUDIO.md)):** el Kelly completo solo es óptimo si las probabilidades son exactas. Con probabilidades estimadas sobreapuesta siempre ([Baker y McHale, 2013](https://doi.org/10.1287/deca.2013.0271)): con una banca de 10 € proponía el 10–20 % en una sola apuesta y caídas del 50 % o más. Su factor de encogimiento $k = s^2 / (s^2 + ((b+1)/b)^2\sigma^2)$, con una ventaja típica $s \approx 4\%$ a cuota 2 y un error de probabilidad $\sigma \approx 3$ puntos, da $k \approx 0{,}3$. Con stakes tan pequeños, muchas apuestas no llegan a `MIN_STAKE`: se suben al mínimo si el Kelly completo lo cubre y, si no, se quedan fuera del plan. Es lo esperado con 10 €.
 

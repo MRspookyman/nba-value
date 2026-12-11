@@ -21,9 +21,19 @@ VALIDATED_KINDS = ("moneyline",)
 SHARP_REFS = ("betfair-ex",)
 
 # Veredicto que ve el usuario en la página. «ganadora» = cumple la regla validada: deja beneficio a la larga
-# según la evidencia disponible, no que vaya a ganar esa noche.
-VERDICTS = ("ganadora", "sin_validar", "poca_ventaja", "descartada", "solo_modelo", "sin_valor")
+# según la evidencia disponible, no que vaya a ganar esa noche. «explorar» = apuesta de prueba con el importe
+# mínimo para medir un tipo de apuesta que aún no tiene pruebas (ver EXPLORE_*).
+VERDICTS = ("ganadora", "explorar", "sin_validar", "poca_ventaja", "descartada", "solo_modelo", "sin_valor")
 MODEL_MIN_EDGE = 0.05  # «solo_modelo»: el modelo ve al menos un 5 % (el mercado no)
+
+# «Para explorar»: la misma lógica de las ganadoras (Betfair sin margen frente a bet365, con sus filtros de cuota y
+# discrepancia) donde aún no hay pruebas: el Ganador con menos ventaja que el mínimo y el hándicap y el total del
+# partido. Se apuesta el mínimo; el CLV de cada tipo (registro de señales y Mis apuestas) decide si pasa a ganadora.
+EXPLORE_MIN_EV = 0.01  # Ganador: de +1 % hasta el mínimo de las ganadoras
+EXPLORE_KINDS = ("spread", "total")  # hándicap y puntos totales del partido, con EV ≥ min_ev
+EXPLORE_TYPES = ("ganador", "principal", "alternativa")  # por orden de preferencia
+MAX_EXPLORE = 4  # apuestas de prueba al día como mucho
+MAIN_KINDS = ("spread", "total")
 
 
 @dataclass(frozen=True)
@@ -48,6 +58,30 @@ def validated_market(row: pd.Series) -> bool:
     """Ganador del partido completo (con prórroga): el único mercado donde se ha medido la ventaja de Betfair."""
     info = _info(row)
     return info.get("kind") in VALIDATED_KINDS and info.get("period", "game") == "game"
+
+
+def main_lines(df: pd.DataFrame) -> pd.Series:
+    """True en el Ganador del partido y, de hándicap y puntos totales, en la línea principal de cada partido: la más
+    cercana al 50 % en bet365 sin margen (cada línea es un mercado de OddsPapi con sus dos lados)."""
+    if df.empty or "liquidacion" not in df:
+        return pd.Series(False, index=df.index, dtype=bool)
+    info = df["liquidacion"].map(lambda s: json.loads(s) if isinstance(s, str) and s else {})
+    kind = info.map(lambda i: i.get("kind"))
+    game = info.map(lambda i: i.get("period", "game") == "game")
+    main = (game & kind.eq("moneyline")).astype(bool)
+    if not {"partido", "market_id", "cuota"} <= set(df.columns):
+        return main
+    p = pd.to_numeric(df["p_casa"], errors="coerce") if "p_casa" in df else pd.Series(float("nan"), index=df.index)
+    p = p.fillna(1 / df["cuota"])
+    key = df["partido"].astype(str) + "|" + df["market_id"].astype(str)
+    for k in MAIN_KINDS:
+        sel = game & kind.eq(k)
+        if not sel.any():
+            continue
+        dist = (p[sel] - 0.5).abs().groupby(key[sel]).max()
+        best = dist.groupby(dist.index.str.rsplit("|", n=1).str[0].to_numpy()).idxmin()
+        main |= sel & key.isin(set(best))
+    return main.astype(bool)
 
 
 def sharp_reference(row: pd.Series) -> bool:
@@ -192,8 +226,56 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
     return score_i, grade, pros, cons
 
 
+def signal_type(row: pd.Series, rules: Rules) -> tuple[str, float] | None:
+    """(tipo, ventaja según Betfair) si la cuota es una señal: Betfair sin margen ve al menos EXPLORE_MIN_EV en el
+    Ganador, el hándicap o los puntos totales del partido, y pasa los filtros de seguridad de las ganadoras (cuota en
+    rango, Betfair y bet365 sin margen a menos de max_gap, el modelo a menos de 1,5 × max_gap). Tipo: «ganador»,
+    «principal» (la línea más cercana al 50 %, `linea_principal`) o «alternativa». Si no, None. Es lo que apunta el
+    registro de señales (`signals`) y de donde salen las apuestas de prueba (`explore_type`)."""
+    ev_m = market_ev(row)
+    if ev_m is None or ev_m < EXPLORE_MIN_EV or not sharp_reference(row):
+        return None
+    price = float(row["cuota"])
+    if not rules.min_odds <= price <= rules.max_odds:
+        return None
+    pr, pc, pm = float(row["p_ref"]), row.get("p_casa"), row.get("p_modelo")
+    if pc is not None and pd.notna(pc) and abs(pr - float(pc)) > rules.max_gap:
+        return None
+    if pm is not None and pd.notna(pm) and abs(float(pm) - pr) > 1.5 * rules.max_gap:
+        return None
+    info = _info(row)
+    if info.get("period", "game") != "game":
+        return None
+    if validated_market(row):
+        return "ganador", ev_m
+    if info.get("kind") in EXPLORE_KINDS:
+        return ("principal" if bool(row.get("linea_principal")) else "alternativa"), ev_m
+    return None
+
+
+def explore_type(row: pd.Series, rules: Rules) -> str | None:
+    """Tipo de apuesta de prueba (EXPLORE_TYPES) o None: una señal (`signal_type`) que no es ganadora.
+    - «ganador»: el Ganador del partido con una ventaja entre EXPLORE_MIN_EV y min_ev;
+    - «principal» / «alternativa»: hándicap o total del partido (línea principal o no) con ventaja ≥ min_ev."""
+    sig = signal_type(row, rules)
+    if sig is None:
+        return None
+    kind, ev_m = sig
+    if kind == "ganador":
+        return kind if ev_m < rules.min_ev else None
+    return kind if ev_m >= rules.min_ev else None
+
+
+_EXPLORE_REASON = {
+    "ganador": "Betfair ve {ev} en el Ganador, menos del {min} de las ganadoras: apuesta de prueba con el mínimo",
+    "principal": "Betfair ve {ev} en la línea principal, un mercado aún sin validar: apuesta de prueba con el mínimo",
+    "alternativa": "Betfair ve {ev} en una línea alternativa, donde mueve poco dinero: apuesta de prueba con el mínimo",
+}
+
+
 def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
-    """(veredicto, motivo en una frase) para la página. «ganadora» ⇔ nota A/B ⇔ cumple la regla validada."""
+    """(veredicto, motivo en una frase) para la página. «ganadora» ⇔ nota A/B ⇔ cumple la regla validada;
+    «explorar» ⇔ `explore_type` (necesita `linea_principal`, que pone `grade_frame`)."""
     ev_m = market_ev(row)
     sharp = sharp_reference(row)
     pm = row.get("p_modelo")
@@ -204,6 +286,8 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
     if grade in ("A", "B"):
         return "ganadora", (f"Betfair ve una ventaja de {ev_m:+.1%} en el Ganador: cumple la regla validada"
                             if ev_m is not None else "Cumple la regla validada")
+    if (kind := explore_type(row, rules)) is not None:
+        return "explorar", _EXPLORE_REASON[kind].format(ev=f"{ev_m:+.1%}", min=f"{rules.min_ev:.0%}")
     if sharp and ev_m is not None and ev_m >= rules.min_ev:
         if not validated_market(row):
             return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
@@ -226,10 +310,13 @@ def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
     out["nota"] = [r[1] for r in res]
     out["a_favor"] = [" | ".join(r[2]) for r in res]
     out["en_contra"] = [" | ".join(r[3]) for r in res]
+    out["linea_principal"] = main_lines(out)
     ver = [verdict(r, g, rules) for (_, r), g in zip(out.iterrows(), out["nota"])]
     out["veredicto"] = [v[0] for v in ver]
     out["motivo"] = [v[1] for v in ver]
     out["ev_mercado"] = [market_ev(r) for _, r in out.iterrows()]
+    out["explorar_tipo"] = [explore_type(r, rules) if v == "explorar" else None
+                            for (_, r), v in zip(out.iterrows(), out["veredicto"])]
     return out
 
 
@@ -280,6 +367,38 @@ def plan_candidates(graded: pd.DataFrame, rules: Rules, allowed: tuple[str, ...]
         if len(taken) == rules.max_picks:
             break
     return taken
+
+
+def explore_candidates(graded: pd.DataFrame, rules: Rules, taken: list | None = None,
+                       limit: int = MAX_EXPLORE) -> list:
+    """Índices de las apuestas de prueba del día: veredicto «explorar», primero el Ganador, después la línea
+    principal y al final las alternativas (y dentro, más ventaja primero). Una por familia y partido, sin repetir la
+    familia de una ganadora del plan (`taken`), como mucho `max_per_game` entre las dos por partido y `limit` en
+    total. Todas con el importe mínimo."""
+    if graded.empty or "veredicto" not in graded:
+        return []
+    families, per_game = set(), Counter()
+    for idx in taken or []:
+        r = graded.loc[idx]
+        families.add((r["partido"], _family(r)))
+        per_game[r["partido"]] += 1
+    cand = graded[graded["veredicto"].eq("explorar")].copy()
+    if cand.empty:
+        return []
+    order = {t: i for i, t in enumerate(EXPLORE_TYPES)}
+    cand["_t"] = cand["explorar_tipo"].map(order).fillna(len(order))
+    cand = cand.sort_values(["_t", "ev_mercado"], ascending=[True, False])
+    picked = []
+    for idx, r in cand.iterrows():
+        fam = (r["partido"], _family(r))
+        if fam in families or per_game[r["partido"]] >= rules.max_per_game:
+            continue
+        families.add(fam)
+        per_game[r["partido"]] += 1
+        picked.append(idx)
+        if len(picked) == limit:
+            break
+    return picked
 
 
 def daily_plan(graded: pd.DataFrame, rules: Rules, bank: dict, allowed: tuple[str, ...]) -> pd.DataFrame:

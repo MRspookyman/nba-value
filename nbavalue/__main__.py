@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import cloud, nba_data
+from . import cloud, nba_data, signals
 from .config import Config, load_config
 from .context import TeamContext
 from .html_report import write_app_files, write_bets_page, write_html
@@ -21,7 +21,7 @@ from .matchup import MatchupStats
 from .oddspapi import OddsPapi, OddsPapiError
 from .player_model import PlayerModel
 from .probability import norm_cdf
-from .selection import Rules, daily_plan, grade_frame, plan_candidates
+from .selection import EXPLORE_MIN_EV, MAX_EXPLORE, Rules, daily_plan, explore_candidates, grade_frame, plan_candidates
 from .store import Store
 from .team_model import GamePrediction, TeamModel
 from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, build_contexts, check_spread_sign,
@@ -130,7 +130,12 @@ def cmd_account(cfg: Config, args) -> None:
               + (f" | props: {'sí' if api.has_player_props(real) else 'no'}" if real and books else ""))
 
 
-def cmd_report(cfg: Config, args) -> None:
+def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.DataFrame | None:
+    """Informe del día: evalúa las cuotas, elige las ganadoras (en_plan) y las apuestas de prueba (en_explorar) y
+    escribe la página. Devuelve las cuotas evaluadas (None si no hay) para el registro de señales. `signals_summary`
+    es el resumen del registro para la tabla «Qué funciona» (si no, el de docs/senales.json si existe)."""
+    if signals_summary is None:
+        signals_summary = _signals_summary(Path("docs") / signals.FILE, _rules(cfg))
     sched, teams, tm, pm, tlogs, plogs, asof = _models(cfg, args.refresh)
     store = Store(cfg.data_dir / "nbavalue.sqlite")
     api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
@@ -150,8 +155,8 @@ def cmd_report(cfg: Config, args) -> None:
         print(f"[aviso] {slug} no tiene cuotas NBA ahora mismo")
     if bet_slug is None:
         print("Ninguna casa principal tiene cuotas NBA disponibles en este momento.")
-        _empty_index(cfg, cfg.bet_bookmaker, [])
-        return
+        _empty_index(cfg, cfg.bet_bookmaker, [], signals_summary)
+        return None
 
     refs: list[tuple[str, list[dict]]] = []
     for wanted in ([] if args.no_ref else [s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()]):
@@ -198,26 +203,30 @@ def cmd_report(cfg: Config, args) -> None:
     _print_injuries(cards)
     if df.empty:
         print("Sin cuotas que analizar.")
-        _empty_index(cfg, bet_slug, cards)
-        return
+        _empty_index(cfg, bet_slug, cards, signals_summary)
+        return None
 
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     df = grade_frame(df.sort_values("EV", ascending=False), rules)
     plan = daily_plan(df, rules, bank, ("A", "B"))
     # en_plan: elegida por el plan sin mirar el importe (la página lo calcula con la banca real del navegador);
     # stake_plan: el importe para la banca nominal.
-    df["en_plan"] = df.index.isin(plan_candidates(df, rules, ("A", "B")))
+    taken = plan_candidates(df, rules, ("A", "B"))
+    df["en_plan"] = df.index.isin(taken)
     df["stake_plan"] = plan["stake"].reindex(df.index)
     df["redondeada"] = plan["redondeada"].reindex(df.index)
+    # en_explorar: apuestas de prueba con el importe mínimo (la misma lógica donde aún no hay pruebas)
+    df["en_explorar"] = df.index.isin(explore_candidates(df, rules, taken))
     stamp = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
     out = cfg.reports_dir / f"value_{stamp}.csv"
     df.to_csv(out, index=False, encoding="utf-8-sig")
     meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {bet_slug} frente a {ref_label or 'solo modelo'} "
             f"| {len(ctxs)} partidos | {len(df)} cuotas analizadas")
-    html = write_html(df, out.with_suffix(".html"), meta, bet_slug, cards, _page_state(cfg, min_ev))
+    html = write_html(df, out.with_suffix(".html"), meta, bet_slug, cards, _page_state(cfg, min_ev), signals_summary)
     shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, la que se publica en docs/
 
     _print_plan(plan, cfg.initial_bankroll)
+    _print_explore(df[df["en_explorar"]], cfg.min_stake)
     view = df if args.all else df[(df["EV"] >= min_ev) & (df["cuota"] <= cfg.max_odds)]
     # Sin ninguna probabilidad de mercado el EV depende solo del modelo (no ve lesiones ni minutos): se ocultan
     # salvo que se pidan con --source modelo.
@@ -236,6 +245,7 @@ def cmd_report(cfg: Config, args) -> None:
     print(f"\nInforme completo: {html}  (CSV: {out})")
     if not args.no_open:
         webbrowser.open(html.resolve().as_uri())
+    return df
 
 
 def _page_state(cfg: Config, min_ev: float) -> dict:
@@ -248,16 +258,26 @@ def _page_state(cfg: Config, min_ev: float) -> dict:
     return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
             "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
             "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
-            "min_odds": rules.min_odds, "max_gap": rules.max_gap,
+            "min_odds": rules.min_odds, "max_gap": rules.max_gap, "explore_min_ev": EXPLORE_MIN_EV,
+            "max_explore": MAX_EXPLORE, "graduar_n": signals.GRADUATE_N,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
             "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
 
 
-def _empty_index(cfg: Config, book: str, cards: list[dict]) -> None:
+def _empty_index(cfg: Config, book: str, cards: list[dict], signals_summary: dict | None = None) -> None:
     """Sin cuotas de bet365: la misma página «Hoy», sin apuestas."""
     meta = pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")
     write_html(pd.DataFrame({"stake_plan": []}), cfg.reports_dir / "index.html", meta, book, cards,
-               _page_state(cfg, cfg.min_ev))
+               _page_state(cfg, cfg.min_ev), signals_summary)
+
+
+def _signals_summary(path: Path, rules: Rules) -> dict:
+    """Resumen del registro de señales que haya en `path` (vacío si no hay o no se puede leer)."""
+    try:
+        return signals.summary(signals.load(path), rules)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"[aviso] registro de señales ilegible ({exc}); la tabla «Qué funciona» sale vacía")
+        return {}
 
 
 def _rules(cfg: Config) -> Rules:
@@ -279,6 +299,16 @@ def _print_plan(plan: pd.DataFrame, bankroll: float) -> None:
             print(f"      + {txt}")
         for txt in filter(None, r.en_contra.split(" | ")):
             print(f"      - {txt}")
+
+
+def _print_explore(picks: pd.DataFrame, min_stake: float) -> None:
+    if picks.empty:
+        print("\nPara explorar: ninguna apuesta de prueba hoy.")
+        return
+    print(f"\nPARA EXPLORAR (apuestas de prueba, {min_stake:.2f} € cada una): {len(picks)}")
+    for r in picks.itertuples():
+        print(f"  [{r.explorar_tipo}] {r.id}  {r.partido} · {r.seleccion} ({r.mercado}) @ {r.cuota:.2f}"
+              f"  Betfair {r.ev_mercado:+.1%}")
 
 
 def _print_injuries(cards: list[dict]) -> None:
@@ -308,15 +338,34 @@ def cmd_daily(cfg: Config, args) -> None:
     """Ejecución diaria en GitHub Actions: informe, registro de apuestas y resultados en docs/ (GitHub Pages).
     El commit de docs/ lo hace el workflow (.github/workflows/daily.yml)."""
     print(f"=== {pd.Timestamp.now(tz='UTC').strftime('%Y-%m-%d %H:%M')} UTC ejecución diaria")
-    report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, source=None,
-                                     no_ref=False, refresh_odds=False, refresh=True, no_open=True)
-    cmd_report(cfg, report_args)
     site = Path("docs")
     site.mkdir(exist_ok=True)
+    rules = _rules(cfg)
+    # Primero los resultados y las cuotas de cierre: con ellas el registro de señales mide el CLV de lo de anoche y
+    # la tabla «Qué funciona» de la página sale al día.
+    res = cloud.update(cfg, site / "resultados.json")
+    log_path = site / signals.FILE
+    try:
+        log = signals.load(log_path)
+        closed = signals.settle(log, res.get("cierre") or {}, pd.Timestamp.now(tz="UTC"))
+        summary = signals.summary(log, rules)
+    except Exception as exc:  # noqa: BLE001 - el registro es para medir: sin él, el informe sale igual
+        print(f"[aviso] registro de señales: {exc}")
+        log, closed, summary = None, 0, {}
+    report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, source=None,
+                                     no_ref=False, refresh_odds=False, refresh=True, no_open=True)
+    df = cmd_report(cfg, report_args, signals_summary=summary)
     shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
     write_bets_page(site / "apuestas.html")
     write_app_files(site)
-    cloud.update(cfg, site / "resultados.json")
+    if log is not None:
+        try:
+            now = pd.Timestamp.now(tz="UTC")
+            new = signals.record(log, df, now, rules)
+            signals.save(log_path, log, now)
+            print(f"Registro de señales: {new} nuevas, {closed} con CLV, {len(log['senales'])} en total -> {log_path}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[aviso] registro de señales: {exc}")
     (site / ".nojekyll").touch()
     print(f"Página lista en {site}/")
 

@@ -89,6 +89,24 @@ def test_candidates_keep_main_lines_and_only_the_valuable_alternatives():
     assert got == {"main_o": "sin_valor", "main_u": "sin_valor", "alt1": "mercado", "alt3": "mercado", "mod": "modelo"}
 
 
+def test_candidates_keep_the_explore_picks_and_put_explore_lines_first():
+    df = pd.DataFrame([
+        _line("main_o", "Over 224.5", "300", 0.50, "explorar", ev_mercado=0.04, en_explorar=True,
+              explorar_tipo="principal"),
+        _line("main_u", "Under 224.5", "300", 0.50),
+        _line("pick", "Under 236.5", "309", 0.30, "explorar", ev_mercado=0.035, en_explorar=True,
+              explorar_tipo="alternativa"),                                  # prueba del día: siempre sale
+        _line("alt1", "Under 230.5", "301", 0.40, "sin_validar", ev_mercado=0.09),
+        _line("alt2", "Under 232.5", "302", 0.38, "explorar", ev_mercado=0.04,
+              explorar_tipo="alternativa"),                                   # mismo lado que alt1: gana la prueba
+    ])
+    got = candidates(df).set_index("id")
+    assert got["categoria"].to_dict() == {"main_o": "explorar", "main_u": "sin_valor", "pick": "explorar",
+                                          "alt2": "explorar"}
+    assert got["en_explorar"].to_dict() == {"main_o": True, "main_u": False, "pick": True, "alt2": False}
+    assert got["linea_principal"].to_dict() == {"main_o": True, "main_u": True, "pick": False, "alt2": False}
+
+
 def test_candidates_without_verdicts_or_rows():
     assert candidates(pd.DataFrame({"stake_plan": []})).empty
     df = pd.DataFrame([_pick("aaa111", "A", 3.5)])            # sin grade_frame: «sin_valor» y sin plan
@@ -218,13 +236,35 @@ console.log(JSON.stringify({{b: store.apuestas[0], clv: summarize(store.apuestas
     assert got["b"]["cuota_cierre"] == 1.8 and got["b"].get("p_cierre") is None and got["clv"] is None
 
 
+def test_js_plan_phase_counts_only_the_apps_bets(tmp_path):
+    """La validación y la pausa por CLV miran solo las ganadoras: 60 pruebas con CLV negativo no paran el plan."""
+    def bet(i, cat, clv_sign):
+        return {"uid": f"u{i}", "cuota": 2.0, "stake": 0.1, "estado": "perdida", "beneficio": -0.1,
+                "p_cierre": 0.5 + 0.05 * clv_sign, "p_extra": 0, "categoria": cat, "inicio_utc": "2026-12-01"}
+    tests_ = [bet(i, "explorar", -1) for i in range(60)]
+    wins = [bet(100 + i, "recomendada", -1) for i in range(50)]
+    got = _run_js(tmp_path, f"""
+const ph = bets => phaseOf(bets, {{actual: 100, inicial: 100, caida: 0, maximo: 100}}, {{validation_bets: 50}});
+const a = ph({json.dumps(tests_)}), b = ph({json.dumps(tests_ + wins)});
+console.log(JSON.stringify({{a: [a.pausa, a.liquidadas, a.validacion], b: [b.pausa, b.liquidadas]}}));
+""")
+    assert got["a"] == [False, 0, [0, 50]]
+    assert got["b"] == [True, 50]
+
+
 def test_page_scripts_parse(tmp_path):
     """Todo el JS de las dos páginas compila (node --check): un error de sintaxis dejaría la página en blanco."""
     if shutil.which("node") is None:
         pytest.skip("node no está en el PATH")
-    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])
-    pages = [write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE),
+    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True},
+                       _line("bbb222", "Under 220.5", "201", 0.49, "explorar", ev_mercado=0.04, en_explorar=True,
+                             explorar_tipo="principal")])
+    summary = {"desde": "2026-12-11T17:20:00Z", "pendientes": 3, "total": 9,
+               "tipos": [{"clave": "ganador|alta", "nombre": "Ganador", "n": 4, "senales": 4, "clv": 0.03,
+                          "ic": [-0.01, 0.07], "estado": "midiendo"}]}
+    pages = [write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, summary),
              write_bets_page(tmp_path / "apuestas.html")]
+    assert _embedded(pages[0].read_text(encoding="utf-8"), "signals") == summary
     for page in pages:
         scripts = re.findall(r"<script>(.*?)</script>", page.read_text(encoding="utf-8"), re.S)
         assert scripts

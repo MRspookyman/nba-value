@@ -7,7 +7,8 @@ import json
 import pandas as pd
 import pytest
 
-from nbavalue.selection import Rules, assess, daily_plan, grade_frame, stake_to_bet, verdict
+from nbavalue.selection import (Rules, assess, daily_plan, explore_candidates, explore_type, grade_frame,
+                                stake_to_bet, verdict)
 
 RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0)
 WINNER = json.dumps({"kind": "moneyline", "period": "game"})
@@ -111,10 +112,13 @@ def test_only_the_full_game_winner_can_be_a_or_b(liq):
 
 @pytest.mark.parametrize("kw, expected", [
     ({}, "ganadora"),
-    ({"liquidacion": TOTAL}, "sin_validar"),                    # Betfair ve +4 %, pero en un total
+    ({"liquidacion": TOTAL}, "explorar"),                       # Betfair ve +4 % en un total: apuesta de prueba
+    ({"liquidacion": PROP}, "sin_validar"),                     # ... en un prop: ni siquiera de prueba
+    ({"liquidacion": Q1}, "sin_validar"),                       # ... en un cuarto
     ({"p_casa": 0.25}, "descartada"),                          # Betfair 40 % y bet365 25 %: precio erróneo
     ({"cuota": 7.0, "p_ref": 0.16, "p": 0.16}, "descartada"),  # cuota fuera de rango
-    ({"p_ref": 0.39}, "poca_ventaja"),                         # +1,4 %: menos del mínimo
+    ({"p_ref": 0.39}, "explorar"),                             # Ganador +1,4 %: menos del mínimo, de prueba
+    ({"p_ref": 0.387}, "poca_ventaja"),                        # +0,6 %: ni para probar
     ({"p_ref": 0.36, "p_modelo": 0.50}, "solo_modelo"),        # el mercado −6 %, el modelo +30 %
     ({"p_ref": 0.36, "p_modelo": 0.37}, "sin_valor"),
     ({"fuente": "modelo", "p_ref": None, "p_modelo": 0.37}, "sin_valor"),
@@ -127,10 +131,50 @@ def test_verdict(kw, expected):
 
 
 def test_grade_frame_adds_verdict_reason_and_market_ev():
-    g = grade_frame(pd.DataFrame([pick(), pick(id="b", liquidacion=TOTAL)]), RULES)
-    assert list(g["veredicto"]) == ["ganadora", "sin_validar"]
+    g = grade_frame(pd.DataFrame([pick(), pick(id="b", liquidacion=PROP), pick(id="c", liquidacion=TOTAL)]), RULES)
+    assert list(g["veredicto"]) == ["ganadora", "sin_validar", "explorar"]
     assert g["ev_mercado"].iloc[0] == pytest.approx(0.40 * 2.60 - 1)
     assert "solo vale en el Ganador" in g["motivo"].iloc[1]
+    assert "apuesta de prueba" in g["motivo"].iloc[2]
+    assert list(g["explorar_tipo"].fillna("-")) == ["-", "-", "alternativa"]
+
+
+def test_exploration_tells_the_main_line_from_the_alternatives():
+    # Dos líneas de total del mismo partido: la principal es la más cercana al 50 % en bet365 sin margen
+    main = pick(id="m", liquidacion=TOTAL, market_id=10, p_casa=0.49, seleccion="Over 220.5", cuota=2.1, p_ref=0.50,
+                p_modelo=None)
+    alt = pick(id="x", liquidacion=TOTAL, market_id=12, p_casa=0.30, seleccion="Over 230.5", cuota=3.5, p_ref=0.31,
+               p_modelo=None)
+    g = grade_frame(pd.DataFrame([main, alt]), RULES)
+    assert list(g["linea_principal"]) == [True, False]
+    assert list(g["explorar_tipo"]) == ["principal", "alternativa"]
+
+
+@pytest.mark.parametrize("kw", [
+    {"p_casa": 0.25},                          # Betfair y bet365 sin margen a 15 puntos
+    {"cuota": 7.0, "p_ref": 0.16, "p": 0.16},  # cuota fuera de rango
+    {"p_modelo": 0.70},                        # el modelo a 30 puntos del mercado
+    {"casa_ref": "kalshi"},                    # sin precio de Betfair
+])
+def test_exploration_keeps_the_safety_filters(kw):
+    assert explore_type(pick(liquidacion=TOTAL, **kw), RULES) is None
+
+
+def test_exploration_picks_skip_the_winners_family_and_respect_the_limits():
+    rows = [
+        pick(id="w"),                                                                          # ganadora: CHA
+        pick(id="s", liquidacion=SIDE, seleccion="Charlotte Hornets +3.5", p_modelo=None),   # mismo lado: no
+        pick(id="t", liquidacion=TOTAL, seleccion="Over 220.5", p_modelo=None),              # otra familia: sí
+        pick(id="g2", partido="DEN @ GS", p_ref=0.39),                                       # Ganador +1,4 %
+        pick(id="t2", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Under 230.5", p_modelo=None),
+        pick(id="t3", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Over 232.5", p_modelo=None, p_ref=0.45),
+    ]
+    g = grade_frame(pd.DataFrame(rows, index=[r["id"] for r in rows]), RULES)
+    assert g.loc["w", "veredicto"] == "ganadora"
+    # Primero el Ganador, después más ventaja; una por familia y como mucho dos por partido
+    assert explore_candidates(g, RULES, taken=["w"]) == ["g2", "t3", "t"]
+    assert explore_candidates(g, RULES, taken=["w"], limit=2) == ["g2", "t3"]
+    assert explore_candidates(g.iloc[0:0], RULES) == []
 
 
 @pytest.mark.parametrize("kelly_stake, expected", [
