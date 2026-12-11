@@ -62,6 +62,8 @@ details>summary::-webkit-details-marker{display:none}
 .an ul{margin:0;padding-left:18px;color:var(--muted)}
 .an li{margin:4px 0}
 .an li b{color:var(--text);font-weight:600}
+.an .list{padding-left:0;color:var(--text)}
+.an .list>li{margin:0}
 .meta.pos{color:var(--good)}
 .warnt{color:var(--warn)}
 .meta.neg{color:var(--bad)}
@@ -71,8 +73,11 @@ details>summary::-webkit-details-marker{display:none}
 .chip.win{background:var(--good);color:var(--good-ink)}
 .chip.caution{color:var(--warn)}.chip.neg{color:var(--bad)}
 .why1{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
+.chip.explore{background:rgba(125,211,252,.14);color:var(--focus)}
 .card.win{box-shadow:inset 0 0 0 1.5px var(--good)}
+.card.explore{box-shadow:inset 0 0 0 1.5px var(--focus)}
 .list>li.opt.win{box-shadow:inset 3px 0 0 var(--good);padding-left:12px}
+.list>li.opt.explore{box-shadow:inset 3px 0 0 var(--focus);padding-left:12px}
 .check{list-style:none;margin:0;padding:0!important}
 .check li{display:flex;gap:8px;align-items:flex-start;margin:6px 0;color:var(--text)}
 .check li svg{flex:none;margin-top:1px}
@@ -84,6 +89,7 @@ details>summary::-webkit-details-marker{display:none}
 .game>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;padding:8px 0}
 .game>summary .r{text-align:right}
 .game>.why{margin:0 0 4px}
+.league{font-size:13px;font-weight:600;color:var(--muted);margin:24px 0 0;text-transform:uppercase;letter-spacing:.04em}
 .ficha{font-size:14px}
 .ficha p+p,.team p{margin-top:4px}
 .team{margin-top:14px}
@@ -164,6 +170,23 @@ const SETTLED = ['ganada', 'perdida', 'devuelta'];
 const AUTO_KINDS = ['moneyline', 'spread', 'total', 'team_total'];
 const round2 = x => Math.round(x * 100) / 100;
 const parseInfo = x => { if (x && typeof x === 'object') return x; try { return JSON.parse(x); } catch { return null; } };
+// Fútbol: el resultado final (1X2) se liquida solo con los goles y, con el pago anticipado, con la máxima ventaja
+const isFootball = info => !!info && info.deporte === 'futbol' && info.kind === '1x2';
+const autoSettles = info => !!info && (isFootball(info) || (AUTO_KINDS.includes(info.kind) && info.period === 'game'));
+function gradeFootball(info, game) {
+  const k1 = String(info.home), k2 = String(info.away), pts = game.pts || {};
+  if (pts[k1] == null || pts[k2] == null) return null;
+  const g1 = +pts[k1], g2 = +pts[k2], detail = `${g1}-${g2} (local-visitante)`;
+  if (info.outcome === 'X') return [g1 === g2 ? 'ganada' : 'perdida', detail];
+  const home = String(info.team) === k1, mine = home ? g1 : g2, theirs = home ? g2 : g1;
+  if (mine > theirs) return ['ganada', detail];
+  if (!info.early2) return ['perdida', detail];
+  // Pago anticipado: no ganó, pero se cobra si llegó a ir dos goles por delante
+  const lead = game.max_lead ? game.max_lead[String(info.team)] : null;
+  if (lead == null) return null;
+  return lead >= 2 ? ['ganada', `${detail} · pago anticipado (llegó a ir ${lead} goles arriba)`]
+    : ['perdida', `${detail} · ventaja máxima de ${lead}`];
+}
 // Puntos del equipo: con prórroga si ot; si no, la suma de los 4 cuartos. null si faltan datos.
 function gamePoints(game, team, ot) {
   const k = String(team);
@@ -174,7 +197,8 @@ function gamePoints(game, team, ot) {
 const cmpLine = (value, line, over) => value === line ? 'devuelta' : (value > line) === over ? 'ganada' : 'perdida';
 // [estado, detalle] con las reglas de bet365 (como bets.grade); null si no se puede liquidar sola (queda a mano).
 function gradeBet(info, game) {
-  if (!info || !game || !AUTO_KINDS.includes(info.kind) || info.period !== 'game') return null;
+  if (!game || !autoSettles(info)) return null;
+  if (isFootball(info)) return gradeFootball(info, game);
   const hp = gamePoints(game, info.home, info.ot), ap = gamePoints(game, info.away, info.ot);
   if (hp == null || ap == null) return null;
   const detail = `${ap}-${hp} (visitante-local${info.ot ? '' : ', sin prórroga'})`;
@@ -207,7 +231,8 @@ function closingProb(cierre, b) {
   for (const k in cierre) if (k.startsWith(pre) && +cierre[k] > 1) { inv += 1 / cierre[k]; n++; }
   return n >= 2 ? (1 / mine) / inv : null;
 }
-// CLV: lo que valía tu cuota con la probabilidad de cierre sin margen (más la oferta +20, que también cobra).
+// CLV: lo que valía tu cuota con la probabilidad de cierre sin margen (más la oferta +20 o el pago anticipado, que
+// también cobran).
 // Comparar con la cuota de cierre tal cual (cuota / cierre − 1) lo infla con todo el margen de la casa.
 const clvOf = b => b.p_cierre > 0 ? (+b.p_cierre + (+b.p_extra || 0)) * b.cuota - 1 : null;
 // Liquida las pendientes con resultados.json y completa la cuota y la probabilidad de cierre. Devuelve cuántas
@@ -268,15 +293,18 @@ function summarize(bets) {
           beneficio_esperado: round2(sum(st, b => (+b.ev || 0) * b.stake)),
           clv: clvs.length ? clvs.reduce((s, x) => s + x, 0) / clvs.length : null};
 }
-// Notas permitidas según la experiencia acumulada y avisos de revisión (como selection.phase).
+// Notas permitidas según la experiencia acumulada y avisos de revisión. La validación, la pausa por CLV y las revisiones
+// miran solo las ganadoras (lo que propone la app): las pruebas y las que eliges tú se miden aparte. La pausa por banca
+// mira todo el dinero.
+const isPlanBet = b => (b.categoria || 'recomendada') === 'recomendada';
 function phaseOf(bets, bank, rules) {
-  const s = summarize(bets), n = s.liquidadas, v = rules.validation_bets ?? 50, reviews = [];
+  const s = summarize(bets.filter(isPlanBet)), n = s.liquidadas, v = rules.validation_bets ?? 50, reviews = [];
   let notas = ['A', 'B'], fase, validacion = null;
   if (bank.actual <= 0.5 * bank.inicial) {
     notas = [];
     fase = `Pausa: la banca (${eur(bank.actual)}) ha caído a la mitad de la inicial. Antes de seguir, mira en Mis apuestas qué tipo de apuesta está perdiendo`;
   } else if (n < v) {
-    fase = `Validación: ${n}/${v} apuestas terminadas`;
+    fase = `Validación: ${n}/${v} ganadoras terminadas`;
     validacion = [n, v];
   } else if (s.clv != null && s.clv < 0) {
     notas = [];
@@ -285,7 +313,7 @@ function phaseOf(bets, bank, rules) {
   if (bank.caida >= 0.30)
     reviews.push(`La banca está un ${Math.round(bank.caida * 100)} % por debajo de su máximo (${eur(bank.maximo)}). Mira en «Tu criterio frente al de la app» qué tipo de apuesta está perdiendo.`);
   if (n && n % 50 === 0)
-    reviews.push(`Revisión de ${n} apuestas: rentabilidad ${fmtPct(s.roi)}, frente al cierre ${s.clv == null ? '–' : fmtPct(s.clv)}. Compárala con el beneficio esperado (la línea discontinua del gráfico).`);
+    reviews.push(`Revisión de ${n} ganadoras: rentabilidad ${fmtPct(s.roi)}, frente al cierre ${s.clv == null ? '–' : fmtPct(s.clv)}. Compárala con el beneficio esperado (la línea discontinua del gráfico).`);
   if (n >= 30 && s.clv != null && s.clv < -0.02)
     reviews.push(`Tus cuotas quedan un ${(Math.abs(s.clv) * 100).toFixed(1).replace('.', ',')} % por debajo de la de cierre: apuesta antes, en cuanto sale el informe.`);
   if (n >= 50 && s.beneficio < s.beneficio_esperado - 3 * Math.max(1, bank.inicial * 0.1))
@@ -385,7 +413,8 @@ function breakdown(st, keyOf, label) {
     <div class="r"><b class="${tone(s.beneficio)}">${signedEur(s.beneficio)}</b><p class="meta">ROI ${pctx(s.roi, 1)}</p></div></li>`).join('')}</ul>`;
 }
 
-const isAuto = b => { const i = parseInfo(b.liquidacion); return !!(i && AUTO_KINDS.includes(i.kind) && i.period === 'game'); };
+const withCatOf = bs => bs.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
+const isAuto = b => autoSettles(parseInfo(b.liquidacion));
 // Marcar a mano solo cuando el partido ya ha podido acabar; las que se liquidan solas, si los resultados tardan
 const HOUR = 36e5;
 function canMark(b) {
@@ -424,7 +453,7 @@ function render() {
     .map(([v, t, c]) => `<div><span>${t}</span><b class="${c}">${v}</b></div>`).join('');
   $('record').textContent = (st.length ? `${won} ganadas · ${lost} perdidas · ROI ${pctx(s.roi, 1)}` : 'Aún no hay apuestas terminadas')
     + (bank.en_juego ? ` · ${eur(bank.en_juego)} en juego` : '');
-  $('phase').textContent = ph.validacion ? `Fase de prueba: ${ph.validacion[0]} de ${ph.validacion[1]} apuestas` : ph.fase;
+  $('phase').textContent = ph.validacion ? `Validación de las ganadoras: ${ph.validacion[0]} de ${ph.validacion[1]}` : ph.fase;
   $('notice').innerHTML = ph.revisiones.map(t => `<p class="warn">${ICON.aviso}${esc(t)}</p>`).join('');
   $('chart').innerHTML = chart(st);
   const pend = bets.filter(b => b.estado === 'pendiente').sort(bySettleOrder), hist = [...st].reverse();
@@ -436,12 +465,16 @@ function render() {
   $('more').hidden = showAll || hist.length <= 10;
   $('more').textContent = `Ver todas (${hist.length})`;
   // Validación: cómo van las ganadoras frente a las que eliges tú
-  const CATN = {recomendada: 'Ganadoras (las que propone la app)', mercado: 'Con algo de valor, sin validar',
-                modelo: 'Solo el modelo', sin_valor: 'Sin valor según el mercado'};
+  const CATN = {recomendada: 'Ganadoras (las que propone la app)', explorar: 'Para explorar (prueba con el mínimo)',
+                mercado: 'Con algo de valor, sin validar', modelo: 'Solo el modelo', sin_valor: 'Sin valor según el mercado'};
+  const TIPO = {ganador: 'Ganador con poca ventaja', principal: 'Línea principal de hándicap o puntos',
+                alternativa: 'Línea alternativa de hándicap o puntos', futbol: 'Fútbol: resultado final con el pago anticipado'};
+  const tests = withCatOf(st).filter(b => b.categoria === 'explorar');
   const LUZ = {buena: 'Semáforo verde (buenas)', dudas: 'Semáforo amarillo (con dudas)', evitar: 'Semáforo rojo (evitar)'};
-  const withCat = st.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
+  const withCat = withCatOf(st);
   $('breakBox').hidden = !st.length;
   $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, b => CATN[b.categoria] || b.categoria, 'Por tipo')
+    + (tests.length ? breakdown(tests, b => TIPO[b.tipo] || 'Sin tipo', 'Pruebas, por tipo') : '')
     + (st.some(b => b.semaforo) ? breakdown(st.filter(b => b.semaforo), b => LUZ[b.semaforo] || b.semaforo, 'Por semáforo') : '')
     + (st.length >= 5 ? breakdown(st, b => mktLabel(b.mercado), 'Por mercado') : '');
   if (document.activeElement !== $('banca')) $('banca').value = dec(store.banca_inicial);
