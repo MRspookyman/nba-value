@@ -186,7 +186,80 @@ La regla validada da pocas apuestas: 3–4 al mes sin la oferta +20 y 13–20 co
 - **Cuándo un tipo pasa a ganadora:** con 50 partidos o más y todo el intervalo del 95 % del CLV por encima de 0. Con 20 o más y todo el intervalo por debajo, se deja. Las líneas de un mismo partido cuentan como una, porque ganan o pierden juntas.
 - **Por qué con el mínimo:** el importe de prueba no sigue a Kelly, porque la ventaja no está probada; 0,10 € es el precio de medir. Cuatro pruebas al día son 0,40 € en juego, el 5 % de una banca de 8–10 €. Las pruebas no cuentan en la validación de las ganadoras ni les quitan sitio en el tope de exposición.
 - **El 10/12 con estas reglas** (cuotas de las 17:30): ganadora Chicago @3,65 (ganó 106–101). Pruebas: CLE–MIA Menos de 232,5 @2,23 (ganada, 228), MIN–SAC Menos de 206,5 @3,35 (perdida, 215) y Sacramento @4,25 con +1,0 % (ganada, 109–106). Es un solo día: sirve para ver qué propondría, no para medirlo.
-- **Fútbol:** es la ampliación con más fundamento. Franck, Verbeek y Nüesch (2010) midieron justo esta regla (Betfair frente a las casas) en fútbol europeo, y allí Betfair mueve mucho más dinero que en la NBA. Antes de proponerlo hace falta un backtest con cuotas históricas, revisar cuántas peticiones de OddsPapi cuesta (Betfair admite 1–3 competiciones por petición) y la liquidación (1X2, con empate).
+- **Fútbol:** es la ampliación con más fundamento. Franck, Verbeek y Nüesch (2010) midieron justo esta regla (Betfair frente a las casas) en fútbol europeo, y allí Betfair mueve mucho más dinero que en la NBA. El backtest está en la sección siguiente.
+
+### Fútbol: la regla y el pago anticipado (11 de diciembre de 2026)
+
+Datos de `python -m nbavalue futbol`, en el workflow *futbol*:
+
+- **Partidos:** 21.680 de ocho ligas (Premier, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga y Championship), de 2019/20 a 2026/27, de [football-data.co.uk](https://www.football-data.co.uk/data.php).
+- **Cuotas 1X2:** de bet365, Betfair Exchange (desde 2024/25) y Pinnacle (hasta mediados de 2025/26), tomadas antes del partido (los viernes por la tarde o los martes) y al cierre.
+- **Goles:** el orden sale de ESPN, para 21.628 partidos (99,8 %).
+
+El CLV se mide frente al cierre sin margen de Pinnacle, o de Betfair si falta. Los intervalos son del 95 %.
+
+**1. La regla de la NBA tal cual no sirve en fútbol.**
+
+| Referencia | Ventaja | Apuestas | Por semana en las 5 grandes | CLV al cierre | Con el método de potencia |
+|---|---|---|---|---|---|
+| Betfair | 1–3 % | 104 | 0,4 | +0,1 % [−1,0; +1,2] | −0,2 % |
+| Betfair | ≥ 3 % | 55 | 0,0 | −2,7 % [−4,7; −0,7] | −2,9 % |
+| Pinnacle | 1–3 % | 493 | 1,0 | +1,2 % [+0,5; +1,9] | +0,6 % [−0,1; +1,3] |
+| Pinnacle | ≥ 3 % | 212 | 0,3 | +1,1 % [−0,1; +2,2] | +0,2 % |
+
+- **El margen:** apostar todas las cuotas 1X2 de bet365 de 1,30 a 5 da un −5,8 % de rentabilidad y un −5,4 % de CLV. Es lo que cuesta su margen.
+- **Betfair:** bet365 casi nunca paga más que el precio justo de Betfair. Las pocas veces que lo hace son sobre todo en Portugal y Países Bajos, seguramente con precios de Betfair con poco dinero detrás, y el CLV sale negativo.
+- **Pinnacle:** el CLV positivo de la banda de 1–3 % se queda en la mitad con el método de potencia y deja de ser seguro. Buena parte era el sesgo favorito-longshot del método proporcional en cuotas altas.
+- **Hoy, en OddsPapi:** 54 partidos de Premier, LaLiga y Serie A tenían cuotas de las dos casas, y ninguno daba una señal de 1 % o más.
+
+**2. Con el «Pago anticipado» de bet365 sí aparecen apuestas.** bet365 paga como ganada la apuesta sencilla al 1 o al 2 si ese equipo se pone dos goles por delante, aunque luego no gane. Ese caso (ponerse 2 arriba y no ganar) se da entre el 1,2 % y el 2,2 % de las veces, casi igual para favoritos y para no favoritos:
+
+| Probabilidad de ganar | 10–20 % | 20–30 % | 30–40 % | 40–50 % | 50–60 % | 60–70 % | 70–80 % |
+|---|---|---|---|---|---|---|---|
+| Se pone 2 arriba | 8,8 % | 13,5 % | 20,0 % | 27,9 % | 35,4 % | 46,4 % | 56,8 % |
+| …y no gana (lo que añade la oferta) | 2,1 % | 1,9 % | 1,8 % | 1,9 % | 1,6 % | 2,1 % | 1,2 % |
+
+A cuota 4 eso suma unos 7 puntos de ventaja; a cuota 2, unos 3,5. La regla con la oferta solo mira el 1 y el 2. La ventaja es (probabilidad de la referencia + lo que añade la oferta) × cuota − 1. Lo que añade la oferta sale de la tabla de las otras temporadas, para no medirla con los mismos partidos. La rentabilidad se liquida con la oferta.
+
+| Referencia, ventaja ≥ 3 % | Apuestas | Por semana en las 5 grandes | Cuota media | CLV al cierre | Rentabilidad |
+|---|---|---|---|---|---|
+| Betfair (2024/25 a hoy) | 700 | 4,6 | 4,02 | +3,9 % [+3,2; +4,6] | +13,4 % [−0,1; +26,8] |
+| Betfair, método de potencia | 616 | 4,2 | 3,96 | +3,4 % [+2,6; +4,2] | +15,2 % [+0,9; +29,4] |
+| Pinnacle (2019/20 a 2025/26) | 3.696 | 8,7 | 3,99 | +4,0 % [+3,6; +4,3] | +4,4 % [−1,3; +10,0] |
+| Pinnacle, método de potencia | 2.919 | 6,8 | 3,80 | +3,6 % [+3,2; +4,0] | +5,2 % [−0,9; +11,4] |
+| bet365 sin referencia (solo la oferta) | 2.928 | 7,4 | 4,57 | +2,9 % [+2,5; +3,3] | −1,7 % [−8,5; +5,1] |
+
+- **Es estable:** con Betfair el CLV es positivo en las ocho ligas (de +1,2 % en Portugal a +5,1 % en la Premier) y en las tres temporadas (+4,9 %, +2,9 % y +3,7 %).
+- **La ventaja es de la oferta, no del precio:**
+
+  | Referencia, ventaja ≥ 3 % | Apuestas | Oferta prevista | Cobradas solo por la oferta | CLV sin la oferta | CLV con la oferta | Rentabilidad |
+  |---|---|---|---|---|---|---|
+  | Betfair, todas las ligas | 700 | 1,94 % | 2,57 % | −4,0 % | +3,9 % | +13,4 % [−0,1; +26,8] |
+  | Betfair, 5 grandes | 407 | 1,96 % | 2,95 % | −4,5 % | +3,6 % | +20,9 % [+2,7; +39,0] |
+  | Pinnacle, todas las ligas | 3.696 | 1,94 % | 2,35 % | −3,9 % | +4,0 % | +4,4 % [−1,3; +10,0] |
+  | Pinnacle, 5 grandes | 2.151 | 1,94 % | 2,51 % | −4,4 % | +3,5 % | +3,6 % [−3,9; +11,0] |
+
+  - **Sin la oferta, el precio pierde:** frente al cierre, la cuota de bet365 sale un 4 % peor.
+  - **La oferta suma unos 8 puntos:** es un 1,9 % más de cobro a cuota 4.
+  - **La referencia elige dónde cobra menos margen:** la referencia no encuentra cuotas mejores que el precio justo; encuentra los resultados en los que bet365 cobra menos margen.
+  - **La tabla de la oferta se queda corta:** en las apuestas elegidas, la oferta pagó algo más de lo previsto (2,4–3,0 % frente al 1,9 %).
+- **La rentabilidad confirma el CLV:** en la muestra grande (Pinnacle) se gana lo que el CLV anuncia.
+- **Casi todo son no favoritos:** 648 de las 700 apuestas tienen cuota de 3 a 5, visitantes y no favoritos, que es donde la oferta vale más.
+- **La oferta sola no basta:** sin referencia la rentabilidad sale negativa, y con el método de potencia quedan 62 apuestas. Hace falta la referencia para elegir y la oferta para pasar de cero. Es lo mismo que pasa en la NBA con la +20.
+- **Más apuestas, para explorar:** la banda de 1–3 % con Betfair da otras 9,7 por semana, con CLV +1,5 % [+1,0; +2,0] y rentabilidad −5,7 % [−13,9; +2,5]. Es material de «Para explorar», no de ganadora.
+
+**3. Lo que costaría en OddsPapi.**
+
+- **Ids:** fútbol es el sportId 10. Los torneos son Premier 17, LaLiga 8, Serie A 23, Bundesliga 35, Ligue 1 34 y Champions 7. El 1X2 es el mercado 101, con los resultados 101 (1), 102 (X) y 103 (2).
+- **Peticiones:** bet365.es trae las cinco ligas en una petición. Betfair trajo tres ligas en otra (probado); las otras dos irían en una tercera. Son 3 peticiones por pasada.
+- **Presupuesto:** una pasada al día los días con partidos (unos 17 al mes) son unas 50 peticiones. Con las ~150 de la NBA, se queda por debajo de 240.
+
+**4. Conclusión.** Sin la oferta, el fútbol no da apuestas: bet365 cobra demasiado margen en el 1X2. Con el «Pago anticipado», la regla de Betfair da unas 4–5 apuestas por semana en las cinco grandes ligas, con un CLV de +3 a +4 %. Ese CLV es estable por liga, por temporada y por método, y la rentabilidad real lo respalda. Es la ampliación que buscábamos, con dos condiciones:
+
+- **Que bet365.es te muestre la oferta:** en esas ligas y en el mercado «Resultado final». También hay que ver con qué condiciones; la +20 de la NBA exige sencilla, antes del partido y sin *cash out*.
+- **Que la oferta siga:** toda la ventaja sale de la oferta, porque sin ella la cuota pierde un 4 %. Si bet365 la retira o la cambia, desaparece.
+
+El paso siguiente sería añadir el fútbol al informe diario como «Para explorar», con el importe mínimo, y medirlo en el registro de señales.
 
 ## 2. Plan
 

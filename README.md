@@ -97,6 +97,7 @@ No hace falta, pero sigue siendo posible: `pip install -r requirements.txt`, cop
 - `python -m nbavalue account`: casas y props que incluye tu plan (no gasta peticiones).
 - `python -m nbavalue predict --hours 48` y `python -m nbavalue ratings`: predicciones y ratings del modelo (sin OddsPapi).
 - `python -m nbavalue backtest-cuotas`: ver "Backtest con cuotas reales".
+- `python -m nbavalue futbol`: estudio de fútbol, ver "Estudio de fútbol".
 
 Ojo: cada `report` local gasta peticiones del mismo presupuesto mensual que usa la nube.
 
@@ -267,6 +268,23 @@ Qué dice la literatura y cómo se aplica:
 | Kalshi muestra sesgo favorito-longshot: los contratos baratos ganan menos de lo que cuestan. | [Bürgi, Deng y Whelan 2025](https://cepr.org/voxeu/columns/economics-kalshi-prediction-market) | Las cuotas por encima de 3,5 restan 10 y `MAX_ODDS` baja a 4. |
 | Quitar el margen de bet365 en el ganador NBA: el método multiplicativo es el más preciso. | [vigged, 725.000 resultados](https://vigged.com/learn/de-vig-methods) | Se mantiene el método multiplicativo. |
 | Con probabilidades estimadas, el Kelly completo sobreapuesta; medio Kelly o menos rinde más. | [Baker y McHale 2013](https://doi.org/10.1287/deca.2013.0271) | `KELLY_FRACTION` pasa a 0,25. |
+
+## Estudio de fútbol
+
+`python -m nbavalue futbol` prueba la regla de las ganadoras en el 1X2 de ocho ligas europeas, sin gastar peticiones:
+
+- **Cuotas:** las de bet365, Betfair Exchange y Pinnacle desde 2019/20, con su cierre y el resultado, en los CSV gratuitos de [football-data.co.uk](https://www.football-data.co.uk/data.php).
+- **Goles:** el orden de los goles sale de ESPN. Sirve para medir el «Pago anticipado» de bet365, que paga el 1 o el 2 si el equipo se pone dos goles por delante.
+- **Informe:** escribe `reports/futbol_backtest.md`.
+- **Sondeo de OddsPapi:** con `--oddspapi` mira además qué ligas tienen ahora bet365.es y Betfair y qué señales hay. Gasta como mucho 7 peticiones y no sigue si el mes se queda con menos de 120 libres.
+
+En la nube corre el workflow *futbol*:
+
+- se lanza a mano o al cambiar `nbavalue/futbol.py`;
+- el sondeo solo se hace si se pide al lanzarlo o si el commit lleva `[oddspapi]`;
+- el informe sale en la página de la ejecución y en el artefacto «futbol».
+
+Las conclusiones están en [ESTUDIO.md](ESTUDIO.md). El fútbol todavía no entra en el informe diario.
 
 ## Banco de pruebas y mejoras del modelo
 
