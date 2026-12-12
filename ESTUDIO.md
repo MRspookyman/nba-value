@@ -383,7 +383,7 @@ Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfai
 
 **Qué cambia en la app**
 
-- **Dinero en Betfair** (`BF_MAX_MARGIN` = 4 %): si el margen de Betfair en el mercado es del 4 % o más, su precio no basta para recomendar. En el fútbol, la apuesta queda de prueba; en la NBA (por analogía, sin estudio propio aún), «No apostar». OddsPapi da con cada precio de Betfair su libro de órdenes: la página enseña cuánto se puede apostar a favor a la mejor cuota y cuánto en contra, y el registro de señales guarda el margen y el dinero de cada señal para medir más adelante si el CLV depende de ellos.
+- **Dinero en Betfair** (`BF_MAX_MARGIN` = 4 %): si el margen de Betfair en el mercado es del 4 % o más, su precio no basta para recomendar. En el fútbol, la apuesta queda de prueba; en la NBA (por analogía, sin estudio propio aún), «No apostar». OddsPapi da con cada precio de Betfair su libro de órdenes: la página lleva en sus datos cuánto se puede apostar a favor a la mejor cuota y cuánto en contra, y el registro de señales guarda el margen y el dinero de cada señal para medir más adelante si el CLV depende de ellos.
 - **Otras casas:** las recomendadas y las de prueba recuerdan mirarlas en un comparador: es mejor si bet365 es la que más paga y si Pinnacle también ve ventaja. En la NBA, la página da el dato de la NBA (CLV +6 % cuando bet365 paga un 3 % más que Pinnacle).
 - **Lo que no se usa:** el porcentaje de apuestas del público (no hay datos gratis y no sirve), el movimiento de la cuota como señal (ya está en el cierre; se mide con el CLV) y las cuotas de otras casas en directo. Cada casa más cuesta 1 petición por informe: Pinnacle en la NBA y en el fútbol serían unas 3 al día, unas 90 al mes, y el plan gratuito (250) ya va justo con la NBA y el fútbol.
 
@@ -407,7 +407,7 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 
 ### Rutina (hacia las 18:17 y las 23:17)
 
-1. Abre la página: salen las apuestas que propone la app, las **recomendadas** (las que cumplen la regla de su deporte) y las **de prueba**, cada una con su importe y su cuota mínima. Si no hay ninguna, ese día no se apuesta.
+1. Abre la página: salen, por días y horas, las apuestas que propone la app en el alcance del informe (unas 36 h), las **recomendadas** (las que cumplen la regla de su deporte) y las **de prueba**, cada una dicha en palabras («Gana X», «Más de 215,5 puntos») con lo que tiene que pasar para cobrar, su importe y su cuota mínima. Si no hay ninguna, ese día no se apuesta.
 2. Para cada recomendada (en la NBA, siempre el **Ganador del partido**; en el fútbol, el 1 o el 2) y cada apuesta **de prueba** (con 0,10 €):
    - abre el partido en bet365;
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;

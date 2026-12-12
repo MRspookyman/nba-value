@@ -314,6 +314,7 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     store = Store(cfg.data_dir / "nbavalue.sqlite")
     api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
     now = pd.Timestamp.now(tz="UTC")
+    until = now + pd.Timedelta(hours=args.hours)  # el alcance: los partidos que empiezan antes
     df, cards, bet_slug, ref_label, n_games = _nba_odds(cfg, args, api, store, now)
     fut = _football(cfg, api, now, args.hours)
     book = bet_slug or cfg.bet_bookmaker
@@ -322,7 +323,7 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
         ref_label = ref_label or fut["casa_ref"].iloc[0]
     if df.empty:
         print("Sin cuotas que analizar.")
-        _empty_index(cfg, book, cards, signals_summary)
+        _empty_index(cfg, book, cards, signals_summary, until)
         return None
 
     rules = _rules(cfg)
@@ -345,7 +346,7 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     games = f"{n_games} partidos NBA" + (f" y {n_fut} de fútbol" if n_fut else "")
     meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {book} frente a {ref_label or 'solo modelo'} "
             f"| {games} | {len(df)} cuotas analizadas")
-    html = write_html(df, out.with_suffix(".html"), meta, book, cards, _page_state(cfg, min_ev), signals_summary)
+    html = write_html(df, out.with_suffix(".html"), meta, book, cards, _page_state(cfg, min_ev, until), signals_summary)
     shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, la que se publica en docs/
 
     _print_plan(plan, cfg.initial_bankroll)
@@ -370,9 +371,10 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     return df
 
 
-def _page_state(cfg: Config, min_ev: float) -> dict:
+def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -> dict:
     """Reglas que usa la página (Kelly, mínimos y filtros del stake), cuándo se generó (para avisar si las
-    cuotas son viejas), las horas de las próximas ejecuciones y, en GitHub Actions, el enlace para lanzar una."""
+    cuotas son viejas), hasta qué hora de inicio mira el informe (`until`, el alcance), las horas de las próximas
+    ejecuciones y, en GitHub Actions, el enlace para lanzar una."""
     rules = _rules(cfg)
     repo = os.environ.get("GITHUB_REPOSITORY")
     run = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/daily.yml"
@@ -384,14 +386,16 @@ def _page_state(cfg: Config, min_ev: float) -> dict:
             "futbol": cfg.football, "futbol_oferta": cfg.football_offer, "futbol_ligas": FOOTBALL_LEAGUES,
             "futbol_min_odds": FOOTBALL_MIN_ODDS, "fair_ev": FAIR_EV, "bf_max_margin": BF_MAX_MARGIN,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+            "hasta_utc": until.isoformat(timespec="seconds") if until is not None else None,
             "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
 
 
-def _empty_index(cfg: Config, book: str, cards: list[dict], signals_summary: dict | None = None) -> None:
-    """Sin cuotas de bet365: la misma página «Hoy», sin apuestas."""
+def _empty_index(cfg: Config, book: str, cards: list[dict], signals_summary: dict | None = None,
+                 until: pd.Timestamp | None = None) -> None:
+    """Sin cuotas de bet365: la misma página «Qué apostar», sin apuestas."""
     meta = pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")
     write_html(pd.DataFrame({"stake_plan": []}), cfg.reports_dir / "index.html", meta, book, cards,
-               _page_state(cfg, cfg.min_ev), signals_summary)
+               _page_state(cfg, cfg.min_ev, until), signals_summary)
 
 
 def _signals_summary(path: Path, rules: Rules) -> dict:

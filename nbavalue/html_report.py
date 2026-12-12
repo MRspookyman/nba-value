@@ -1,9 +1,11 @@
-"""Página HTML estática (GitHub Pages): «Hoy», las apuestas que propone la app.
+"""Página HTML estática (GitHub Pages): «Qué apostar», las apuestas que propone la app, por días.
 
-Lo más sencillo, para crecer desde ahí: cada recomendada o apuesta de prueba con su cuota, la cuota mínima, el importe
-con una banca de 100 € y el enlace a bet365. Para el móvil y de noche (cuando se apuesta): oscuro y una columna. Lleva
-los datos del informe (todas las cuotas analizadas con su veredicto, las fichas de los partidos, las reglas y el resumen
-del registro de señales) aunque solo enseñe las apuestas, y no guarda nada del usuario."""
+Lo más sencillo, para crecer desde ahí: cada recomendada o apuesta de prueba dicha en palabras (qué se apuesta y qué
+tiene que pasar para cobrar), con su cuota, la cuota mínima, el importe con una banca de 100 € y el enlace a bet365,
+agrupadas por día y hora de los partidos que caben en el alcance del informe. Para el móvil y de noche (cuando se
+apuesta): oscuro y una columna. Lleva los datos del informe (todas las cuotas analizadas con su veredicto, las fichas
+de los partidos, las reglas y el resumen del registro de señales) aunque solo enseñe las apuestas, y no guarda nada
+del usuario."""
 
 from __future__ import annotations
 
@@ -34,7 +36,10 @@ a{color:inherit}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .warn{display:flex;gap:8px;align-items:flex-start;color:var(--warn);font-size:13px;margin-top:14px}
 .warn a{color:var(--text);font-weight:600}
-#list{margin-top:8px}
+/* cada día: «Hoy», «Mañana» o el día de la semana; debajo, la fecha, cuántas apuestas y cuánto dinero */
+.day-h{margin:30px 0 0}
+.day-h h2{font-size:21px;font-weight:700;margin:0;letter-spacing:-.01em}
+.day-h p{font-size:13px;color:var(--muted);margin-top:2px}
 /* una apuesta */
 .bet{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:12px}
 .bet.win{border-color:rgba(63,217,138,.5)}
@@ -43,10 +48,12 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .bet-main{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:10px}
 .sel{font-size:21px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
 .mkt{font-size:13px;color:var(--muted);margin-top:3px}
+.how{font-size:14px;margin-top:10px}
 .odds{font-size:28px;line-height:1;font-weight:700;letter-spacing:-.02em;flex:none}
 .bet-f{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding-top:12px;
   border-top:1px solid var(--line)}
 .stake{font-size:16px}
+.cond{margin-top:2px}
 .stake b{font-weight:700}
 .open{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:600;text-decoration:none;
   white-space:nowrap;flex:none}
@@ -56,7 +63,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .chip svg{width:13px;height:13px;stroke-width:2.6}
 .chip.win{background:var(--good-soft);color:var(--good)}
 .chip.test{background:var(--blue-soft);color:var(--blue)}
-.empty{border:1px dashed var(--line);border-radius:18px;padding:22px 18px;margin-top:20px;text-align:center}
+.empty{border:1px dashed var(--line);border-radius:18px;padding:22px 18px;margin-top:24px;text-align:center}
 .empty .meta+.meta{margin-top:6px}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;
   background:var(--raised);color:var(--text);font:600 15px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;margin-top:20px}
@@ -91,7 +98,7 @@ _UI_JS = r"""
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dec = (x, d = 2) => (+x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
-const eur = x => dec(x) + ' €';
+const eur = x => dec(x) + '\u00a0€';  // con espacio que no se parte: el € no se queda solo en otra línea
 const round2 = x => Math.round(x * 100) / 100;
 const when = iso => {
   if (!iso) return '';
@@ -127,7 +134,7 @@ addEventListener('DOMContentLoaded', () => {
 
 _TEMPLATE = _HEAD + r"""
 <main>
-<header><h1>Hoy</h1><p class="sub" id="when"></p></header>
+<header><h1>Qué apostar</h1><p class="sub" id="when"></p><p class="sub" id="reach"></p></header>
 <div id="notice"></div>
 <section id="list" aria-live="polite"></section>
 <p class="foot" id="rules"></p>
@@ -159,7 +166,79 @@ const minOdds = r => Math.ceil((1 + minEvOf(r) - (r.p_push || 0)) / pPaid(r) * 1
 // ya dejó fuera las que no llegaban ni con el Kelly completo, como selection.stake_to_bet); el mínimo en las de prueba
 const stake = r => r.en_plan
   ? Math.max(planInfo.min_stake, round2(planInfo.kelly * kellyFrac(pPaid(r), r.p_push || 0, r.cuota) * BANK)) : planInfo.min_stake;
-const head = r => `${r.liga || (isFut(r) ? 'Fútbol' : 'NBA')} · ${when(r.inicio_utc)}`;
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const clock = iso => new Date(iso).toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'});
+// Cuánto falta, si es menos de un día: «en 40 min», «en 5 h»
+function soon(iso) {
+  const h = (Date.parse(iso) - Date.now()) / 36e5;
+  return h >= 24 ? '' : h < 1 ? `en ${Math.max(1, Math.round(h * 60))} min` : `en ${Math.round(h)} h`;
+}
+const head = r => [clock(r.inicio_utc), r.liga || (isFut(r) ? 'Fútbol' : 'NBA'), soon(r.inicio_utc)].filter(Boolean).join(' · ');
+// «hoy», «mañana» o nada, en tu hora
+function relDay(d) {
+  const today = new Date(), next = new Date();
+  next.setDate(next.getDate() + 1);
+  return d.toDateString() === today.toDateString() ? 'hoy' : d.toDateString() === next.toDateString() ? 'mañana' : '';
+}
+// El día de cada partido: [«Hoy», «domingo, 13 de diciembre»], [«Mañana», …] o [«Martes», «15 de diciembre»]
+function dayName(iso) {
+  const d = new Date(iso), rel = relDay(d), long = {weekday: 'long', day: 'numeric', month: 'long'};
+  return rel ? [cap(rel), d.toLocaleDateString('es-ES', long)]
+    : [cap(d.toLocaleDateString('es-ES', {weekday: 'long'})), d.toLocaleDateString('es-ES', {day: 'numeric', month: 'long'})];
+}
+// Hasta dónde mira este informe: los partidos que empiezan antes de planInfo.hasta_utc (la ejecución + HOURS_AHEAD)
+function reach() {
+  if (!planInfo.hasta_utc) return '';
+  const d = new Date(planInfo.hasta_utc);
+  return `Alcance: partidos hasta ${relDay(d) || `el ${d.toLocaleDateString('es-ES', {weekday: 'long'})} ${d.getDate()}`} a las ${clock(d)}.`;
+}
+const infoOf = r => { try { return (typeof r.liquidacion === 'string' ? JSON.parse(r.liquidacion) : r.liquidacion) || {}; } catch { return {}; } };
+const num = x => dec(x, Number.isInteger(x) ? 0 : 1);
+const signed = x => (x > 0 ? '+' : x < 0 ? '−' : '') + num(Math.abs(x));
+// El equipo de la selección, sin la línea del hándicap ni el «Over/Under» de sus puntos
+function teamOf(r, i) {
+  const s = String(r.seleccion || '');
+  return i.kind === 'spread' ? s.replace(/\s+[-+]?\d+(\.\d+)?$/, '') : i.kind === 'team_total' ? s.replace(/\s+(Over|Under)\b.*$/, '') : s;
+}
+// La apuesta en palabras: «Gana X», «Empate», «X −9,5», «Más de 215,5 puntos», «X: más de 116,5 puntos»
+function betTitle(r) {
+  const i = infoOf(r), t = teamOf(r, i), more = i.outcome === 'Over';
+  switch (i.kind) {
+    case '1x2': return i.outcome === 'X' ? 'Empate' : `Gana ${t}`;
+    case 'moneyline': return `Gana ${t}`;
+    case 'spread': return `${t} ${signed(i.line)}`;
+    case 'total': return `${more ? 'Más' : 'Menos'} de ${num(i.line)} puntos`;
+    case 'team_total': return `${t}: ${more ? 'más' : 'menos'} de ${num(i.line)} puntos`;
+    default: return selLabel(r.seleccion);
+  }
+}
+// Qué tiene que pasar para cobrar, con las reglas de bets.grade: prórroga, devolución en las líneas enteras y ofertas.
+// Solo del partido completo (lo único que propone la app); de otra cosa, nada antes que una frase equivocada.
+function howToWin(r) {
+  const i = infoOf(r), t = teamOf(r, i), L = Math.abs(+i.line || 0), whole = Number.isInteger(L), n = x => dec(x, 0);
+  if ((i.period || 'game') !== 'game') return '';
+  const ot = i.ot ? ', prórroga incluida' : ', sin contar la prórroga', tie = i.ot ? '' : '; si empatan, se devuelve';
+  const more = i.outcome === 'Over', lose = k => k >= 1 ? ` o pierde por ${n(k)} o menos` : i.ot ? '' : ' o empata';
+  switch (i.kind) {
+    case '1x2':
+      return i.outcome === 'X' ? 'Ganas si el partido acaba en empate.'
+        : `Ganas si gana ${t}${i.early2 ? ' o, con el pago anticipado, si llega a ir 2 goles por delante' : ''}.`;
+    case 'moneyline':
+      return `Ganas si gana ${t}${ot}${i.early20 ? ', o si llega a ir 20 puntos por delante (oferta +20)' : ''}${tie}.`;
+    case 'spread':
+      if (i.line < 0) return whole ? `Ganas si ${t} gana por ${n(L + 1)} o más${ot}; si gana por ${n(L)}, se devuelve.`
+        : `Ganas si ${t} gana por ${n(Math.ceil(L))} o más${ot}.`;
+      if (i.line > 0) return whole ? `Ganas si ${t} gana${lose(L - 1)}${ot}; si pierde por ${n(L)}, se devuelve.`
+        : `Ganas si ${t} gana${lose(Math.floor(L))}${ot}.`;
+      return `Ganas si ${t} gana${ot}${tie}.`;
+    case 'total': case 'team_total': {
+      const who = i.kind === 'total' ? 'entre los dos equipos anotan' : `${t} anota`;
+      return whole ? `Ganas si ${who} ${n(more ? L + 1 : L - 1)} puntos o ${more ? 'más' : 'menos'}${ot}; con ${n(L)}, se devuelve.`
+        : `Ganas si ${who} ${n(more ? Math.ceil(L) : Math.floor(L))} puntos o ${more ? 'más' : 'menos'}${ot}.`;
+    }
+    default: return '';
+  }
+}
 // Próxima ejecución programada (planInfo.revisiones_utc, las del workflow), en tu hora local
 function nextRun() {
   const now = new Date();
@@ -176,22 +255,33 @@ function nextRun() {
   return `${day} hacia las ${best.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'})}`;
 }
 function card(r) {
-  const win = Boolean(r.en_plan);
-  const cond = `si paga ${dec(minOdds(r))} o más${isFut(r) && r.p_extra ? ' y el partido muestra «Pago anticipado»' : ''}`;
+  const win = Boolean(r.en_plan), how = howToWin(r);
+  const cond = `Solo si ${BOOK} paga ${dec(minOdds(r))} o más${isFut(r) && r.p_extra ? ' y el partido muestra «Pago anticipado»' : ''}.`;
   const link = r.link ? `<a class="open" href="${esc(r.link)}" target="_blank" rel="noopener">Abrir ${esc(BOOK)}${ICON.fuera}</a>` : '';
   return `<article class="bet ${win ? 'win' : 'test'}">
     <div class="bet-h"><span>${esc(head(r))}</span><span class="chip ${win ? 'win' : 'test'}">${win ? ICON.ok + 'Recomendada' : 'De prueba'}</span></div>
-    <div class="bet-main"><div><p class="sel">${esc(selLabel(r.seleccion))}</p><p class="mkt">${esc(r.partido)} · ${esc(mktLabel(r.mercado))}</p></div>
+    <div class="bet-main"><div><p class="sel">${esc(betTitle(r))}</p><p class="mkt">${esc(r.partido)} · ${esc(mktLabel(r.mercado))}</p></div>
       <b class="odds">${dec(r.cuota)}</b></div>
-    <div class="bet-f"><div><p class="stake">Apuesta <b>${eur(stake(r))}</b></p><p class="meta">${esc(cond)}</p></div>${link}</div>
+    ${how ? `<p class="how">${esc(how)}</p>` : ''}
+    <div class="bet-f"><p class="stake">Apuesta <b>${eur(stake(r))}</b></p>${link}</div>
+    <p class="meta cond">${esc(cond)}</p>
   </article>`;
+}
+// Las apuestas de un día: el día, la fecha, cuántas son y cuánto suman con la banca de BANK
+function daySection(rs) {
+  const [day, date] = dayName(rs[0].inicio_utc), total = rs.reduce((a, r) => a + stake(r), 0);
+  return `<section class="day"><div class="day-h"><h2>${esc(day)}</h2><p>${esc(date)} · ${rs.length} ${rs.length === 1 ? 'apuesta' : 'apuestas'} · ${eur(total)}</p></div>
+    ${rs.map(card).join('')}</section>`;
 }
 function render() {
   $('when').textContent = `Actualizado ${UPDATED} · próxima revisión ${nextRun()}`;
+  $('reach').textContent = reach();
   const mine = rows.filter(proposed), live = mine.filter(r => !started(r)).sort(byStart), gone = mine.length - live.length;
+  const days = new Map();
+  for (const r of live) { const k = new Date(r.inicio_utc).toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(r); }
   const age = planInfo.generado ? (Date.now() - Date.parse(planInfo.generado)) / 36e5 : 0;
   $('notice').innerHTML = age > STALE_H && live.length ? `<p class="warn">${ICON.aviso}<span>Las cuotas son de hace ${Math.floor(age)} h y pueden haber cambiado: antes de apostar, comprueba en ${esc(BOOK)} que siguen en la mínima o más.${planInfo.actualizar ? ` <a href="${esc(planInfo.actualizar)}" target="_blank" rel="noopener">Actualizar ahora</a>` : ''}</span></p>` : '';
-  $('list').innerHTML = live.length ? live.map(card).join('') : `<div class="empty"><h3>Ahora no hay ninguna apuesta</h3>
+  $('list').innerHTML = live.length ? [...days.values()].map(daySection).join('') : `<div class="empty"><h3>Ahora no hay ninguna apuesta</h3>
     <p class="meta">${gone ? (gone === 1 ? 'La única de este informe ya ha empezado.' : `Las ${gone} de este informe ya han empezado.`) : 'Ninguna cuota cumple las reglas ahora mismo.'}</p>
     <p class="meta">Próxima revisión ${nextRun()}.</p></div>`;
   $('rules').textContent = `Importes para una banca de ${BANK} €: Kelly fraccionado (×${dec(planInfo.kelly)}) en las recomendadas y el mínimo (${eur(planInfo.min_stake)}) en las de prueba, que miden si la regla también funciona donde aún no hay pruebas. Si ${BOOK} paga menos que la mínima, no apuestes.`;
@@ -276,15 +366,15 @@ def _page(template: str, title: str) -> str:
 
 def write_html(df: pd.DataFrame, path: Path, meta: str, book: str, cards: list[dict], state: dict,
                signals: dict | None = None) -> Path:
-    """Página «Hoy»: las apuestas que propone la app (`en_plan`, las recomendadas, y `en_explorar`, las de prueba) de
-    los partidos que aún no han empezado, con la cuota mínima y el importe con una banca de 100 € (Kelly fraccionado;
-    en las de prueba, el mínimo). Lleva además los datos del informe: las cuotas de `candidates` con su veredicto, las
+    """Página «Qué apostar»: las apuestas que propone la app (`en_plan`, las recomendadas, y `en_explorar`, las de
+    prueba) de los partidos que aún no han empezado, por días y horas, con la cuota mínima y el importe con una banca
+    de 100 € (Kelly fraccionado; en las de prueba, el mínimo). Lleva además los datos del informe: las cuotas de `candidates` con su veredicto, las
     fichas de los partidos (`cards`), las reglas y las horas de las ejecuciones (`state`) y el resumen del registro de
     señales (`signals`, de `signals.summary`). `meta` empieza por la fecha y hora del informe."""
     web = candidates(df, max_odds=state.get("max_odds", 5.0)).reindex(columns=_PAGE_COLS)
     data = web.to_json(orient="records", force_ascii=False).replace("</", "<\\/")
     stamp = meta.split("|")[0].strip()
-    html = (_page(_TEMPLATE, "Hoy · Valor NBA")
+    html = (_page(_TEMPLATE, "Qué apostar · Valor NBA")
             .replace("__UPDATED__", _escape(stamp[:5] + stamp[10:] if len(stamp) >= 16 else stamp))
             .replace("__BOOK__", _escape(book.split(".")[0]))
             .replace("__CARDS__", _json(cards))
@@ -296,7 +386,7 @@ def write_html(df: pd.DataFrame, path: Path, meta: str, book: str, cards: list[d
 
 
 def write_signals(path: Path, signals: dict) -> Path:
-    """Pone en la página «Hoy» ya escrita otro resumen del registro de señales: la ejecución diaria lo hace después de
+    """Pone en la página ya escrita otro resumen del registro de señales: la ejecución diaria lo hace después de
     apuntar las de este informe, para que los datos de la página vayan con ellas."""
     html = path.read_text(encoding="utf-8")
     tag = '<script id="signals" type="application/json">'
@@ -310,12 +400,12 @@ def _escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 
 
-# «Mis apuestas» ya no existe: la dirección antigua lleva a «Hoy»
+# «Mis apuestas» ya no existe: la dirección antigua lleva a la página principal
 _REDIRECT = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=index.html">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Valor NBA</title></head>
 <body style="margin:0;padding:24px;background:#0B0E13;color:#ECEFF4;font:15px/1.5 system-ui,sans-serif">
-<p>Las apuestas del día están en <a href="index.html" style="color:inherit">Hoy</a>.</p>
+<p>Las apuestas están en <a href="index.html" style="color:inherit">Qué apostar</a>.</p>
 <script>location.replace('index.html')</script></body></html>
 """
 
@@ -354,7 +444,7 @@ self.addEventListener('fetch', e => {
 
 def write_app_files(site: Path) -> None:
     """Manifiesto, service worker (la web se instala en el móvil como una app; los iconos están en docs/icons) y
-    apuestas.html, que lleva a «Hoy» a quien tenga guardada la dirección de «Mis apuestas»."""
+    apuestas.html, que lleva a la página principal a quien tenga guardada la dirección de «Mis apuestas»."""
     (site / "manifest.webmanifest").write_text(json.dumps(_MANIFEST, ensure_ascii=False, indent=1), encoding="utf-8")
     (site / "sw.js").write_text(_SERVICE_WORKER, encoding="utf-8")
     (site / "apuestas.html").write_text(_REDIRECT, encoding="utf-8")

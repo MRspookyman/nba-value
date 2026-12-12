@@ -15,7 +15,7 @@ Todo funciona con recursos gratuitos y **nada se ejecuta ni se instala en tu ord
 
 GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/**, para verlo desde el móvil. La dirección antigua de «Mis apuestas» (`apuestas.html`) lleva ahí.
 
-**Como app en el móvil:** en Android (Chrome), botón **Instalar en el móvil** al final de «Hoy» o menú ⋮ → «Instalar aplicación»; en iPhone (Safari), Compartir → «Añadir a pantalla de inicio». Se abre a pantalla completa y, sin conexión, enseña lo último que se cargó (`docs/manifest.webmanifest`, `docs/sw.js` y `docs/icons/`).
+**Como app en el móvil:** en Android (Chrome), botón **Instalar en el móvil** al final de la página o menú ⋮ → «Instalar aplicación»; en iPhone (Safari), Compartir → «Añadir a pantalla de inicio». Se abre a pantalla completa y, sin conexión, enseña lo último que se cargó (`docs/manifest.webmanifest`, `docs/sw.js` y `docs/icons/`).
 
 ## Ejecución diaria en la nube
 
@@ -41,7 +41,14 @@ La app recomienda, pero decides tú. Cada cuota analizada lleva uno de cuatro ni
 | **Aceptable** | Precio justo según Betfair: pierde como mucho un 2 % por euro (`FAIR_EV`), sin ventaja demostrada. Para quien apuesta por gusto | Fuera del plan |
 | **No apostar** | bet365 cobra de más, no hay precio de Betfair, el mercado no tiene dinero detrás o falla un filtro de seguridad | — |
 
-La página («Hoy») empieza por lo más sencillo, para ir creciendo desde ahí: enseña solo **las apuestas que propone la app**, las recomendadas del plan y las de prueba, de los partidos que aún no han empezado y por hora de inicio. Cada una es una tarjeta con la liga y la hora, la selección, el partido y el mercado, la cuota de bet365, el importe con una banca de 100 € y la cuota mínima para apostar (en el fútbol, además, que el partido muestre «Pago anticipado»), y un enlace a bet365. Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) con la hora de la próxima revisión; si las cuotas tienen más de 3 h, avisa con un enlace para lanzar una ejecución nueva.
+La página («Qué apostar») empieza por lo más sencillo, para ir creciendo desde ahí: enseña solo **las apuestas que propone la app**, las recomendadas del plan y las de prueba, de los partidos que aún no han empezado dentro del **alcance** del informe: los que empiezan en las `HOURS_AHEAD` horas siguientes a la ejecución (36 por defecto; la página dice hasta qué día y hora). Los de más adelante salen en las revisiones siguientes: la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio. Van **por días** («Hoy», «Mañana» o el día de la semana, con la fecha, cuántas apuestas son y cuánto suman) y, dentro de cada día, por hora. Cada apuesta es una tarjeta con:
+
+- la hora, la liga y cuánto falta;
+- **qué se apuesta, en palabras** («Gana Knicks», «Empate», «Celtics +4», «Más de 215,5 puntos»), el partido y el mercado, y la cuota de bet365;
+- **qué tiene que pasar para cobrar** («Ganas si…»), con las reglas con las que se liquida (`bets.grade`): si cuenta la prórroga, la devolución en las líneas enteras y la oferta +20 o el «Pago anticipado»;
+- el importe con una banca de 100 €, la cuota mínima para apostar (en el fútbol, además, que el partido muestre «Pago anticipado») y un enlace a bet365.
+
+Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) con la hora de la próxima revisión; si las cuotas tienen más de 3 h, avisa con un enlace para lanzar una ejecución nueva.
 
 - **Recomendadas:**
   - **NBA:** Ganador del partido, con Betfair sin margen viendo una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);
