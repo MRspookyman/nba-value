@@ -76,6 +76,9 @@ def test_others_report_splits_the_betfair_rule_by_what_pinnacle_says():
     text = bc.others_report(_rows(), 7)
     assert "## NBA: qué dicen las otras casas" in text and "40 partidos terminados; 40 con cuotas de Pinnacle" in text
     assert "| moneyline | decisión | 80 |" in text and "| moneyline | cierre | 80 |" in text
+    assert "| Pinnacle − bet365 | Betfair − bet365 |" in text
+    # al cierre las tres fuentes dan la misma probabilidad: diferencia cero, con su intervalo
+    assert "| +0,0000 (+0,0000 a +0,0000) | +0,0000 (+0,0000 a +0,0000) |" in text
     assert "| Todas | 20 |" in text  # las 10 apuestas con ventaja tienen dos lados: 20 selecciones
     assert "| Pinnacle también ve 3 % o más | 10 |" in text and "| Pinnacle no ve ventaja | 10 |" in text
     assert "### Pinnacle de referencia" in text

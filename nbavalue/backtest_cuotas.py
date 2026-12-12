@@ -168,10 +168,25 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
 
 
 # ----------------------------------------------------------------------- métricas
-def log_loss(p, y) -> float:
+def _row_loss(p, y) -> np.ndarray:
     p = np.clip(np.asarray(p, float), 1e-4, 1 - 1e-4)
     y = np.asarray(y, float)
-    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def log_loss(p, y) -> float:
+    return float(np.mean(_row_loss(p, y)))
+
+
+def _paired(h: pd.DataFrame, a: str, b: str) -> str:
+    """Log loss de la fuente a menos el de b en las mismas selecciones, con IC 95 % por partido: los dos lados de
+    un partido son la misma información y cuentan una vez."""
+    d = pd.Series(_row_loss(h[a], h["won"]) - _row_loss(h[b], h["won"]), index=h.index).groupby(h["fixture"]).mean()
+    if len(d) < 2:
+        return "–"
+    m, half = d.mean(), 1.96 * d.std(ddof=1) / math.sqrt(len(d))
+    fmt = lambda v: f"{v:+.4f}".replace(".", ",").replace("-", "−")
+    return f"{fmt(m)} ({fmt(m - half)} a {fmt(m + half)})"
 
 
 def main_lines(rows: pd.DataFrame) -> pd.DataFrame:
@@ -261,8 +276,10 @@ def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str
     if not with_pin:
         return "\n".join(L + ["Sin cuotas de Pinnacle en el historial descargado."]) + "\n"
     L += ["### ¿Qué casa acierta más? (línea principal, log loss: menos es mejor)", "",
-          "Mismas selecciones para todas las fuentes de cada fila.", "",
-          "| Mercado | Momento | Selecciones | bet365 | Pinnacle | Betfair |", "|---|---|---|---|---|---|"]
+          ("Mismas selecciones para todas las fuentes de cada fila. Diferencia con bet365 e IC 95 % por partido: "
+           "negativa = acierta más que bet365; si el intervalo cruza el cero, no se distingue del azar."), "",
+          ("| Mercado | Momento | Selecciones | bet365 | Pinnacle | Betfair | Pinnacle − bet365 "
+           "| Betfair − bet365 |"), "|---|---|---|---|---|---|---|---|"]
     main = main_lines(rows)
     for kind, g in main.groupby("kind"):
         for label, cols in (("decisión", ("p_book", "p_pin", "p_ex")), ("cierre", ("p_close", "p_pin_close",
@@ -272,6 +289,7 @@ def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str
             if len(h) < 20:
                 continue
             cells = [f"{log_loss(h[c], h['won']):.4f}".replace(".", ",") if c in use else "–" for c in cols]
+            cells += [_paired(h, c, cols[0]) if c in use else "–" for c in cols[1:]]
             L.append(f"| {kind} | {label} | {len(h)} | " + " | ".join(cells) + " |")
     ml = rows[(rows["kind"] == "moneyline")]
     if "p_ex" in ml:
