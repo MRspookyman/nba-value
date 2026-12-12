@@ -1,0 +1,29 @@
+# Sondeo de OddsPapi que no gasta peticiones: casas del plan, campos de las cuotas guardadas en la caché del informe
+# diario (¿trae Betfair volumen o liquidez?) e historial gratuito de otras casas en partidos terminados. Solo lee la
+# caché del informe diario: no la modifica. Se lanza a mano.
+name: sondeo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sondeo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -q -r requirements.txt
+      - name: Caché del informe diario (solo lectura)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: daily-${{ github.run_id }}
+          restore-keys: daily-
+      - name: Sondeo
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          MONTHLY_REQUEST_BUDGET: "240"
+          PYTHONIOENCODING: utf-8
+        run: python -m nbavalue account --detalle | tee -a "$GITHUB_STEP_SUMMARY"

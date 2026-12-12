@@ -130,6 +130,9 @@ def cmd_account(cfg: Config, args) -> None:
         real = api.resolve_bookmaker(slug)
         print(f"  {slug:12s} -> {real or 'NO disponible'}"
               + (f" | props: {'sí' if api.has_player_props(real) else 'no'}" if real and books else ""))
+    if getattr(args, "detalle", False):
+        from . import sondeo
+        print("\n".join(sondeo.run(api, store, Path("docs"), pd.Timestamp.now(tz="UTC"))))
 
 
 def _nba_window_note(fixtures: list[dict], slug: str, now: pd.Timestamp, hours: float) -> str:
@@ -591,7 +594,9 @@ def main() -> None:
     rat = sub.add_parser("ratings", help="Ratings ataque/defensa/ritmo ajustados por rival")
     rat.add_argument("--refresh", action="store_true")
 
-    sub.add_parser("account", help="Cuota usada y casas disponibles en OddsPapi (no consume peticiones)")
+    acc = sub.add_parser("account", help="Cuota usada y casas disponibles en OddsPapi (no consume peticiones)")
+    acc.add_argument("--detalle", action="store_true",
+                     help="Lista de casas, campos de las cuotas en caché e historial gratis de otras casas")
     sub.add_parser("show", help="Abre en el navegador el último informe HTML")
 
     sub.add_parser("daily", help="Ejecución diaria (GitHub Actions): informe, registro y resultados en docs/")
