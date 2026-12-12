@@ -116,7 +116,9 @@ def _update_closing(cfg: Config, data: dict, since: pd.Timestamp, store: Store, 
             data["cierre"].update({f"{fid}|{k}": v for k, v in prices.items()})
         else:
             store.cache_put(f"cierre:vacio:{fid}", True)
-    log(f"Cuotas de cierre: {len(todo)} partidos nuevos, {len(data['cierre'])} cuotas en la ventana")
+    names = ", ".join(f"{f.get('participant1Name') or '?'} – {f.get('participant2Name') or '?'}" for f in todo[:8])
+    log(f"Cuotas de cierre: {len(todo)} partidos nuevos{f' ({names})' if names else ''}, "
+        f"{len(data['cierre'])} cuotas en la ventana")
 
 
 def _update_football(cfg: Config, data: dict, snap: dict, now: pd.Timestamp, store: Store, api: OddsPapi,

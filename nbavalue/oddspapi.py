@@ -126,6 +126,19 @@ class OddsPapi:
             self.store.cache_put("oddspapi:participants", data)
         return data
 
+    def nba_tournaments(self, max_age_h: float = 72) -> list[dict]:
+        """Torneos de baloncesto de la NBA con partidos, además de la liga regular: la fase final de la Copa NBA
+        (diciembre) no viene en el torneo 132. Nombre con «NBA», sin WNBA, G League ni Summer League (caché 3 días,
+        1 petición; solo se pide cuando ESPN tiene partidos que no llegan de OddsPapi)."""
+        data = self.store.cache_get("oddspapi:tournaments:nba", max_age_h * 3600)
+        if data is None:
+            rows = self._get("tournaments", sportId=BASKETBALL_SPORT_ID) or []
+            rows = list(rows.values()) if isinstance(rows, dict) else rows
+            data = [t for t in rows if isinstance(t, dict) and is_nba_tournament(t)]
+            self.store.cache_put("oddspapi:tournaments:nba", data)
+        return [t for t in data if sum(int(t.get(k) or 0) for k in ("futureFixtures", "upcomingFixtures",
+                                                                       "liveFixtures")) > 0]
+
     # ---------------------------------------------------------------- cuotas
     def odds_by_tournament(self, tournament_id: int, bookmaker: str, max_age_min: float) -> list[dict]:
         """Todos los partidos próximos de la liga con las cuotas de UNA casa (1 petición)."""
@@ -166,6 +179,16 @@ class OddsPapi:
             params["outcomeId"] = outcome_id
         data = self._get("historical-odds", billable=False, **params) or {}
         return ((data.get("bookmakers") or {}).get(bookmaker) or {}).get("markets") or {}
+
+
+_NOT_NBA = ("wnba", "g-league", "g league", "gleague", "summer", "women", "ncaa", "college")
+
+
+def is_nba_tournament(t: dict) -> bool:
+    """«NBA» como palabra en el nombre o el slug del torneo, sin WNBA, G League, Summer League ni universitarios."""
+    text = f"{t.get('tournamentName') or ''} {t.get('tournamentSlug') or ''}".lower()
+    words = text.replace("-", " ").split()
+    return "nba" in words and not any(x in text for x in _NOT_NBA)
 
 
 def _error_body(resp: requests.Response) -> dict:

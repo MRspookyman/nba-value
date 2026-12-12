@@ -10,6 +10,7 @@ import webbrowser
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 from . import cloud, futbol, futbol_diario, nba_data, signals
 from .config import Config, load_config
@@ -154,6 +155,65 @@ def _nba_fixture_sample(fixtures: list[dict], n: int = 8) -> str:
     return "\n".join([f"    estados (statusId: partidos): {states}"] + lines)
 
 
+EXTRA_LOOKUP_HOURS = 12  # bet365 saca las cuotas NBA con ~1 día de antelación
+
+
+def _espn_missing(sched: pd.DataFrame, fixtures: list[dict], participants: dict[str, str], teams: pd.DataFrame,
+                  now: pd.Timestamp, hours: float) -> pd.DataFrame:
+    """Partidos NBA del calendario de ESPN que empiezan en las próximas `hours` horas y no están entre los
+    `fixtures` de OddsPapi (con o sin cuotas de la casa)."""
+    have = set()
+    for f in fixtures:
+        names = [participants.get(str(f.get(f"participant{s}Id"))) or f.get(f"participant{s}Name") for s in (1, 2)]
+        ids = {nba_data.match_team(n, teams) if n else None for n in names}
+        if None not in ids and len(ids) == 2:
+            have.add(frozenset(ids))
+    win = sched[(sched["status"] == 1) & sched["start_utc"].between(now, now + pd.Timedelta(hours=hours))]
+    return win[[frozenset((h, a)) not in have for h, a in zip(win["home_id"], win["away_id"])]]
+
+
+def _games(df: pd.DataFrame) -> str:
+    return ", ".join(f"{r.away_tri} @ {r.home_tri} ({r.start_utc.tz_convert(LOCAL_TZ):%d/%m %H:%M})"
+                     for r in df.itertuples())
+
+
+def _nba_tournament_ids(cfg: Config, api: OddsPapi, sched: pd.DataFrame, teams: pd.DataFrame,
+                        participants: dict[str, str], now: pd.Timestamp, cache_min: float) -> list[int]:
+    """Torneos de OddsPapi que se piden: la liga regular (NBA_TOURNAMENT_ID) y, si ESPN tiene partidos en las
+    próximas EXTRA_LOOKUP_HOURS horas que no vienen en ella (la fase final de la Copa NBA), los demás torneos NBA con
+    partidos. Normalmente no gasta nada: la liga se pide igual después y queda en caché."""
+    ids = [cfg.tournament_id]
+    slug = next((s for w in dict.fromkeys((cfg.bet_bookmaker, cfg.bet_bookmaker_fallback))
+                 if (s := api.resolve_bookmaker(w))), None)
+    if slug is None:
+        return ids
+    missing = _espn_missing(sched, api.odds_by_tournament(cfg.tournament_id, slug, cache_min), participants, teams,
+                            now, EXTRA_LOOKUP_HOURS)
+    if missing.empty:
+        return ids
+    print(f"[aviso] ESPN tiene {len(missing)} partido(s) NBA en las próximas {EXTRA_LOOKUP_HOURS} h que no vienen en "
+          f"el torneo {cfg.tournament_id} de OddsPapi: {_games(missing)}")
+    try:
+        extra = [t for t in api.nba_tournaments() if int(t["tournamentId"]) not in ids]
+    except (OddsPapiError, requests.RequestException) as exc:
+        print(f"[aviso] OddsPapi: sin la lista de torneos NBA ({exc})")
+        return ids
+    print("    otros torneos NBA con partidos en OddsPapi: "
+          + (", ".join(f"{t['tournamentId']} ({t.get('tournamentName')})" for t in extra) or "ninguno"))
+    return ids + [int(t["tournamentId"]) for t in extra]
+
+
+def _feed(api: OddsPapi, ids: list[int], slug: str, cache_min: float) -> list[dict]:
+    """Partidos de los torneos `ids` con las cuotas de una casa (1 petición por torneo; la liga, en caché)."""
+    out, seen = [], set()
+    for tid in ids:
+        for f in api.odds_by_tournament(tid, slug, cache_min):
+            if f.get("fixtureId") not in seen:
+                seen.add(f.get("fixtureId"))
+                out.append(f)
+    return out
+
+
 def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
               now: pd.Timestamp) -> tuple[pd.DataFrame, list[dict], str | None, str | None, int]:
     """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), fichas de los partidos, casa, referencias y número de
@@ -162,13 +222,14 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
     cache_min = 0 if args.refresh_odds else cfg.odds_cache_minutes
     markets = api.markets()
     participants = api.participants()
+    ids = _nba_tournament_ids(cfg, api, sched, teams, participants, now, cache_min)
 
     bet_slug, bet = None, []
     for wanted in dict.fromkeys((cfg.bet_bookmaker, cfg.bet_bookmaker_fallback)):
         slug = api.resolve_bookmaker(wanted)
         if slug is None:
             continue
-        bet = api.odds_by_tournament(cfg.tournament_id, slug, cache_min)
+        bet = _feed(api, ids, slug, cache_min)
         if any((f.get("bookmakerOdds") or {}).get(slug) for f in bet):
             bet_slug = slug
             break
@@ -183,7 +244,7 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
         if slug is None:
             print(f"[aviso] referencia {wanted} no disponible en tu plan")
             continue
-        data = api.odds_by_tournament(cfg.tournament_id, slug, cache_min)
+        data = _feed(api, ids, slug, cache_min)
         if any((f.get("bookmakerOdds") or {}).get(slug) for f in data):
             refs.append((slug, data))
         else:
