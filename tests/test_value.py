@@ -428,3 +428,13 @@ def test_report_pipeline_from_evaluate_to_page(data, run, tmp_path):
             assert r["veredicto"] == "ganadora"
     winner = [r for r in rows if r["mercado"] == "Winner (incl. overtime)"]
     assert len(winner) == 2   # los dos lados del Ganador salen siempre
+
+
+def test_exchange_depth_reads_the_best_back_and_lay_and_skips_filler_orders():
+    from nbavalue.value import exchange_depth
+    pl = {"price": 27.0, "limit": 12.99, "exchangeMeta": {
+        "availableToBack": [{"price": 1.01, "size": 203.62}, {"price": 27.0, "size": 12.99}],
+        "availableToLay": [{"price": 1000, "size": 5}, {"price": 30.0, "size": 4.5}, {"price": 32.0, "size": 50}]}}
+    assert exchange_depth(pl) == {"bf_dinero": 12.99, "bf_venta": 30.0, "bf_dinero_venta": 4.5}
+    assert exchange_depth({"price": 2.0}) == {} and exchange_depth(None) == {}
+    assert exchange_depth({"exchangeMeta": {"availableToBack": [{"price": 2.1, "size": None}]}}) == {"bf_dinero": 0.0}

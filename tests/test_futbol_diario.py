@@ -236,6 +236,25 @@ def test_football_winners_by_league_tests_signals_and_caps():
     assert picked.loc[picked["explorar_tipo"] == "futbol", "partido"].is_unique
 
 
+def test_betfair_money_is_kept_and_little_money_makes_it_a_test_bet():
+    # Premier League, el 2 con +8–10 % de ventaja. Con mucho dinero (margen 0,8 %), recomendada. Con poco (margen
+    # 5,7 %), de prueba. El libro de órdenes (exchangeMeta) se guarda y llega a la página.
+    rich = _pair("rich", 20, (2.3, 3.5, 3.3), (2.45, 3.6, 3.15), names=("Rico", "Mucho"))
+    poor = _pair("poor", 20, (2.3, 3.5, 3.3), (2.3, 3.4, 3.05), names=("Pobre", "Poco"))
+    meta = {"availableToBack": [{"price": 3.15, "size": 412.5}, {"price": 1.01, "size": 900}],
+            "availableToLay": [{"price": 3.2, "size": 88}, {"price": 3.25, "size": 10}]}
+    rich[1]["bookmakerOdds"][REF]["markets"][fd.MARKET]["outcomes"]["103"]["players"]["0"]["exchangeMeta"] = meta
+    snap = _snap(rich, poor)
+    saved = {f["fixture_id"]: f for f in snap["partidos"]}
+    assert saved["rich"]["bolsa"] == {"103": {"bf_dinero": 412.5, "bf_venta": 3.2, "bf_dinero_venta": 88.0}}
+    assert saved["poor"]["bolsa"] == {}
+    df = grade_frame(fd.rows(snap, NOW, 36, True, 10, 0.5), RULES).set_index(["fixture_id", "outcome_id"])
+    r, p = df.loc[("rich", "103")], df.loc[("poor", "103")]
+    assert (r["nivel"], r["bf_dinero"], r["bf_venta"]) == ("recomendada", 412.5, 3.2)
+    assert p["ev_mercado"] > 0.03 and (p["veredicto"], p["nivel"], p["explorar_tipo"]) == ("explorar", "prueba", "futbol")
+    assert "Betfair cobra un 5.7% de margen" in p["motivo"] and pd.isna(p.get("bf_dinero"))
+
+
 def test_the_page_shows_every_outcome_of_each_match():
     snap = _snap(_pair("a", 20, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)))
     df = grade_frame(fd.rows(snap, NOW, 36, True, 10, 0.5), RULES)

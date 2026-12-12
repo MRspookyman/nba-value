@@ -288,6 +288,21 @@ def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
     return dict(zip(prices.keys(), fair))
 
 
+def exchange_depth(pl: dict | None) -> dict[str, float]:
+    """Dinero de la bolsa en una selección, del libro de órdenes que OddsPapi da con cada precio de Betfair
+    (exchangeMeta): `bf_dinero`, lo que se puede apostar a favor a la mejor cuota; `bf_venta`, la mejor cuota en contra
+    (lay) y `bf_dinero_venta`, su dinero. Vacío si no hay libro. Sin las órdenes de relleno (cuota ≤ 1,02 o 1000)."""
+    meta = (pl or {}).get("exchangeMeta") or {}
+    side = lambda key: [x for x in meta.get(key) or [] if FILLER_PRICE < float(x.get("price") or 0) < 1000]
+    out: dict[str, float] = {}
+    if back := side("availableToBack"):
+        out["bf_dinero"] = round(float(max(back, key=lambda x: float(x["price"])).get("size") or 0), 2)
+    if lay := side("availableToLay"):
+        best = min(lay, key=lambda x: float(x["price"]))
+        out.update(bf_venta=float(best["price"]), bf_dinero_venta=round(float(best.get("size") or 0), 2))
+    return out
+
+
 def market_prices(market: dict | None, player_key: str) -> dict[str, float]:
     """{outcomeId: cuota} activas de un mercado (sin quitar el margen)."""
     out = {}
@@ -396,6 +411,7 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                             scale, context = _player_context(pid, spec.stat, team_ids, players, matchup)
                     fair, fair_src, fair_book, ref_check = None, "casa", bet_slug, ""
                     ref_prices: dict[str, float] = {}
+                    depth: dict[str, float] = {}
                     book_fair = fair_prob(book_markets, mid, oid, pkey, outcome, cat, markets, ou_index,
                                           BOOK_MAX_OVERROUND)
                     for slug, rm in ref_markets:
@@ -412,6 +428,8 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                         fair, fair_src, fair_book = cand, "ref", slug
                         if not (cat.get("playerProp") and _LADDER_RE.match(outcome)):  # la escalera usa otro mercado
                             ref_prices = market_prices(rm.get(mid), pkey)
+                            depth = exchange_depth((((rm.get(mid) or {}).get("outcomes") or {}).get(oid) or {})
+                                                   .get("players", {}).get(pkey))
                         break
                     if fair is None:
                         fair = book_fair
@@ -439,6 +457,7 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                     own = market_prices(mk, pkey)
                     row["cuota_otra"] = next((v for k, v in own.items() if k != oid), None) if len(own) == 2 else None
                     row["ref_fiable"] = ref_check if row["fuente"] in ("ref", "modelo+ref") else ""
+                    row.update(depth if row["fuente"] in ("ref", "modelo+ref") else {})
                     row["p_casa"] = book_fair
                     row["aviso"] = warning
                     row["contexto"] = context

@@ -7,8 +7,8 @@ import json
 import pandas as pd
 import pytest
 
-from nbavalue.selection import (FAIR_EV, Rules, assess, daily_plan, explore_candidates, explore_type, grade_frame,
-                                level, stake_to_bet, verdict)
+from nbavalue.selection import (FAIR_EV, Rules, assess, bf_margin, daily_plan, explore_candidates, explore_type,
+                                grade_frame, level, stake_to_bet, thin_betfair, verdict)
 
 RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0)
 WINNER = json.dumps({"kind": "moneyline", "period": "game"})
@@ -157,6 +157,22 @@ def test_level(kw, expected):
     row = pick(**kw)
     grade = assess(row, RULES)[1]
     assert level(row, verdict(row, grade, RULES)[0], RULES)[0] == expected
+
+
+def test_little_money_in_betfair_keeps_a_pick_out_of_the_recommended_and_acceptable():
+    # Betfair 2,50 / 1,66: margen 0,2 % (mucho dinero). 2,30 / 1,60: margen 6 % (poco): su precio no es fiable
+    liquid = pick(cuota_ref=2.50, cuota_ref_otra=1.66)
+    thin = pick(cuota_ref=2.30, cuota_ref_otra=1.60)
+    assert bf_margin(liquid) == pytest.approx(1 / 2.5 + 1 / 1.66 - 1) and thin_betfair(liquid) is None
+    assert thin_betfair(thin) == pytest.approx(1 / 2.3 + 1 / 1.6 - 1) and bf_margin(pick()) is None
+    for row, grade, name, lv in ((liquid, "A", "ganadora", "recomendada"), (thin, "C", "descartada", "no_apostar")):
+        g = assess(row, RULES)
+        v = verdict(row, g[1], RULES)
+        assert (g[1], v[0], level(row, v[0], RULES)[0]) == (grade, name, lv)
+    assert any("Betfair cobra un 6.0% de margen" in c for c in assess(thin, RULES)[3])
+    assert "poco dinero detrás (margen 6.0%)" in verdict(thin, "C", RULES)[1]
+    fair = pick(cuota_ref=2.30, cuota_ref_otra=1.60, p_ref=0.385)                   # precio justo, pero sin dinero
+    assert level(fair, verdict(fair, assess(fair, RULES)[1], RULES)[0], RULES)[0] == "no_apostar"
 
 
 def test_only_the_main_line_of_a_total_can_be_acceptable():

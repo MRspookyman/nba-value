@@ -61,6 +61,11 @@ def test_record_logs_signals_of_games_not_started_and_updates_later_sightings():
     assert (t["tipo"], t["kind"], t["propuesta"]) == ("principal", "total", False)
     assert w["visto"] == "2026-12-11T17:20:00Z" and w["inicio"] == "2026-12-12T00:30:00Z"
     assert "p_push" not in w and "p_extra" not in w                     # los ceros no se guardan
+    assert "bf_margen" not in w and "bf_dinero" not in w                # sin precios de Betfair, nada
+    log2 = {"senales": []}
+    signals.record(log2, pd.DataFrame([row("m", cuota_ref=2.5, cuota_ref_otra=1.66, bf_dinero=412.5)]), NOW, RULES)
+    assert log2["senales"][0]["bf_margen"] == round(1 / 2.5 + 1 / 1.66 - 1, 4)
+    assert log2["senales"][0]["bf_dinero"] == 412.5
 
     later = pd.DataFrame([row("w", cuota=2.65), row("t", kind="total", main=True, cuota=2.50)])  # t: ya sin valor
     assert signals.record(log, later, NOW + pd.Timedelta(hours=5), RULES) == 0

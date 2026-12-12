@@ -386,6 +386,13 @@ function checks(r) {
   const sharp = refName(r) === 'Betfair' && r.p_ref != null && ['ref', 'modelo+ref'].includes(r.fuente) && (r.ref_fiable || 'sharp') === 'sharp';
   out.push([sharp ? 'ok' : 'no', sharp ? 'Probabilidad de Betfair Exchange, el mercado donde apuestan los profesionales.'
     : refName(r) && r.p_ref != null ? `Solo hay precio de ${refName(r)}, con poco dinero detrás.` : 'No hay precio de Betfair para esta cuota.']);
+  const bm = sharp ? bfMargin(r) : null;
+  if (bm != null) {
+    const thin = bm >= (P.bf_max_margin ?? 0.04) - 1e-9, money = bfMoney(r);
+    out.push([thin ? 'no' : 'ok', thin ? `Poco dinero en Betfair: margen del ${dec(bm * 100, 1)} %. Con un ${pctx(P.bf_max_margin ?? 0.04)} o más, en el estudio de fútbol Betfair acierta mucho menos que Pinnacle y la regla casi no gana al cierre.${money}`
+      : `Dinero en Betfair: margen del ${dec(bm * 100, 1)} % (menos de un ${pctx(P.bf_max_margin ?? 0.04)}), su precio es fiable.${money}`]);
+  }
+  if (['ganadora', 'explorar'].includes(r.veredicto)) out.push(['warn', `Otras casas: compruébalo en un comparador. En el fútbol, cuando ${BOOK} paga lo que más paga el mercado la regla gana más al cierre (+5,2 % frente a +3,4 %), y cuando Pinnacle no ve ventaja, casi nada (+1 %).`]);
   if (em != null) {
     const xg = r.veredicto === 'explorar' && r.explorar_tipo === 'ganador';
     out.push([em >= P.min_ev ? 'ok' : xg ? 'warn' : 'no', xg
@@ -436,10 +443,22 @@ function motive(r) {
     default: return em == null ? 'no hay precio de Betfair con el que compararla' : `${ref} ve ${sgnp(em)}: ${BOOK} paga menos de lo que vale`;
   }
 }
+// Margen de Betfair en el mercado (selection.bf_margin): el 1X2 del fútbol o un mercado de dos resultados
+function bfMargin(r) {
+  if (r.suma_ref > 0) return r.suma_ref - 1;
+  return r.cuota_ref > 1 && r.cuota_ref_otra > 1 ? 1 / r.cuota_ref + 1 / r.cuota_ref_otra - 1 : null;
+}
+// Dinero del libro de órdenes de Betfair a la mejor cuota (a favor y en contra), si OddsPapi lo da
+function bfMoney(r) {
+  if (!(r.bf_dinero > 0) || !(r.cuota_ref > 1)) return '';
+  return ` A ${dec(r.cuota_ref)} se pueden apostar ${eur(r.bf_dinero)}${r.bf_venta > 1 ? `; en contra, ${eur(r.bf_dinero_venta || 0)} a ${dec(r.bf_venta)}` : ''}.`;
+}
 // En qué se basa el veredicto
 // Por qué una prueba de fútbol no es recomendada (selection.football_rule)
 function futWhy(r) {
   const lg = (planInfo.futbol_ligas || {})[r.liga];
+  const bm = bfMargin(r);
+  if (lg && lg.fuerte && r.cuota >= (planInfo.futbol_min_odds || 2.5) && bm != null && bm >= (planInfo.bf_max_margin ?? 0.04) - 1e-9) return `Betfair tiene poco dinero en este partido (margen del ${dec(bm * 100, 1)} %): su precio es menos fiable`;
   if (lg && !lg.fuerte) return `En ${enLiga(r.liga)} la regla gana menos al cierre que en las otras ligas (${sgnp(lg.betfair)} con Betfair, ${sgnp(lg.pinnacle)} con Pinnacle)`;
   if (r.cuota < (planInfo.futbol_min_odds || 2.5)) return `Con cuota por debajo de ${dec(planInfo.futbol_min_odds || 2.5)} el backtest casi no tiene casos`;
   return 'Aún sin apuestas reales';
@@ -578,9 +597,10 @@ function futFicha(r, mark = true) {
   const marg = [r.suma_casa ? `${BOOK} cobra un ${dec((r.suma_casa - 1) * 100, 1)} % de margen` : '',
     r.suma_ref ? `Betfair, un ${dec((r.suma_ref - 1) * 100, 1)} %` : ''].filter(Boolean).join('; ');
   const form = formLine(home, r.forma_local) + formLine(away, r.forma_visitante);
+  const money = all.filter(x => x.bf_dinero > 0).map(x => `${infoOf(x).outcome} ${eur(x.bf_dinero)}`).join(' · ');
   return `<div class="ficha"><p>${esc(r.liga || 'Fútbol')} · resultado final (1X2) a 90 minutos · ${esc(r.inicio)}</p>
     <div class="mx"><span class="h"></span><span class="h">${esc(BOOK)}</span><span class="h">Betfair</span><span class="h">Cobras</span><span class="h">Ventaja</span>${grid}</div>
-    <p class="meta">«Cobras»: probabilidad de Betfair sin margen, más el pago anticipado en el 1 y el 2 (en el empate no hay oferta). ${marg ? marg + '.' : ''}</p>
+    <p class="meta">«Cobras»: probabilidad de Betfair sin margen, más el pago anticipado en el 1 y el 2 (en el empate no hay oferta). ${marg ? marg + '.' : ''}${money ? ` Dinero en Betfair a la mejor cuota: ${money}.` : ''}</p>
     ${form ? `<p style="margin-top:10px"><span class="meta">Forma en los últimos partidos (ESPN): G gana, E empata, P pierde.</span></p>${form}` : ''}
     ${lg ? `<p style="margin-top:10px">${esc(r.liga)}: en el backtest la regla con el pago anticipado batió al cierre un ${sgnp(lg.betfair)} con Betfair (2024-26) y un ${sgnp(lg.pinnacle)} con Pinnacle (2019-26)${lg.fuerte ? '.' : ', menos que en las otras grandes ligas y no todas las temporadas: aquí la recomendación baja a prueba.'}</p>` : ''}
     <p class="meta" style="margin-top:12px">Es contexto, no una señal: no entra en la decisión. En 21.000 partidos de 8 ligas, jugar en casa o fuera, la forma, el puesto en la tabla y el momento de la temporada salen en el resultado lo que ya decía la cuota de cierre (±1 punto). Las bajas y las alineaciones (se publican una hora antes) mueven Betfair antes que ${esc(BOOK)}: si hay una noticia y ${esc(BOOK)} no se ha movido, parece ventaja; el filtro de ${dec(planInfo.max_gap * 100, 0)} puntos descarta los precios que se separan demasiado. Antes de apostar, comprueba que la cuota sigue.</p></div>`;
@@ -692,14 +712,19 @@ function method() {
     <ul class="list">${ligas}</ul>
     <ul><li><b>Casa o fuera, forma, puesto en la tabla y momento de la temporada</b>: en 21.000 partidos de 8 ligas el resultado sale lo que dice la cuota de cierre (±1 punto) y la regla gana igual en todos los grupos. Ya están en el precio: contexto, no filtro.</li>
     <li><b>Lesiones y alineaciones</b>: las alineaciones se conocen 1 hora antes y el mercado reacciona a las bajas. No hay una fuente gratuita y fiable de bajas de fútbol, y las cuotas de fútbol se piden una vez al día: comprueba la cuota antes de apostar y, si ha bajado de la mínima, no apuestes.</li></ul>` : ''}
-  <h4>${P.futbol ? 5 : 4}. Qué funciona</h4>${signalTable()}
-  <h4>${P.futbol ? 6 : 5}. El importe</h4><p class="meta">Kelly fraccionado (${dec(P.kelly, 2)}) sobre tu banca: la parte que la hace crecer más rápido, reducida para aguantar los errores de la probabilidad. Mínimo ${eur(P.min_stake)}; si el Kelly fraccionado no llega pero el completo sí, se apuesta el mínimo.</p>
-  <h4>${P.futbol ? 7 : 6}. La evidencia</h4><ul>
+  <h4>${P.futbol ? 5 : 4}. Otras casas, el dinero y cuántas apuestas</h4><ul>
+    <li><b>El dinero en Betfair</b>: el margen de Betfair (suma de 1/cuota − 1) mide lo separados que están los precios de comprar y vender, y sube cuando hay poco dinero. En 4.370 partidos de fútbol, con menos de un ${pctx(P.bf_max_margin ?? 0.04)} Betfair acierta como Pinnacle; con más, acierta mucho menos y la regla casi no gana al cierre (+1,4 %, frente a +3,4–4,3 %). Con ese margen la apuesta no es recomendada (en el fútbol queda de prueba; en la NBA se aplica igual, por analogía). La ficha enseña el margen y cuánto dinero hay a la mejor cuota.</li>
+    <li><b>Otras casas</b>: en el fútbol, cuando Pinnacle también ve ventaja, la regla gana +5,0 % al cierre; cuando no la ve, +1–2 %. Si ${esc(BOOK)} paga lo que más paga el mercado, +5,2 %, frente a +3,4 % cuando otra casa paga más. Que ${esc(BOOK)} pague mucho más que la media no es mala señal: el CLV sube con la diferencia. No tenemos esas cuotas en directo (cada casa gasta peticiones del plan gratuito): míralo en un comparador antes de apostar.</li>
+    <li><b>El porcentaje de apuestas del público</b> no sirve: las casas no equilibran sus libros, sino que ajustan el precio a los sesgos de los apostadores (Levitt, 2004), y en la NBA ir contra el público no gana más de lo normal (Paul y Weinbach, 2008).</li>
+    <li><b>Cuántas apuestas hacen falta</b>: lo que dice pronto si una regla funciona es el CLV (ganar a la cuota de cierre); con 50–100 apuestas ya orienta. El beneficio necesita cientos o miles: con 30 apuestas lo decide casi todo la suerte.</li></ul>
+  <h4>${P.futbol ? 6 : 5}. Qué funciona</h4>${signalTable()}
+  <h4>${P.futbol ? 7 : 6}. El importe</h4><p class="meta">Kelly fraccionado (${dec(P.kelly, 2)}) sobre tu banca: la parte que la hace crecer más rápido, reducida para aguantar los errores de la probabilidad. Mínimo ${eur(P.min_stake)}; si el Kelly fraccionado no llega pero el completo sí, se apuesta el mínimo.</p>
+  <h4>${P.futbol ? 8 : 7}. La evidencia</h4><ul>
     <li>En 5.478 partidos de fútbol europeo, Betfair predijo mejor que ocho casas tradicionales, y apostar en la casa cuando pagaba más que Betfair dio rentabilidad por encima de la media, a veces positiva (Franck, Verbeek y Nüesch, 2010, <i>International Journal of Forecasting</i>).</li>
     <li>Nuestro backtest de la NBA (nov–dic 2026, Ganador del partido): la regla batió a la cuota de cierre un +8,9 % de media en 19 apuestas (intervalo del 95 %: +3,7 % a +15,1 %). Poca muestra: tu registro la sigue validando.</li>
     ${P.futbol ? '<li>Nuestro backtest del fútbol: sin la oferta, la regla no gana al cierre; con el pago anticipado, sí, en las 8 ligas: +3,9 % de media en 700 apuestas con Betfair (2024-26) y +4,0 % en 3.696 con Pinnacle (2019-26). Toda la ventaja es la oferta: si bet365 la quita, no hay apuesta.</li>' : ''}
     <li>Las ineficiencias de las casas en fútbol aparecen en temporadas sueltas, pero no se repiten de forma sistemática por liga (Winkelmann et al., 2024, <i>Journal of Sports Economics</i>). Por eso cada regla se mide por temporada y con dos referencias antes de recomendarla.</li></ul>
-  <h4>${P.futbol ? 8 : 7}. Los riesgos</h4><ul>
+  <h4>${P.futbol ? 9 : 8}. Los riesgos</h4><ul>
     <li>Ganar a la larga no es ganar cada día: con cuotas de 2 a 3 se pierde la mitad de las veces o más.</li>
     <li>Las cuotas cambian. Si ${esc(BOOK)} ya no paga la mínima, no apuestes; si paga bastante más que en el informe, desconfía: suele ser una noticia que Betfair ya ha descontado.</li>
     <li>Las casas limitan las cuentas que ganan de forma sistemática (Kaunitz, Zhong y Kreiner, 2017).</li></ul>`;
@@ -842,7 +867,8 @@ _PAGE_COLS = ["id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "
               "ev_modelo", "veredicto", "categoria", "en_plan", "stake_plan", "en_explorar", "explorar_tipo",
               "linea_principal", "fuente", "casa_ref", "ref_fiable", "aviso", "contexto", "link", "nota", "score",
               "liquidacion", "fixture_id", "market_id", "outcome_id", "game_id", "deporte", "liga", "suma_ref",
-              "suma_casa", "cuotas_de", "nivel", "nivel_motivo", "forma_local", "forma_visitante"]
+              "suma_casa", "cuotas_de", "nivel", "nivel_motivo", "forma_local", "forma_visitante", "bf_dinero",
+              "bf_venta", "bf_dinero_venta"]
 
 # Lo que enseña la página: todas las cuotas que importan de cada partido, cada una con su veredicto. Del Ganador y de
 # la línea principal de hándicap y de puntos, los dos lados; de las líneas alternativas y los demás mercados de

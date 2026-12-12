@@ -311,6 +311,66 @@ En los dos deportes la probabilidad es la de Betfair Exchange sin margen y los f
 
 **Volumen esperado:** de 0 a 2 recomendadas de la NBA al día. En el fútbol, el backtest da unas 4 a la semana en las cinco grandes, pero con una sola toma de cuotas por jornada; con la toma de cada día pueden salir más, casi todas en fin de semana. Con las cuotas del 12/12 a las 11:06 UTC salen 6: Bucks @4,20 y cinco de fútbol (Leeds @3,80, Gladbach @3,00, Angers @3,90, Hoffenheim @3,90 y Werder @3,80). Todas las de fútbol son de no favoritos, como en el backtest.
 
+### Otras casas, el dinero y el volumen de apuestas (12 de diciembre de 2026)
+
+Una apuesta es buena si la cuota paga más de lo que vale el resultado: ventaja (EV) = probabilidad × cuota − 1. La cuota se ve; la probabilidad no. Todo lo que sigue sirve para estimarla mejor y para saber cuándo fiarse de ella.
+
+**Qué dice la literatura**
+
+- **Las bolsas y las casas «sharp» aciertan más que las blandas.** Betfair es más eficiente y tiene menos sesgos que las casas tradicionales (Smith, Paton y Vaughan Williams, 2006, *Economica*) y predijo mejor que ocho casas en 5.478 partidos de fútbol (Franck, Verbeek y Nüesch, 2010, *IJF*). El consenso de muchas casas sin margen también bate a las blandas: Kaunitz, Zhong y Kreiner (2017) ganaron dinero apostando cuando una casa pagaba más que la media del mercado, hasta que les limitaron las cuentas.
+- **El dinero importa.** Cuantos más apostadores hay detrás de un precio, más acierta (Brown y Yang, 2019, *IJF*, «wisdom of large and small crowds»). En Betfair, cuando se casan pocas apuestas, la diferencia entre comprar y vender se abre (Whelan, sobre los creadores y tomadores de precio en Betfair). La relación entre liquidez y eficiencia no es perfecta: hay ineficiencias en directo incluso en la Premier League (Angelini, De Angelis y Singleton).
+- **El porcentaje de apuestas del público no sirve.** Las casas no equilibran sus libros: ajustan el precio a los sesgos de los apostadores (Levitt, 2004, *Economic Journal*). En la NBA el público apuesta de más a favoritos y «más», pero ir contra él no gana más de lo normal (Paul y Weinbach, 2008, *IJSF*). El «movimiento inverso de la línea» (la cuota va contra el lado con más apuestas) no fue rentable en totales de fútbol americano universitario (Francisco y Moore, 2019). Lo que se vende como «dinero sharp» sin datos detrás no tiene respaldo.
+- **El movimiento de la cuota ya está en el cierre.** Del precio de apertura al de cierre hay momento y valor, pero el resultado deshace ese movimiento por completo y no cubre los costes: el cierre es eficiente (Moskowitz, 2021, *Journal of Finance*). Por eso se mide el CLV (la cuota frente al cierre) y no la tendencia.
+- **Diferencias entre casas.** Hay arbitrajes entre casas, pocos y pequeños (Vlastakis, Dotsis y Markellos, 2009). Las casas blandas siguen a Pinnacle con retraso: 1xBet en unos 6 minutos y bet365 en unos 67 en la Premier League (blog de OddsPapi, «Soft Book Lag»). La mayoría de diferencias que duran son el margen de cada casa, no precios viejos. Las casas que toman posición mueven sus cuotas hacia las de las sharp (Oikonomidis, tesis de Southampton).
+- **Quitar el margen.** El método de Shin es algo mejor que el proporcional (Štrumbelj, 2014, *IJF*), pero en una bolsa con poco margen la diferencia es mínima.
+- **Cuántas apuestas.** Con el CLV bastan unas 50–100 apuestas para saber si un método funciona; con el beneficio hacen falta cientos o miles (Buchdahl).
+
+**Lo que dicen nuestros datos: fútbol** (`python -m nbavalue futbol`, sección «Qué dicen las otras casas»; 8 ligas, 2019/20 a 2026/27, football-data.co.uk)
+
+*¿Qué casa acierta más?* Log loss de las probabilidades sin margen en los mismos 4.370 partidos (menos es mejor):
+
+| Fuente | Margen antes | Log loss antes del partido | Margen al cierre | Log loss al cierre |
+|---|---|---|---|---|
+| bet365 | 5,9 % | 0,9724 | 6,0 % | 0,9695 |
+| Betfair Exchange | 2,4 % | 0,9732 (igual que bet365) | 0,6 % | **0,9674** (la mejor) |
+| Pinnacle | 4,1 % | **0,9710** (mejor que bet365, IC −0,0022 a −0,0006) | 3,2 % | 0,9679 |
+| Media de unas 40 casas | 5,6 % | 0,9714 (mejor que bet365) | 5,4 % | 0,9685 |
+
+Días antes del partido, cuando la cuota se toma, Betfair tiene poco dinero (margen medio 2,4 %) y no acierta más que bet365; Pinnacle y la media sí. Al cierre, con todo el dinero dentro (margen 0,6 %), Betfair es la mejor.
+
+*¿Acierta menos Betfair cuando tiene poco dinero?* Su margen en el 1X2 (suma de 1/cuota − 1) mide lo separados que están comprar y vender:
+
+| Margen de Betfair | Partidos | Betfair menos Pinnacle (log loss) | La regla con la oferta, ventaja ≥ 3 % (CLV) |
+|---|---|---|---|
+| menos de 1 % | 2.594 | −0,0006 (igual) | +4,2 % (355 apuestas) |
+| 1–2 % | 1.196 | −0,0010 (igual) | +4,3 % (203) |
+| 2–4 % | 411 | −0,0021 (igual) | +3,4 % (85) |
+| 4 % o más | 169 | **+0,0779** (IC +0,0355 a +0,1203: mucho peor) | **+1,4 %** (IC −1,0 % a +3,8 %; 57) |
+
+*La regla partida por lo que dicen las demás casas* (Betfair ve ventaja ≥ 3 % con la oferta; 700 apuestas, CLV +3,9 %):
+
+| Grupo | Apuestas | CLV frente al cierre |
+|---|---|---|
+| Pinnacle también ve ≥ 3 % | 313 | **+5,0 %** (+3,9 % a +6,1 %) |
+| Pinnacle ve 0–3 % | 66 | +2,4 % |
+| Pinnacle no ve ventaja (−3 a 0 %) | 27 | +1,0 % (−2,5 % a +4,5 %) |
+| La media del mercado también ve ≥ 3 % | 596 | +4,2 % |
+| La media ve 0–3 % | 72 | +2,0 % |
+
+Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfair también ve ≥ 3 %, +4,9 %; si Betfair ve −3 a 0 %, +0,2 % (122 apuestas).
+
+- **Si bet365 paga lo que más paga el mercado** (su cuota es la máxima de unas 40 casas): +5,2 % (1.059 apuestas, IC +4,5 % a +5,8 %), frente a +3,5 % y +3,4 % cuando otra casa paga más (regla con Pinnacle). Con Betfair, +4,3 % frente a +3,1 % y +3,7 %.
+- **Que bet365 pague mucho más que la media no es mala señal:** el CLV sube con la diferencia (con Pinnacle: menos de 3 %, +2,7 %; 3–6 %, +4,3 %; 6–10 %, +6,1 %; 10 % o más, +11,3 % con 69 apuestas). Con tan pocas apuestas en el último tramo, el beneficio todavía es ruido (−19 %, IC −60 % a +22 %). Ojo: una cuota muy por encima del resto también puede ser un error que la casa anule (las condiciones de bet365 lo permiten con «errores evidentes»).
+- **Cuando las casas no se ponen de acuerdo** (cuota máxima un 10 % o más por encima de la media), el CLV es mayor (+6,4 %): hay más precios viejos.
+
+**Lo que dicen nuestros datos: NBA.** El historial gratuito de OddsPapi trae Pinnacle (también DraftKings, FanDuel, William Hill, Unibet, SBOBET y Singbet) para los partidos terminados. El workflow *cuotas* mide con él qué casa acierta más y si la regla de Betfair en el Ganador mejora cuando Pinnacle también ve ventaja (`reports/cuotas_otras_casas.md`). Con las 3 semanas que hay en la caché la muestra es pequeña; crece en cada ejecución.
+
+**Qué cambia en la app**
+
+- **Dinero en Betfair** (`BF_MAX_MARGIN` = 4 %): si el margen de Betfair en el mercado es del 4 % o más, su precio no basta para recomendar. En el fútbol, la apuesta queda de prueba; en la NBA (por analogía, sin estudio propio aún), «No apostar». OddsPapi da con cada precio de Betfair su libro de órdenes: la página enseña cuánto se puede apostar a favor a la mejor cuota y cuánto en contra, y el registro de señales guarda el margen y el dinero de cada señal para medir más adelante si el CLV depende de ellos.
+- **Otras casas:** las recomendadas y las de prueba recuerdan mirarlas en un comparador: es mejor si bet365 es la que más paga y si Pinnacle también ve ventaja.
+- **Lo que no se usa:** el porcentaje de apuestas del público (no hay datos gratis y no sirve), el movimiento de la cuota como señal (ya está en el cierre; se mide con el CLV) y las cuotas de otras casas en directo. Cada casa más cuesta 1 petición por informe: Pinnacle en la NBA y en el fútbol serían unas 3 al día, unas 90 al mes, y el plan gratuito (250) ya va justo con la NBA y el fútbol.
+
 ## 2. Plan
 
 ### Configuración (en `.github/workflows/daily.yml`)

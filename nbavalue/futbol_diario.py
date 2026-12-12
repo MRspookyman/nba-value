@@ -19,6 +19,7 @@ señales mide su CLV.
 docs/futbol.json: {"generado": ISO UTC de la última petición, "casa", "referencia",
                    "partidos": [{fixture_id, torneo, liga, inicio_utc, p1, p2, local, visitante, enlace, visto,
                                  casa: {outcomeId: cuota}, ref: {outcomeId: cuota},
+                                 bolsa: {outcomeId: {bf_dinero, bf_venta, bf_dinero_venta}} (libro de Betfair),
                                  forma_local, forma_visitante (de ESPN, si la da)}, ...]}  # uno por línea
 """
 
@@ -35,7 +36,7 @@ import requests
 from .futbol import ESPN, _rows, leads, name_score, parse_goals
 from .oddspapi import OddsPapiError
 from .probability import devig, expected_value, kelly
-from .value import BOOK_MAX_OVERROUND, LOCAL_TZ, REF_MAX_OVERROUND, market_prices, pick_id
+from .value import BOOK_MAX_OVERROUND, LOCAL_TZ, REF_MAX_OVERROUND, exchange_depth, market_prices, pick_id
 
 FILE = "futbol.json"
 MARKET = "101"                                 # «Full Time Result» de OddsPapi: el 1X2 a 90 minutos
@@ -216,6 +217,16 @@ def _prices(f: dict, slug: str) -> dict[str, float] | None:
     return prices if set(prices) == set(SIDES) else None
 
 
+def _depth(f: dict, slug: str) -> dict[str, dict]:
+    """Dinero de la bolsa en el 1X2 de un partido: {outcomeId: exchange_depth} de los resultados con libro."""
+    market = ((((f.get("bookmakerOdds") or {}).get(slug) or {}).get("markets") or {}).get(MARKET) or {})
+    out = {}
+    for oid, oc in (market.get("outcomes") or {}).items():
+        if d := exchange_depth((oc.get("players") or {}).get("0")):
+            out[str(oid)] = d
+    return out
+
+
 def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, now: pd.Timestamp,
           until: pd.Timestamp) -> int:
     """Añade o actualiza en `snap` los partidos por empezar (hasta `until`) con las cuotas 1X2 de las dos casas, y
@@ -237,7 +248,7 @@ def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, no
                       "inicio_utc": _iso(start), "p1": f["participant1Id"], "p2": f["participant2Id"],
                       "local": f.get("participant1Name") or "", "visitante": f.get("participant2Name") or "",
                       "enlace": ((f.get("bookmakerOdds") or {}).get(bet) or {}).get("fixturePath") or "",
-                      "visto": _iso(now), "casa": b, "ref": x}
+                      "visto": _iso(now), "casa": b, "ref": x, "bolsa": _depth(ex.get(fid) or {}, ref)}
         n += 1
     snap["partidos"] = [f for f in by_id.values() if pd.Timestamp(f["inicio_utc"]) >= now - WINDOW]
     snap.update(generado=_iso(now), casa=bet, referencia=ref)
@@ -298,8 +309,9 @@ def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, r
 def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: float,
          kelly_fraction: float) -> pd.DataFrame:
     """Las cuotas 1X2 de los partidos que empiezan en las próximas `hours` horas, de las pedidas hoy, con las columnas
-    de `value.evaluate` (más `deporte`, `liga`, `suma_ref`, `suma_casa`, `cuotas_de` y la forma de ESPN, `forma_local`
-    y `forma_visitante`). La probabilidad es la de Betfair sin margen; `p_extra`, lo que añade el pago anticipado al 1
+    de `value.evaluate` (más `deporte`, `liga`, `suma_ref`, `suma_casa`, `cuotas_de`, la forma de ESPN, `forma_local`
+    y `forma_visitante`, y el dinero de Betfair, `bf_dinero`, `bf_venta` y `bf_dinero_venta`, si OddsPapi da el
+    libro de órdenes). La probabilidad es la de Betfair sin margen; `p_extra`, lo que añade el pago anticipado al 1
     y al 2 (si `offer`)."""
     gen = snap.get("generado")
     if not gen or _utc_day(gen) != _utc_day(now):
@@ -344,6 +356,7 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
                 "inicio_utc": start.isoformat(), "liquidacion": json.dumps(info), "deporte": "futbol",
                 "liga": f.get("liga") or "", "cuotas_de": gen, "forma_local": f.get("forma_local") or "",
                 "forma_visitante": f.get("forma_visitante") or "",
+                **((f.get("bolsa") or {}).get(oid) or {}),
             })
     return pd.DataFrame(out)
 

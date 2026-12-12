@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .selection import EXPLORE_MIN_EV, Rules, _info, signal_type
+from .selection import EXPLORE_MIN_EV, Rules, _info, bf_margin, signal_type
 
 FILE = "senales.json"
 KEEP_DAYS = 120          # se borran las señales de partidos de hace más de 4 meses
@@ -94,6 +94,11 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
         for col in ("p_push", "p_extra"):
             if (v := _num(r.get(col))) > 0:
                 e[col] = v
+        # Dinero en Betfair cuando salió la señal, para medir más adelante si el CLV depende de él
+        if (m := bf_margin(r)) is not None:
+            e["bf_margen"] = round(m, 4)
+        if (v := _num(r.get("bf_dinero"), 2)) > 0:
+            e["bf_dinero"] = v
         log["senales"].append(e)
         by_key[key] = e
         new += 1

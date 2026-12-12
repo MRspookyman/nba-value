@@ -46,7 +46,7 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
   - **Recomendadas:**
     - **NBA:** Ganador del partido, con Betfair sin margen viendo una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);
     - **fútbol:** el 1 o el 2 del resultado final con una ventaja ≥ `MIN_EV` contando el «Pago anticipado» de bet365, con cuota de 2,50 o más, en la Premier League, LaLiga, la Bundesliga o la Ligue 1 (las ligas donde la regla gana al cierre con claridad, `FOOTBALL_LEAGUES`);
-    - en los dos, Betfair y bet365 sin margen a menos de 12 puntos y cuota entre 1,30 y `MAX_ODDS`.
+    - en los dos, Betfair y bet365 sin margen a menos de 12 puntos, cuota entre 1,30 y `MAX_ODDS` y dinero en Betfair: el margen del mercado en la bolsa (suma de 1/cuota − 1) por debajo del 4 % (`BF_MAX_MARGIN`). Con más margen hay poco dinero y su precio es menos fiable: en el fútbol la apuesta queda de prueba; en la NBA, «No apostar».
 
     Cada una enseña la cuota (y la mínima para apostar), el importe para tu banca y lo que ganarías. «Cómo se ha analizado» trae la regla punto por punto, el cálculo paso a paso (cuotas de Betfair → probabilidad sin margen → oferta → ventaja → Kelly → importe → cuota mínima), en qué se basa y la ficha del partido. «Recomendada» quiere decir que deja beneficio a la larga, no que gane esa noche.
   - **De prueba:** apuestas con el importe mínimo (sin Kelly) para medir dónde más funciona la lógica de las recomendadas. Son las señales (Betfair sin margen frente a bet365, con los mismos filtros de seguridad) que aún no tienen pruebas:
@@ -59,9 +59,10 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
   - **Todas las cuotas,** por partido: el Ganador y la línea principal de hándicap y de puntos (los dos lados), y hasta 4 líneas alternativas o de un equipo donde alguien ve valor. El fútbol va en su propia sección, por liga, con los tres resultados de cada partido. Cada una lleva su nivel y, en el análisis, el veredicto que lo explica: cumple la regla, de prueba, sin validar (Betfair ve valor fuera del Ganador, el hándicap y los puntos del partido), descartada (falla un filtro), poca ventaja (menos de `MIN_EV`), solo el modelo o sin valor.
   - **Ficha del partido:**
     - **NBA:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas;
-    - **fútbol:** las tres cuotas del 1X2 de bet365 frente a Betfair, con la probabilidad de cobrar (con el pago anticipado) y la ventaja de cada una; el margen de cada casa; la forma de cada equipo según ESPN (si la da); el resultado de la regla en esa liga en el backtest.
+    - **fútbol:** las tres cuotas del 1X2 de bet365 frente a Betfair, con la probabilidad de cobrar (con el pago anticipado) y la ventaja de cada una; el margen de cada casa y el dinero de Betfair a la mejor cuota; la forma de cada equipo según ESPN (si la da); el resultado de la regla en esa liga en el backtest.
 
     Es contexto, no señal: en los estudios de la NBA y del fútbol ninguno de estos factores gana a la cuota de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
+  - **Dinero y otras casas** (en «La regla, punto por punto»): el margen de Betfair en ese mercado y, si OddsPapi da el libro de órdenes, cuánto se puede apostar a favor a la mejor cuota y cuánto en contra. Las recomendadas y las de prueba recuerdan mirar en un comparador si bet365 es la que más paga y si Pinnacle también ve ventaja: en el estudio de fútbol eso sube el CLV (ver [ESTUDIO.md](ESTUDIO.md), «Otras casas, el dinero y el volumen»).
   - **Avisos:**
     - cuotas de más de 3 h, con un enlace para lanzar una ejecución nueva;
     - partidos ya empezados;
@@ -76,6 +77,7 @@ Para saber qué funciona no hace falta apostarlo todo: basta con apuntar cada se
 
 - **apunta** las cuotas de bet365 de partidos que aún no han empezado donde Betfair sin margen ve al menos un 1 % de ventaja (Ganador, hándicap y puntos totales del partido, y el 1X2 del fútbol) y que pasan los filtros de seguridad de las ganadoras, se propongan o no. Vale la primera vez que la vio la página; si se vuelve a ver, se guarda aparte la última cuota;
 - **mide el CLV** cuando el partido ya tiene cuotas de cierre en `resultados.json`: la cuota frente a la probabilidad de cierre sin margen de bet365 (con el empate exacto y la oferta +20, como el EV). Sin cierre en 5 días, queda sin medir; a los 120 días, se borra;
+- **guarda el dinero de Betfair** cuando salió la señal (`bf_margen`, el margen del mercado en la bolsa, y `bf_dinero`, lo que se podía apostar a la mejor cuota), para medir más adelante si el CLV depende de él;
 - **resume** por tipo (Ganador, línea principal, alternativas, fútbol) y tramo de ventaja (desde `MIN_EV` o de 1 % a `MIN_EV`): CLV medio e intervalo del 95 %. Cada partido y mercado cuenta una vez, porque sus líneas se mueven juntas. Un tipo **funciona** con 50 partidos o más y todo el intervalo por encima de 0 (entonces se puede pasar a ganadora) y **no funciona** con 20 o más y todo el intervalo por debajo.
 
 El resumen sale en la página («Qué funciona»). El tramo «Ganador desde `MIN_EV`» es la regla de las ganadoras: el registro la sigue validando con todas sus señales, no solo con las que apuestas. El archivo lleva una señal por línea para que los cambios se lean bien en git; no tiene datos personales.
@@ -205,7 +207,8 @@ bet365.es paga la apuesta sencilla pre-partido al **ganador** si el equipo llega
    - Cada prop muestra la media del jugador, la de sus últimos 5 partidos, sus minutos y lo que concede el rival (con su puesto en la liga).
 4. **Referencia**: las casas de `REF_BOOKMAKER` (por defecto solo Betfair Exchange, la única con CLV positivo en el backtest). Para cada selección se usa la primera que tenga un precio fiable. Sus cuotas sin margen (método multiplicativo) son la probabilidad de mercado, que ya incluye lesiones y alineaciones que el modelo no ve. Se descartan los mercados cuya suma de probabilidades supera 1,06: en las bolsas son órdenes de relleno (1.01 en ambos lados) sin liquidez.
 
-   - Pinnacle no cotiza la NBA en OddsPapi.
+   - Pinnacle: OddsPapi da gratis su historial de los partidos terminados de la NBA (lo usa el estudio `backtest-cuotas`). Para el informe, cada casa más cuesta 1 petición por ejecución y no cabe en el plan gratuito (ver «Presupuesto de peticiones»).
+   - **Dinero en Betfair:** OddsPapi da con cada precio de Betfair su libro de órdenes (`exchangeMeta`): la mejor cuota a favor y en contra y el dinero de cada una. Se guarda en `bf_dinero`, `bf_venta` y `bf_dinero_venta` y sale en la página. El margen de Betfair en el mercado decide si su precio es fiable (`BF_MAX_MARGIN`).
    - **Kalshi y Polymarket** (opcionales) tienen poca liquidez: solo se usan si su probabilidad coincide (±3 puntos) con la de bet365 sin margen en esa misma línea, y nunca pasan de nota C.
    - En la práctica Betfair solo tiene precio fiable en el ganador del partido.
    - En props y mercados por cuarto se usan las cuotas de la propia bet365 sin margen para moderar al modelo (`fuente = modelo+casa`). Así un modelo desviado no genera EVs absurdos.
@@ -244,7 +247,9 @@ página de la ejecución y el detalle por partido se descarga como artefacto.
 
 ## Backtest con cuotas reales
 
-`python -m nbavalue backtest-cuotas` descarga gratis (`/v4/historical-odds`, sin gastar cuota) el historial de bet365 y Betfair de cada partido terminado. Solo `/v4/fixtures` gasta 1 petición. El historial se guarda en `data/historical/` y cada ejecución solo descarga los partidos nuevos, a unos 11 s por partido.
+`python -m nbavalue backtest-cuotas` descarga gratis (`/v4/historical-odds`, sin gastar cuota) el historial de bet365, Pinnacle y Betfair de cada partido terminado: bet365 y Pinnacle en una llamada y el Ganador de Betfair en otra. Solo `/v4/fixtures` gasta 1 petición; con `--solo-cache` usa los partidos terminados que ya están en la caché del informe diario (sus últimas 3 semanas) y no gasta ninguna. El historial se guarda en `data/historical/` y cada ejecución solo descarga los partidos nuevos (y añade Pinnacle a los que no lo tengan), a unos 11 s por partido.
+
+En la nube corre el workflow *cuotas* (a mano o al cambiar `nbavalue/backtest_cuotas.py`): usa `--solo-cache`, lleva `MONTHLY_REQUEST_BUDGET=0` para que ninguna llamada de pago pueda pasar y guarda el historial en su propia caché, así que la muestra crece en cada ejecución. Además de lo de abajo, escribe `reports/cuotas_otras_casas.md` («qué dicen las otras casas»): el log loss de bet365, Pinnacle y Betfair en la línea principal, la regla de Betfair en el Ganador partida por lo que dice Pinnacle en el mismo momento y la regla con Pinnacle de referencia en cada mercado.
 
 A diferencia de `backtest`, que usa las líneas de cierre de ESPN, este compara con los precios reales de bet365 a la hora del informe (`--decision-hours`, por defecto 7 h antes del inicio). Mide dos cosas:
 
@@ -285,7 +290,7 @@ Con `FUTBOL=1` (activado en el workflow), el informe añade el resultado final (
 - **Ventaja:** la lógica de las ganadoras con los tres resultados. Betfair sin margen (1, X y 2) frente a la cuota de bet365, más el **pago anticipado** de bet365: si tu equipo se pone dos goles por delante, la apuesta se paga como ganada aunque luego no gane. Esa probabilidad sale del estudio: entre un 1,2 % y un 2,2 % según la probabilidad de ganar.
 - **Nivel** (`selection.football_rule`), con al menos `MIN_EV` y los filtros de seguridad (cuota entre 1,30 y `MAX_ODDS`; Betfair y bet365 sin margen a menos de 12 puntos):
   - **Recomendada** en la Premier League, LaLiga, la Bundesliga y la Ligue 1 con cuota de 2,50 o más. En el backtest la regla con la oferta gana al cierre en las cuatro con las dos referencias (Betfair 2024-26 y Pinnacle 2019-26), con el intervalo del 95 % por encima de 0;
-  - **De prueba** en la Serie A (gana menos al cierre y no todas las temporadas) y con cuota por debajo de 2,50 (casi sin casos en el backtest). Como mucho 4 por informe, una por partido, con el importe mínimo;
+  - **De prueba** en la Serie A (gana menos al cierre y no todas las temporadas), con cuota por debajo de 2,50 (casi sin casos en el backtest) y cuando Betfair tiene poco dinero en el partido (margen del 1X2 en la bolsa del 4 % o más: en el estudio, ahí Betfair acierta mucho menos que Pinnacle y la regla casi no gana al cierre). Como mucho 4 por informe, una por partido, con el importe mínimo;
   - **El empate** no tiene oferta y bet365 le cobra 5–6 puntos de margen: casi siempre «No apostar»;
   - de un 1 % a `MIN_EV`, solo se apunta en el registro de señales.
 - **Contexto:** jugar en casa o fuera, la forma, el puesto en la tabla y el momento de la temporada no cambian el nivel. En el estudio ya están en la cuota de cierre y la regla gana igual en todos los grupos. La ficha enseña la forma de ESPN como contexto.
@@ -307,6 +312,8 @@ En la nube corre el workflow *futbol*:
 - se lanza a mano o al cambiar `nbavalue/futbol.py`;
 - el sondeo solo se hace si se pide al lanzarlo o si el commit lleva `[oddspapi]`;
 - el informe sale en la página de la ejecución y en el artefacto «futbol».
+
+El informe también mide **qué dicen las otras casas** («Qué dicen las otras casas»): qué fuente acierta más antes del partido y al cierre (bet365, Betfair, Pinnacle y la media de unas 40 casas), si Betfair acierta menos cuando tiene poco dinero (por tramos de su margen) y la regla con la oferta partida por si Pinnacle y la media también ven ventaja, por si bet365 da la cuota máxima del mercado, por lo que se aleja de la media y por la dispersión entre casas.
 
 Las conclusiones están en [ESTUDIO.md](ESTUDIO.md). Con ellas el fútbol entra en el informe diario: recomendada en cuatro ligas y de prueba en la Serie A y por debajo de 2,50 (ver «Fútbol en el informe diario»). El informe también parte la regla por liga y temporada y por contexto (casa o fuera, cuota, forma, puesto, descanso y momento de la temporada), y mide si el cierre ya incluye cada factor.
 

@@ -53,6 +53,13 @@ FOOTBALL_LEAGUES = {
     "Serie A": {"betfair": 0.016, "pinnacle": 0.025, "fuerte": False},
 }
 FOOTBALL_MIN_ODDS = 2.50  # por debajo, con Betfair el CLV es ≈ 0 (20 casos en el backtest): no pasa de prueba
+# Dinero en Betfair: el margen del mercado en la bolsa (suma de 1/cuota − 1) mide lo separados que están los precios de
+# compra y venta; cuanto menos dinero, más margen. En el estudio de fútbol (4.370 partidos), con un margen de 4 % o más
+# Betfair acierta mucho menos que Pinnacle (log loss +0,078, IC +0,036 a +0,120) y la regla apenas gana al cierre
+# (+1,4 %, IC −1,0 % a +3,8 %, 57 apuestas); con menos, acierta como Pinnacle y la regla gana +3,4 % a +4,3 %. Con ese
+# margen la apuesta no pasa de prueba (fútbol) ni es «aceptable». En la NBA se aplica igual a los mercados de dos
+# resultados, por analogía (el historial gratuito de Betfair solo trae el Ganador y sin libro de órdenes).
+BF_MAX_MARGIN = 0.04
 
 # Nivel que ve el usuario, la misma escala en los dos deportes (los criterios de cada uno, en `level`):
 # recomendada = cumple la regla validada (ganadora); prueba = apuesta de medida con el mínimo (explorar);
@@ -123,9 +130,34 @@ def in_league(name) -> str:
     return f"en {name}" if name.startswith("La") else f"en la {name}"
 
 
+def bf_margin(row: pd.Series) -> float | None:
+    """Margen del mercado en Betfair (suma de 1/cuota − 1): el 1X2 del fútbol (`suma_ref`) o un mercado de dos
+    resultados (`cuota_ref` y `cuota_ref_otra`); None si no se sabe."""
+    s = row.get("suma_ref")
+    if s is not None and pd.notna(s) and float(s) > 0:
+        return float(s) - 1
+    a, b = row.get("cuota_ref"), row.get("cuota_ref_otra")
+    if a is not None and b is not None and pd.notna(a) and pd.notna(b) and float(a) > 1 and float(b) > 1:
+        return 1 / float(a) + 1 / float(b) - 1
+    return None
+
+
+def thin_betfair(row: pd.Series) -> float | None:
+    """El margen de Betfair si es de BF_MAX_MARGIN o más (poco dinero en la bolsa: su precio es menos fiable)."""
+    m = bf_margin(row)
+    return m if m is not None and m >= BF_MAX_MARGIN - 1e-9 else None
+
+
+def _thin_text(m: float) -> str:
+    return (f"Betfair cobra un {m:.1%} de margen en este mercado: hay poco dinero y su precio es menos fiable (en el "
+            f"estudio de fútbol, con un {BF_MAX_MARGIN:.0%} o más acierta mucho menos que Pinnacle y la regla apenas "
+            "gana al cierre)")
+
+
 def football_rule(row: pd.Series) -> tuple[bool, str]:
     """(cumple, por qué): el 1X2 del fútbol es ganadora con el pago anticipado, en una liga «fuerte» de
-    FOOTBALL_LEAGUES y con cuota de FOOTBALL_MIN_ODDS o más (el resto de filtros, como en la NBA, en `assess`)."""
+    FOOTBALL_LEAGUES, con cuota de FOOTBALL_MIN_ODDS o más y con dinero en Betfair (margen menor que BF_MAX_MARGIN; el
+    resto de filtros, como en la NBA, en `assess`)."""
     name = str(row.get("liga") or "")
     lg = FOOTBALL_LEAGUES.get(name)
     where = f"Fútbol, {name}" if name else "Fútbol"
@@ -143,6 +175,8 @@ def football_rule(row: pd.Series) -> tuple[bool, str]:
     if float(row["cuota"]) < FOOTBALL_MIN_ODDS:
         return False, (f"{where}: con cuota por debajo de {FOOTBALL_MIN_ODDS:.2f} el backtest casi no tiene casos y "
                        "con Betfair el CLV sale ≈ 0; se mide con el mínimo")
+    if (m := thin_betfair(row)) is not None:
+        return False, f"{where}: {_thin_text(m)}; se mide con el mínimo"
     return True, f"{where}: en el backtest la regla con el pago anticipado gana al cierre en esta liga ({clv})"
 
 
@@ -224,6 +258,9 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         rule_ok = False
         cons.append("Mercado sin validar: la ventaja de Betfair solo se ha medido en el Ganador del partido; en "
                     "hándicaps, totales y líneas alternativas Betfair tiene poco dinero. Como mucho nota C")
+    elif sharp_reference(row) and (m := thin_betfair(row)) is not None:
+        rule_ok = False
+        cons.append(_thin_text(m) + ". Como mucho nota C")
 
     pm, pr, pc = row.get("p_modelo"), row.get("p_ref"), row.get("p_casa")
     if src in ("modelo+ref", "ref") and pd.notna(pr):
@@ -376,6 +413,8 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
         if not validated_market(row) and not is_football(row):
             return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
                                    "(solo vale en el Ganador)")
+        if (m := thin_betfair(row)) is not None:
+            return "descartada", f"Betfair ve {ev_m:+.1%}, pero con poco dinero detrás (margen {m:.1%}): no es fiable"
         return "descartada", f"Betfair ve {ev_m:+.1%}, pero falla un filtro de seguridad (cuota o discrepancia)"
     if ev_m is not None and ev_m > 0:
         return "poca_ventaja", f"El mercado ve {ev_m:+.1%}, menos del mínimo del {rules.min_ev:.0%}: el ruido se lo come"
@@ -390,8 +429,8 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
 def level(row: pd.Series, verdict_name: str, rules: Rules) -> tuple[str, str]:
     """(nivel de LEVELS, por qué en una frase). Recomendada = ganadora y prueba = explorar. Del resto, «aceptable» si
     Betfair da precio en un mercado donde mueve dinero (el Ganador, el 1X2 del fútbol o la línea principal de hándicap
-    y puntos), la apuesta pasa los filtros de seguridad y, según Betfair, pierde como mucho FAIR_EV por euro; si no,
-    «no_apostar». Las lesiones, el factor campo, el descanso y la forma no cambian el nivel: el precio de Betfair ya
+    y puntos, con un margen en la bolsa menor que BF_MAX_MARGIN), la apuesta pasa los filtros de seguridad y, según
+    Betfair, pierde como mucho FAIR_EV por euro; si no, «no_apostar». Las lesiones, el factor campo, el descanso y la forma no cambian el nivel: el precio de Betfair ya
     los recoge (en los estudios de la NBA y del fútbol el cierre los incluye) y la página los enseña como contexto."""
     if verdict_name == "ganadora":
         return "recomendada", "Cumple la regla validada: a la larga deja beneficio"
@@ -405,6 +444,9 @@ def level(row: pd.Series, verdict_name: str, rules: Rules) -> tuple[str, str]:
             and bool(row.get("linea_principal")))
     if not (validated_market(row) or (is_football(row) and info.get("kind") == "1x2") or main):
         return "no_apostar", "Mercado donde Betfair mueve poco dinero: su precio no dice si la cuota es justa"
+    if (m := thin_betfair(row)) is not None:
+        return "no_apostar", (f"Betfair tiene poco dinero en este mercado (margen {m:.1%}): su precio no dice si la "
+                              "cuota es justa")
     price = float(row["cuota"])
     if not rules.min_odds <= price <= rules.max_odds:
         return "no_apostar", f"Cuota {price:.2f} fuera del rango {rules.min_odds:.2f}–{rules.max_odds:.0f}"
