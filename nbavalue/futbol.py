@@ -664,7 +664,7 @@ CONTEXT_GROUPS = (
                                          ["arriba (primer cuarto)", "en medio", "abajo (último cuarto)"]), None),
     ("Descanso (días desde su partido de liga anterior, apostado − rival)",
      lambda c: _bins(c["descanso_sel"] - c["descanso_rival"], [-99, -2, 3, 99],
-                     ["2+ días menos", "parecido", "3+ días más"]), None),
+                     ["3+ días menos", "parecido", "3+ días más"]), None),
     ("Momento de la temporada", lambda c: _month_stage(c["fecha"]), None),
 )
 

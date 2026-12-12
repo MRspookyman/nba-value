@@ -39,6 +39,28 @@ MAX_EXPLORE = 4  # apuestas de prueba de la NBA al día como mucho
 MAX_EXPLORE_FUTBOL = 4  # y de fútbol, aparte
 MAIN_KINDS = ("spread", "total")
 
+# Fútbol por liga (estudio de fútbol, ESTUDIO.md): CLV al cierre de la regla con el pago anticipado (ventaja ≥ 3 %)
+# con Betfair (2024/25 a 2026/27) y con Pinnacle (2019/20 a 2025/26). «fuerte»: con las dos referencias el intervalo
+# del 95 % queda por encima de 0 y ninguna temporada sale negativa; ahí la regla es ganadora. En la Serie A también
+# gana al cierre, pero menos, con Betfair el intervalo toca el 0 y con Pinnacle la última temporada sale negativa: se
+# queda en prueba. El factor campo, la forma, la tabla y el momento de la temporada ya están en el cierre (residuo ≈ 0)
+# y no cambian el CLV de la regla: son contexto, no filtro.
+FOOTBALL_LEAGUES = {
+    "Premier League": {"betfair": 0.051, "pinnacle": 0.039, "fuerte": True},
+    "LaLiga": {"betfair": 0.029, "pinnacle": 0.026, "fuerte": True},
+    "Bundesliga": {"betfair": 0.039, "pinnacle": 0.048, "fuerte": True},
+    "Ligue 1": {"betfair": 0.043, "pinnacle": 0.039, "fuerte": True},
+    "Serie A": {"betfair": 0.016, "pinnacle": 0.025, "fuerte": False},
+}
+FOOTBALL_MIN_ODDS = 2.50  # por debajo, con Betfair el CLV es ≈ 0 (20 casos en el backtest): no pasa de prueba
+
+# Nivel que ve el usuario, la misma escala en los dos deportes (los criterios de cada uno, en `level`):
+# recomendada = cumple la regla validada (ganadora); prueba = apuesta de medida con el mínimo (explorar);
+# aceptable = precio justo según Betfair, sin ventaja demostrada: si se apuesta por gusto, es lo menos malo;
+# no_apostar = el resto (bet365 cobra de más, falta el precio de Betfair o falla un filtro de seguridad).
+LEVELS = ("recomendada", "prueba", "aceptable", "no_apostar")
+FAIR_EV = -0.02  # «aceptable»: según Betfair, a la larga se pierden como mucho 2 céntimos por euro
+
 
 @dataclass(frozen=True)
 class Rules:
@@ -91,6 +113,37 @@ def main_lines(df: pd.DataFrame) -> pd.Series:
         best = dist.groupby(dist.index.str.rsplit("|", n=1).str[0].to_numpy()).idxmin()
         main |= sel & key.isin(set(best))
     return main.astype(bool)
+
+
+def in_league(name) -> str:
+    """«en la Premier League», «en la Serie A»; «en LaLiga» (el nombre ya lleva el artículo)."""
+    name = str(name or "").strip()
+    if not name:
+        return "en la liga"
+    return f"en {name}" if name.startswith("La") else f"en la {name}"
+
+
+def football_rule(row: pd.Series) -> tuple[bool, str]:
+    """(cumple, por qué): el 1X2 del fútbol es ganadora con el pago anticipado, en una liga «fuerte» de
+    FOOTBALL_LEAGUES y con cuota de FOOTBALL_MIN_ODDS o más (el resto de filtros, como en la NBA, en `assess`)."""
+    name = str(row.get("liga") or "")
+    lg = FOOTBALL_LEAGUES.get(name)
+    where = f"Fútbol, {name}" if name else "Fútbol"
+    if _info(row).get("kind") != "1x2":
+        return False, f"{where}: solo se ha probado el resultado final (1X2)"
+    if float(row.get("p_extra") or 0.0) <= 0:
+        return False, (f"{where}: sin el pago anticipado de bet365 la regla no gana (en el backtest, la cuota sale "
+                       "un 4 % peor que el cierre)")
+    if lg is None:
+        return False, f"{where}: liga sin backtest"
+    clv = f"CLV {lg['betfair']:+.1%} con Betfair (2024-26) y {lg['pinnacle']:+.1%} con Pinnacle (2019-26)"
+    if not lg["fuerte"]:
+        return False, (f"{where}: en el backtest la regla con el pago anticipado gana al cierre menos que en las "
+                       f"otras ligas ({clv}) y no todas las temporadas; se mide con el mínimo")
+    if float(row["cuota"]) < FOOTBALL_MIN_ODDS:
+        return False, (f"{where}: con cuota por debajo de {FOOTBALL_MIN_ODDS:.2f} el backtest casi no tiene casos y "
+                       "con Betfair el CLV sale ≈ 0; se mide con el mínimo")
+    return True, f"{where}: en el backtest la regla con el pago anticipado gana al cierre en esta liga ({clv})"
 
 
 def sharp_reference(row: pd.Series) -> bool:
@@ -161,9 +214,12 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         fatal = True
 
     if is_football(row):
-        rule_ok = False
-        cons.append("Fútbol: la regla con el pago anticipado de bet365 se ha probado en el backtest (8 ligas, "
-                    "2024-2026), aún no con apuestas reales; se mide con el mínimo. Como mucho nota C")
+        ok, why = football_rule(row)
+        if ok:
+            pros.append(why)
+        else:
+            rule_ok = False
+            cons.append(why + ". Como mucho nota C")
     elif not validated_market(row):
         rule_ok = False
         cons.append("Mercado sin validar: la ventaja de Betfair solo se ha medido en el Ganador del partido; en "
@@ -306,10 +362,16 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
         push, extra = float(row.get("p_push") or 0.0), float(row.get("p_extra") or 0.0)
         ev_model = expected_value(float(pm) + extra, push, float(row["cuota"]))
     if grade in ("A", "B"):
+        if is_football(row) and ev_m is not None:
+            return "ganadora", (f"Betfair ve una ventaja de {ev_m:+.1%} contando el pago anticipado, "
+                                f"{in_league(row.get('liga'))}: cumple la regla del backtest")
         return "ganadora", (f"Betfair ve una ventaja de {ev_m:+.1%} en el Ganador: cumple la regla validada"
                             if ev_m is not None else "Cumple la regla validada")
     if (kind := explore_type(row, rules)) is not None:
-        return "explorar", _EXPLORE_REASON[kind].format(ev=f"{ev_m:+.1%}", min=f"{rules.min_ev:.0%}")
+        reason = _EXPLORE_REASON[kind].format(ev=f"{ev_m:+.1%}", min=f"{rules.min_ev:.0%}")
+        if kind == FOOTBALL:
+            reason += f". Por qué no es ganadora: {football_rule(row)[1].split(': ', 1)[-1]}"
+        return "explorar", reason
     if sharp and ev_m is not None and ev_m >= rules.min_ev:
         if not validated_market(row) and not is_football(row):
             return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
@@ -323,6 +385,36 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
                                + ". En el backtest, eso pierde")
     return "sin_valor", ("El mercado no ve ventaja" + (f" ({ev_m:+.1%})" if ev_m is not None else "")
                          + ": bet365 paga menos de lo que vale")
+
+
+def level(row: pd.Series, verdict_name: str, rules: Rules) -> tuple[str, str]:
+    """(nivel de LEVELS, por qué en una frase). Recomendada = ganadora y prueba = explorar. Del resto, «aceptable» si
+    Betfair da precio en un mercado donde mueve dinero (el Ganador, el 1X2 del fútbol o la línea principal de hándicap
+    y puntos), la apuesta pasa los filtros de seguridad y, según Betfair, pierde como mucho FAIR_EV por euro; si no,
+    «no_apostar». Las lesiones, el factor campo, el descanso y la forma no cambian el nivel: el precio de Betfair ya
+    los recoge (en los estudios de la NBA y del fútbol el cierre los incluye) y la página los enseña como contexto."""
+    if verdict_name == "ganadora":
+        return "recomendada", "Cumple la regla validada: a la larga deja beneficio"
+    if verdict_name == "explorar":
+        return "prueba", "Apuesta de medida con el mínimo: aún no se sabe si este tipo gana a la larga"
+    ev_m = market_ev(row)
+    if ev_m is None or not sharp_reference(row):
+        return "no_apostar", "Sin precio de Betfair no se puede saber si la cuota es buena"
+    info = _info(row)
+    main = (info.get("kind") in MAIN_KINDS and info.get("period", "game") == "game"
+            and bool(row.get("linea_principal")))
+    if not (validated_market(row) or (is_football(row) and info.get("kind") == "1x2") or main):
+        return "no_apostar", "Mercado donde Betfair mueve poco dinero: su precio no dice si la cuota es justa"
+    price = float(row["cuota"])
+    if not rules.min_odds <= price <= rules.max_odds:
+        return "no_apostar", f"Cuota {price:.2f} fuera del rango {rules.min_odds:.2f}–{rules.max_odds:.0f}"
+    pc = row.get("p_casa")
+    if pc is not None and pd.notna(pc) and abs(float(row["p_ref"]) - float(pc)) > rules.max_gap:
+        return "no_apostar", "Betfair y bet365 sin margen discrepan demasiado: precio erróneo o noticia"
+    if ev_m < FAIR_EV:
+        return "no_apostar", f"Según Betfair pierde {-ev_m:.1%} por euro a la larga: bet365 cobra demasiado margen"
+    return "aceptable", (f"Precio justo según Betfair ({ev_m:+.1%}): sin ventaja demostrada; si apuestas por gusto, "
+                         "es de lo menos malo")
 
 
 def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
@@ -339,6 +431,9 @@ def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
     out["ev_mercado"] = [market_ev(r) for _, r in out.iterrows()]
     out["explorar_tipo"] = [explore_type(r, rules) if v == "explorar" else None
                             for (_, r), v in zip(out.iterrows(), out["veredicto"])]
+    lv = [level(r, v, rules) for (_, r), v in zip(out.iterrows(), out["veredicto"])]
+    out["nivel"] = [x[0] for x in lv]
+    out["nivel_motivo"] = [x[1] for x in lv]
     return out
 
 

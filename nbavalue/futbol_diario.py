@@ -17,7 +17,8 @@ mide su CLV.
 
 docs/futbol.json: {"generado": ISO UTC de la última petición, "casa", "referencia",
                    "partidos": [{fixture_id, torneo, liga, inicio_utc, p1, p2, local, visitante, enlace, visto,
-                                 casa: {outcomeId: cuota}, ref: {outcomeId: cuota}}, ...]}  # uno por línea
+                                 casa: {outcomeId: cuota}, ref: {outcomeId: cuota},
+                                 forma_local, forma_visitante (de ESPN, si la da)}, ...]}  # uno por línea
 """
 
 from __future__ import annotations
@@ -130,9 +131,10 @@ def _espn_window(get, slug: str, start: pd.Timestamp, end: pd.Timestamp) -> list
     return out
 
 
-def upcoming(now: pd.Timestamp, hours: float, get=None, log=print) -> dict[int, int | None]:
+def upcoming(now: pd.Timestamp, hours: float, get=None, log=print,
+             keep: list[dict] | None = None) -> dict[int, int | None]:
     """Partidos de cada liga que empiezan en las próximas `hours` horas según ESPN (gratis); None si ESPN no responde
-    para esa liga."""
+    para esa liga. Con `keep`, le añade esos partidos con los nombres y la forma de cada equipo (`scheduled`)."""
     get = get or requests.get
     end = now + pd.Timedelta(hours=hours)
     out: dict[int, int | None] = {}
@@ -147,9 +149,52 @@ def upcoming(now: pd.Timestamp, hours: float, get=None, log=print) -> dict[int, 
         for e in events:
             start = pd.to_datetime(e.get("date"), utc=True, errors="coerce")
             state = ((e.get("status") or {}).get("type") or {}).get("state")
-            n += bool(pd.notna(start) and now < start <= end and state in (None, "pre"))
+            ahead = bool(pd.notna(start) and now < start <= end and state in (None, "pre"))
+            n += ahead
+            if ahead and keep is not None and (s := scheduled(e)) is not None:
+                keep.append(s)
         out[tid] = n
     return out
+
+
+def _form(c: dict) -> str:
+    """Los últimos resultados de un equipo según ESPN («WWDLW»: ganó, empató, perdió), o '' si no los da."""
+    form = str(c.get("form") or "").strip().upper()
+    return form if 0 < len(form) <= 10 and set(form) <= set("WDL") else ""
+
+
+def scheduled(e: dict) -> dict | None:
+    """Partido de ESPN por jugar, con lo que necesita `match_event` y la forma de cada equipo (`forma_l`, `forma_v`)."""
+    comp = (e.get("competitions") or [{}])[0]
+    side = {c.get("homeAway"): c for c in comp.get("competitors") or [] if isinstance(c, dict)}
+    start = pd.to_datetime(e.get("date") or comp.get("date"), utc=True, errors="coerce")
+    if set(side) != {"home", "away"} or pd.isna(start):
+        return None
+    team = {h: side[h].get("team") or {} for h in side}
+    return {"_inicio": start, "local": team["home"].get("displayName") or "",
+            "local_corto": team["home"].get("shortDisplayName") or "",
+            "visitante": team["away"].get("displayName") or "",
+            "visitante_corto": team["away"].get("shortDisplayName") or "",
+            "forma_l": _form(side["home"]), "forma_v": _form(side["away"])}
+
+
+def attach_form(snap: dict, events: list[dict], now: pd.Timestamp) -> int:
+    """Pone en los partidos por empezar de `snap` la forma de cada equipo según ESPN (`forma_local`, `forma_visitante`,
+    en el orden de OddsPapi). Es contexto para la ficha de la página: no entra en la decisión (ESTUDIO.md: la forma ya
+    está en la cuota de cierre). Devuelve en cuántos partidos la ha puesto."""
+    n = 0
+    for f in snap["partidos"]:
+        if pd.Timestamp(f["inicio_utc"]) <= now:
+            continue
+        m = match_event(f, events)
+        if m is None:
+            continue
+        e, swapped = m
+        home, away = (e["forma_v"], e["forma_l"]) if swapped else (e["forma_l"], e["forma_v"])
+        if home or away:
+            f.update(forma_local=home, forma_visitante=away)
+            n += 1
+    return n
 
 
 def nba_reserve(now: pd.Timestamp) -> int:
@@ -207,7 +252,8 @@ def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, r
     if snap["generado"] and _utc_day(snap["generado"]) == _utc_day(now):
         log(f"Fútbol: se usan las cuotas pedidas hoy a las {pd.Timestamp(snap['generado']).tz_convert(LOCAL_TZ):%H:%M}")
         return snap
-    ahead = upcoming(now, hours, get, log)
+    events: list[dict] = []
+    ahead = upcoming(now, hours, get, log, keep=events)
     leagues = [t for t, n in ahead.items() if n is None or n > 0]
     if not leagues:
         log(f"Fútbol: ningún partido de las cinco grandes ligas en las próximas {hours:.0f} h; no se piden cuotas")
@@ -237,21 +283,23 @@ def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, r
         except (OddsPapiError, requests.RequestException) as exc:
             log(f"[aviso] Fútbol: sin cuotas de Betfair de las ligas {part} ({exc})")
     n = merge(snap, _rows(book), _rows(exch), bet, ref, now, now + pd.Timedelta(hours=hours) + KEEP_AHEAD)
+    form = attach_form(snap, events, now)
     save(path, snap)
     try:
         spent = f"; van {api.usage()[0]} peticiones de {cap} este mes"
     except (OddsPapiError, requests.RequestException):
         spent = ""
     names = ", ".join(LEAGUES[t][0] for t in leagues)
-    log(f"Fútbol: {n} partidos con cuotas 1X2 de {bet} y {ref} ({names}){spent}")
+    log(f"Fútbol: {n} partidos con cuotas 1X2 de {bet} y {ref} ({names}){spent}; forma de ESPN en {form}")
     return snap
 
 
 def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: float,
          kelly_fraction: float) -> pd.DataFrame:
     """Las cuotas 1X2 de los partidos que empiezan en las próximas `hours` horas, de las pedidas hoy, con las columnas
-    de `value.evaluate` (más `deporte`, `liga`, `suma_ref`, `suma_casa` y `cuotas_de`). La probabilidad es la de
-    Betfair sin margen; `p_extra`, lo que añade el pago anticipado al 1 y al 2 (si `offer`)."""
+    de `value.evaluate` (más `deporte`, `liga`, `suma_ref`, `suma_casa`, `cuotas_de` y la forma de ESPN, `forma_local`
+    y `forma_visitante`). La probabilidad es la de Betfair sin margen; `p_extra`, lo que añade el pago anticipado al 1
+    y al 2 (si `offer`)."""
     gen = snap.get("generado")
     if not gen or _utc_day(gen) != _utc_day(now):
         return pd.DataFrame()
@@ -293,7 +341,8 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
                 "id": pick_id(f["fixture_id"], MARKET, oid, "0"), "bookmaker": bet, "fixture_id": f["fixture_id"],
                 "market_id": MARKET, "outcome_id": oid, "player_key": "0", "game_id": GAME_PREFIX + f["fixture_id"],
                 "inicio_utc": start.isoformat(), "liquidacion": json.dumps(info), "deporte": "futbol",
-                "liga": f.get("liga") or "", "cuotas_de": gen,
+                "liga": f.get("liga") or "", "cuotas_de": gen, "forma_local": f.get("forma_local") or "",
+                "forma_visitante": f.get("forma_visitante") or "",
             })
     return pd.DataFrame(out)
 

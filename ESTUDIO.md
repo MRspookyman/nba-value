@@ -266,6 +266,51 @@ A cuota 4 eso suma unos 7 puntos de ventaja; a cuota 2, unos 3,5. La regla con l
 - **Medida:** la banda de 1–3 % va al registro de señales. Allí se mide el CLV de todas, con el cierre de bet365 de los tres resultados. Pasaría a ganadora con 50 partidos y todo el intervalo del CLV por encima de 0.
 - **Pendiente:** comprobar en bet365.es que los partidos muestran «Pago anticipado» y con qué condiciones. Si no está, `FUTBOL_PAGO_ANTICIPADO=0` o `FUTBOL=0` en el workflow.
 
+### Cómo se decide si una apuesta es buena: NBA y fútbol (12 de diciembre de 2026)
+
+**La escala.** La página da a cada cuota uno de cuatro niveles, el mismo en los dos deportes (`selection.level`). «Ganadora» pasa a llamarse «Recomendada» y «Para explorar», «De prueba»:
+
+| Nivel | Cuándo | Importe |
+|---|---|---|
+| **Recomendada** | Cumple la regla validada de su deporte (abajo) | Kelly fraccionado, en el plan |
+| **De prueba** | La misma lógica donde aún no hay pruebas suficientes | El mínimo, como mucho 4 al día por deporte |
+| **Aceptable** | Betfair da precio en un mercado con dinero detrás (Ganador, 1X2 del fútbol o línea principal), pasa los filtros de seguridad y pierde como mucho un 2 % por euro (`FAIR_EV`) | Fuera del plan: para quien apuesta por gusto |
+| **No apostar** | Pierde más de un 2 %, sin precio de Betfair, mercado sin dinero (props, cuartos, alternativas) o falla un filtro | — |
+
+En los dos deportes la probabilidad es la de Betfair Exchange sin margen y los filtros son los mismos: Betfair y bet365 sin margen a menos de 12 puntos y cuota de 1,30 a `MAX_ODDS`. Lo que cambia es dónde está la ventaja.
+
+**NBA.** La ventaja sale de que bet365 tarda más que Betfair en mover el precio, sobre todo con las noticias de las últimas horas, más la oferta +20 en el Ganador.
+
+- **Recomendada:** solo el Ganador del partido con Betfair ≥ `MIN_EV` (backtest: CLV +8,9 % en 19 apuestas, poca muestra).
+- **De prueba:** el Ganador de un 1 % a `MIN_EV`; hándicap y puntos totales con ≥ `MIN_EV`.
+- **Contexto:** casa o fuera, descanso, viajes, rachas y fichajes no ganan a la línea de cierre (ver «Factores de contexto frente a la línea de cierre»: 3.783 partidos, el 0,45 % de lo que el resultado se aparta del hándicap).
+- **Lesiones:** el mercado de la NBA las descuenta bien (Sauer; las casas valoran a una estrella en 3–6 puntos de hándicap). La regla gana porque Betfair reacciona en minutos y bet365 tarda más. Eso no se puede filtrar desde fuera; el filtro de 12 puntos descarta las diferencias que suelen ser una noticia que bet365 aún no ha recogido o un precio erróneo.
+- **Una sola liga:** en la NBA la liga no es un factor.
+
+**Fútbol.** Betfair mueve mucho más dinero que en la NBA y bet365 casi nunca paga más que su precio justo. Toda la ventaja es el «Pago anticipado» de bet365 (dos goles por delante). Por eso la regla solo mira el 1 y el 2 y mide la oferta por liga.
+
+`python -m nbavalue futbol` (ejecución del 12/12, sección «¿Qué decide si una apuesta de fútbol es buena?» del informe). Es la regla con la oferta (ventaja ≥ 3 %) partida por liga y temporada y por contexto. El contexto sale de los partidos de liga anteriores de la temporada (forma = puntos por partido en los 5 últimos; puesto relativo en la tabla; días de descanso).
+
+| Liga | CLV con Betfair (2024-26) | CLV con Pinnacle (2019-26) | Nivel |
+|---|---|---|---|
+| Premier League | +5,1 % | +3,9 % | Recomendada |
+| Ligue 1 | +4,3 % | +3,9 % | Recomendada |
+| Bundesliga | +3,9 % | +4,8 % | Recomendada |
+| LaLiga | +2,9 % [+0,8; +5,0] | +2,6 % | Recomendada |
+| Serie A | +1,6 % [−0,2; +3,3] | +2,5 % (2025-26: −2,0 %) | De prueba |
+| Eredivisie, Primeira, Championship | — | +4,8 %, +4,5 %, +4,4 % | No están en el informe diario |
+
+- **Por cuota** (Betfair): de 1,30 a 2,50, +0,7 % con solo 20 apuestas; de 2,50 a 3,50, +2,0 %; de 3,50 a 4,25, +4,0 %; de 4,25 a 5, +4,8 %. Por debajo de 2,50 no hay muestra: de prueba (`FOOTBALL_MIN_ODDS`).
+- **Casa o fuera:** +3,8 % y +3,9 %. No cambia nada.
+- **Forma, puesto en la tabla (del equipo y del rival) y momento de la temporada:** la regla da entre +3 % y +5 % en todos los grupos con muestra.
+- **¿El cierre ya incluye el factor?** Se mide gana − probabilidad de cierre sin margen. Sale ≈ 0 en el local de cada liga (±1,6 puntos), en el empate (la Eredivisie, +1,9, en el límite), en la forma, en el puesto y en el momento de la temporada. El mercado ya los descuenta: son contexto, no filtro. Coincide con la literatura: los sesgos de las casas aparecen en temporadas sueltas pero no se repiten por liga (Winkelmann et al., 2024), el factor campo bajó con la COVID y cambia de liga a liga, y el sesgo favorito-longshot del 1X2 desaparece en el hándicap asiático (Hegarty y Whelan).
+- **Descanso:** con 3 días o más menos que el rival, +2,9 %. Pero el descanso se cuenta solo con los partidos de liga (faltan copa y Europa): no se usa.
+- **Lesiones y alineaciones:** las cuotas responden a las bajas cuando se anuncian (Fischer y Schmal, 2025). No hay una fuente gratuita y fiable de bajas de fútbol, y las alineaciones salen una hora antes. Como las cuotas se piden una vez al día, la página pide comprobar la cuota antes de apostar.
+
+**La regla del fútbol:** recomendada en la Premier League, LaLiga, la Bundesliga y la Ligue 1 con cuota ≥ 2,50; de prueba en la Serie A y por debajo de 2,50; el empate (sin oferta y con 5–6 puntos de margen), casi siempre «No apostar». Todo depende de que bet365.es enseñe «Pago anticipado» en el partido: si no, `FUTBOL_PAGO_ANTICIPADO=0`.
+
+**Volumen esperado:** de 0 a 2 recomendadas de la NBA al día. En el fútbol, el backtest da unas 4 a la semana en las cinco grandes, pero con una sola toma de cuotas por jornada; con la toma de cada día pueden salir más, casi todas en fin de semana. Con las cuotas del 12/12 a las 11:06 UTC salen 6: Bucks @4,20 y cinco de fútbol (Leeds @3,80, Gladbach @3,00, Angers @3,90, Hoffenheim @3,90 y Werder @3,80). Todas las de fútbol son de no favoritos, como en el backtest.
+
 ## 2. Plan
 
 ### Configuración (en `.github/workflows/daily.yml`)
@@ -279,7 +324,7 @@ A cuota 4 eso suma unos 7 puntos de ventaja; a cuota 2, unos 3,5. La regla con l
 | `KELLY_FRACTION` | `0.5` | Riesgo alto pero acotado (antes era `1.0`) |
 | `MIN_STAKE` | `0.10` | Mínimo de bet365.es |
 | `EARLY_PAYOUT_UNTIL` | `2026-12-31` | Te aparece la oferta; si bet365 la renueva, cambia la fecha; si desaparece, déjalo vacío |
-| `FUTBOL` | `1` | 1X2 de las cinco grandes ligas como «Para explorar» |
+| `FUTBOL` | `1` | 1X2 de las cinco grandes ligas: recomendada en cuatro, de prueba en la Serie A y con cuota < 2,50 |
 | `FUTBOL_PAGO_ANTICIPADO` | `1` | Suma el «Pago anticipado» de bet365 (dos goles de ventaja); sin él no hay ventaja: `0` si bet365 lo quita |
 
 Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en invierno), sin tu PC. La NBA gasta unas 150–170 peticiones al mes y el fútbol unas 50, de las 250 del plan gratuito (el tope del programa es 240). La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
@@ -287,9 +332,9 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 ### Rutina (hacia las 18:17 y las 23:17)
 
 1. Abre la página (pestaña *Hoy*).
-   - Arriba salen las **ganadoras**: las que cumplen la regla. Si no hay ninguna, ese día no se apuesta. Será lo más habitual.
+   - Arriba salen las **recomendadas**: las que cumplen la regla de su deporte. Si no hay ninguna, ese día no se apuesta.
    - Debajo están todas las cuotas de cada partido, con su veredicto y su análisis, y la ficha del partido.
-2. Para cada ganadora (siempre el **Ganador del partido**, con respaldo de Betfair) y cada apuesta **para explorar** (con 0,10 €):
+2. Para cada recomendada (en la NBA, siempre el **Ganador del partido**; en el fútbol, el 1 o el 2) y cada apuesta **de prueba** (con 0,10 €):
    - abre el partido en bet365;
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
    - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así;
@@ -308,7 +353,7 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 ### Qué esperar
 
 - **Validación:** unas 50 apuestas, es decir, 2–4 meses.
-- **Volumen:** de 0 a 2 ganadoras al día y de 0 a 4 pruebas. El registro de señales apunta muchas más (todas las líneas con señal), así que la tabla «Qué funciona» tendrá muestra mucho antes que tus apuestas.
+- **Volumen:** de 0 a 2 recomendadas de la NBA al día, unas 4 o más de fútbol a la semana (sobre todo en fin de semana) y de 0 a 4 pruebas por deporte. El registro de señales apunta muchas más (todas las líneas con señal), así que la tabla «Qué funciona» tendrá muestra mucho antes que tus apuestas.
 - **Beneficio esperado:** de céntimos a pocos euros, por ejemplo 15 apuestas al mes × 0,30 € × un 5 % de ventaja ≈ +0,25 € al mes. Con 10 € esto es una **prueba del método**, no una fuente de ingresos.
 - **Si tras 50 apuestas el CLV es positivo:**
   - se puede plantear subir la banca;

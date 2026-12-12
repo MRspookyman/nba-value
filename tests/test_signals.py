@@ -132,7 +132,7 @@ def test_summary_has_a_row_for_football():
     rows = {r["clave"]: r for r in signals.summary(log, RULES)["tipos"]}
     assert list(rows) == ["futbol|alta", "futbol|baja"]
     assert rows["futbol|alta"]["nombre"] == "Fútbol: resultado final con el pago anticipado"
-    assert rows["futbol|alta"]["nota"] == "la regla de las pruebas de fútbol" and rows["futbol|baja"]["nota"] == ""
+    assert rows["futbol|alta"]["nota"] == "la regla del fútbol" and rows["futbol|baja"]["nota"] == ""
 
 
 @pytest.mark.parametrize("clvs, state", [

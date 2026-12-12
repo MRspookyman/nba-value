@@ -22,8 +22,8 @@ from .matchup import MatchupStats
 from .oddspapi import OddsPapi, OddsPapiError
 from .player_model import PlayerModel
 from .probability import norm_cdf
-from .selection import (EXPLORE_MIN_EV, MAX_EXPLORE, MAX_EXPLORE_FUTBOL, Rules, daily_plan, explore_candidates,
-                        grade_frame, plan_candidates)
+from .selection import (EXPLORE_MIN_EV, FAIR_EV, FOOTBALL_LEAGUES, FOOTBALL_MIN_ODDS, MAX_EXPLORE, MAX_EXPLORE_FUTBOL,
+                        Rules, daily_plan, explore_candidates, grade_frame, plan_candidates)
 from .store import Store
 from .team_model import GamePrediction, TeamModel
 from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, build_contexts, check_spread_sign,
@@ -380,7 +380,8 @@ def _page_state(cfg: Config, min_ev: float) -> dict:
             "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
             "min_odds": rules.min_odds, "max_gap": rules.max_gap, "explore_min_ev": EXPLORE_MIN_EV,
             "max_explore": MAX_EXPLORE, "max_explore_futbol": MAX_EXPLORE_FUTBOL, "graduar_n": signals.GRADUATE_N,
-            "futbol": cfg.football, "futbol_oferta": cfg.football_offer,
+            "futbol": cfg.football, "futbol_oferta": cfg.football_offer, "futbol_ligas": FOOTBALL_LEAGUES,
+            "futbol_min_odds": FOOTBALL_MIN_ODDS, "fair_ev": FAIR_EV,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
             "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
 

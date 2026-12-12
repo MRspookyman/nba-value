@@ -158,9 +158,9 @@ def _snap(*fixtures, generado=NOW) -> dict:
     return snap
 
 
-def _pair(fid, start_h, book, ref, **kw):
+def _pair(fid, start_h, book, ref, tid=17, **kw):
     start = (NOW + pd.Timedelta(hours=start_h)).isoformat()
-    return fixture(fid, 17, start, book=book, **kw), fixture(fid, 17, start, ref=ref, **kw)
+    return fixture(fid, tid, start, book=book, **kw), fixture(fid, tid, start, ref=ref, **kw)
 
 
 def test_rows_add_the_offer_to_the_teams_and_keep_the_report_columns():
@@ -195,18 +195,32 @@ def test_rows_only_from_todays_odds_and_within_the_horizon():
     assert fd.rows(snap, NOW + pd.Timedelta(hours=21), 36, True, 10, 0.5).empty   # «a» ya ha empezado
 
 
-def test_football_tests_signals_and_caps():
+def test_football_winners_by_league_tests_signals_and_caps():
     # 2: Betfair 31,6 % + oferta 1,8 % a 3,30 → +10,4 %; 1: 40,7 % + 1,8 % a 2,30 → −2,3 %
     games = [_pair(f"g{i}", 20 + i, (2.3, 3.5, 3.3), (2.45, 3.6, 3.15), names=(f"Local {i}", f"Visitante {i}"))
-             for i in range(6)]
+             for i in range(6)]                                                     # Premier League
+    serie_a = [_pair(f"s{i}", 20 + i, (2.3, 3.5, 3.3), (2.45, 3.6, 3.15), tid=23,
+                     names=(f"Casa {i}", f"Fuera {i}")) for i in range(6)]
     low = _pair("low", 20, (1.95, 3.5, 4.4), (2.0, 3.55, 4.75), names=("Uno", "Dos"))     # 2: +2,1 % con la oferta
     high = _pair("high", 20, (1.4, 4.8, 7.5), (1.45, 4.6, 7.0), names=("Tres", "Cuatro"))  # 2 a 7,50: fuera de rango
-    snap = _snap(*games, low, high)
+    fav = _pair("fav", 20, (2.2, 3.4, 3.6), (2.0, 3.6, 4.2), names=("Cinco", "Seis"))       # 1 a 2,20: +12,9 %
+    snap = _snap(*games, *serie_a, low, high, fav)
     df = grade_frame(fd.rows(snap, NOW, 36, True, 10, 0.5), RULES)
     team2 = df[(df["outcome_id"] == "103") & df["fixture_id"].str.startswith("g")]
-    assert (team2["veredicto"] == "explorar").all() and (team2["explorar_tipo"] == "futbol").all()
-    assert (team2["nota"] == "C").all()                                   # nunca ganadora
+    assert (team2["veredicto"] == "ganadora").all() and team2["nota"].isin(["A", "B"]).all()   # liga «fuerte»
+    assert (team2["nivel"] == "recomendada").all()
     assert team2["a_favor"].str.contains("Pago anticipado de bet365").all()
+    assert team2["a_favor"].str.contains("Premier League: en el backtest la regla").all()
+    assert team2["motivo"].str.contains("contando el pago anticipado, en la Premier League").all()
+    weak = df[(df["outcome_id"] == "103") & df["fixture_id"].str.startswith("s")]
+    assert (weak["veredicto"] == "explorar").all() and (weak["explorar_tipo"] == "futbol").all()
+    assert (weak["nota"] == "C").all() and (weak["nivel"] == "prueba").all()
+    assert weak["motivo"].str.contains("Por qué no es ganadora: en el backtest la regla").all()
+    one = df[(df["fixture_id"] == "fav") & (df["outcome_id"] == "101")].iloc[0]
+    assert one["ev_mercado"] > 0.03 and one["veredicto"] == "explorar"               # cuota < 2,50: prueba
+    assert "cuota por debajo de 2.50" in one["motivo"]
+    draw = df[(df["fixture_id"] == "g0") & (df["outcome_id"] == "102")].iloc[0]
+    assert draw["nivel"] == "no_apostar" and draw["ev_mercado"] < -0.02                     # el empate, sin oferta
     two = df[(df["fixture_id"] == "low") & (df["outcome_id"] == "103")].iloc[0]
     assert two["veredicto"] == "poca_ventaja" and signal_type(two, RULES)[0] == "futbol"    # solo se apunta
     far = df[(df["fixture_id"] == "high") & (df["outcome_id"] == "103")].iloc[0]
@@ -216,7 +230,7 @@ def test_football_tests_signals_and_caps():
     nba = pd.DataFrame([{"partido": f"N{i}", "veredicto": "explorar", "explorar_tipo": "principal", "ev_mercado": 0.05,
                          "liquidacion": json.dumps({"kind": "spread", "period": "game"}), "mercado": "Spread"}
                         for i in range(5)])
-    both = pd.concat([df, nba], ignore_index=True)
+    both = pd.concat([df[~df["fixture_id"].str.startswith("g")], nba], ignore_index=True)
     picked = both.loc[explore_candidates(both, RULES)]
     assert (picked["explorar_tipo"] == "futbol").sum() == 4 and (picked["explorar_tipo"] == "principal").sum() == 4
     assert picked.loc[picked["explorar_tipo"] == "futbol", "partido"].is_unique
@@ -301,3 +315,44 @@ def test_match_event_needs_a_clear_name_match():
     assert fd.match_event(f, [ev("Real Sociedad", "Real Madrid")])[1] is True
     assert fd.match_event(f, [ev("Real Madrid", "Real Sociedad", dt=24)]) is None    # otro día
     assert fd.match_event(f, [ev("Getafe", "Osasuna")]) is None
+
+
+def upcoming_event(hours: float, home: str, away: str, form=("WWDLW", "LLDWD")) -> dict:
+    """Partido de ESPN por jugar, con la forma de cada equipo como la da el marcador de ESPN."""
+    return {**soon(hours), "competitions": [{"competitors": [
+        {"homeAway": "home", "form": form[0], "team": {"displayName": home, "shortDisplayName": home}},
+        {"homeAway": "away", "form": form[1], "team": {"displayName": away, "shortDisplayName": away}}]}]}
+
+
+def test_refresh_keeps_the_espn_form_of_each_team_for_the_page(tmp_path):
+    start = (NOW + pd.Timedelta(hours=20)).isoformat()
+    get = espn({"eng.1": [upcoming_event(20, "Arsenal", "Chelsea"),
+                          # ESPN da al Everton de visitante: OddsPapi lo da como participant1
+                          upcoming_event(20, "Liverpool", "Everton", form=("WWWWD", "LDLLL")),
+                          upcoming_event(20, "Fulham", "Brentford", form=("", "XYZ"))]})   # sin forma válida
+    api = FakeApi(book=[fixture("a", 17, start, (2.1, 3.4, 3.6)),
+                        fixture("b", 17, start, (6.0, 4.2, 1.5), names=("Everton", "Liverpool"), ids=(3, 4)),
+                        fixture("c", 17, start, (2.4, 3.3, 3.0), names=("Fulham", "Brentford"), ids=(5, 6))],
+                  exch=[fixture("a", 17, start, ref=(2.2, 3.5, 3.6)),
+                        fixture("b", 17, start, ref=(6.2, 4.3, 1.55), names=("Everton", "Liverpool"), ids=(3, 4)),
+                        fixture("c", 17, start, ref=(2.5, 3.3, 3.1), names=("Fulham", "Brentford"), ids=(5, 6))])
+    msgs: list[str] = []
+    snap = fd.refresh(api, tmp_path / fd.FILE, NOW, 36, BET, REF, log=msgs.append, get=get)
+    by = {f["fixture_id"]: f for f in snap["partidos"]}
+    assert (by["a"]["forma_local"], by["a"]["forma_visitante"]) == ("WWDLW", "LLDWD")
+    assert (by["b"]["forma_local"], by["b"]["forma_visitante"]) == ("LDLLL", "WWWWD")   # en el orden de OddsPapi
+    assert "forma_local" not in by["c"]
+    assert any("forma de ESPN en 2" in m for m in msgs)
+    assert fd.load(tmp_path / fd.FILE)["partidos"] == snap["partidos"]
+
+    df = fd.rows(snap, NOW, 36, True, 10, 0.5).set_index("fixture_id")
+    assert set(df.loc["b", "forma_local"]) == {"LDLLL"} and set(df.loc["c", "forma_visitante"]) == {""}
+    page = candidates(grade_frame(fd.rows(snap, NOW, 36, True, 10, 0.5), RULES))
+    assert {"forma_local", "forma_visitante"} <= set(page.columns)
+
+
+def test_scheduled_reads_only_well_formed_espn_events():
+    assert fd.scheduled({"date": "2026-12-12T15:00Z", "competitions": [{"competitors": [{"homeAway": "home"}]}]}) is None
+    assert fd.scheduled({"competitions": []}) is None
+    e = fd.scheduled(upcoming_event(3, "Girona", "Getafe", form=("wdl", None)))
+    assert e["forma_l"] == "WDL" and e["forma_v"] == "" and e["local"] == "Girona"

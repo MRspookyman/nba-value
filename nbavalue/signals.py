@@ -36,7 +36,7 @@ TYPES = ("ganador", "principal", "alternativa", "futbol")
 _NAMES = {"ganador": "Ganador del partido", "principal": "Línea principal de hándicap y puntos",
           "alternativa": "Líneas alternativas de hándicap y puntos",
           "futbol": "Fútbol: resultado final con el pago anticipado"}
-_NOTES = {("ganador", "alta"): "la regla de las ganadoras", ("futbol", "alta"): "la regla de las pruebas de fútbol"}
+_NOTES = {("ganador", "alta"): "la regla de las ganadoras", ("futbol", "alta"): "la regla del fútbol"}
 
 
 def load(path: Path) -> dict:

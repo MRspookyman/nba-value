@@ -7,8 +7,8 @@ import json
 import pandas as pd
 import pytest
 
-from nbavalue.selection import (Rules, assess, daily_plan, explore_candidates, explore_type, grade_frame,
-                                stake_to_bet, verdict)
+from nbavalue.selection import (FAIR_EV, Rules, assess, daily_plan, explore_candidates, explore_type, grade_frame,
+                                level, stake_to_bet, verdict)
 
 RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0)
 WINNER = json.dumps({"kind": "moneyline", "period": "game"})
@@ -137,6 +137,35 @@ def test_grade_frame_adds_verdict_reason_and_market_ev():
     assert "solo vale en el Ganador" in g["motivo"].iloc[1]
     assert "apuesta de prueba" in g["motivo"].iloc[2]
     assert list(g["explorar_tipo"].fillna("-")) == ["-", "-", "alternativa"]
+
+
+# ---------------------------------------------------------------- nivel: recomendada, prueba, aceptable, no apostar
+@pytest.mark.parametrize("kw, expected", [
+    ({}, "recomendada"),                                        # ganadora
+    ({"p_ref": 0.39}, "prueba"),                                # Ganador +1,4 %: de prueba
+    ({"p_ref": 0.385}, "aceptable"),                            # +0,1 %: precio justo, sin ventaja
+    ({"p_ref": 0.38}, "aceptable"),                             # −1,2 %: aún dentro de FAIR_EV
+    ({"p_ref": 0.37}, "no_apostar"),                            # −3,8 %: bet365 cobra demasiado
+    ({"p_ref": 0.385, "casa_ref": "kalshi"}, "no_apostar"),     # sin Betfair no se sabe
+    ({"p_ref": 0.385, "fuente": "modelo"}, "no_apostar"),
+    ({"p_ref": 0.385, "liquidacion": PROP}, "no_apostar"),      # prop: Betfair casi sin dinero
+    ({"p_ref": 0.385, "liquidacion": Q1}, "no_apostar"),        # cuarto: igual
+    ({"p_ref": 0.385, "p_casa": 0.20}, "no_apostar"),           # a 18 puntos de bet365: error o noticia
+    ({"cuota": 7.0, "p_ref": 0.143, "p": 0.143}, "no_apostar"), # fuera de rango, aunque el precio sea justo
+])
+def test_level(kw, expected):
+    row = pick(**kw)
+    grade = assess(row, RULES)[1]
+    assert level(row, verdict(row, grade, RULES)[0], RULES)[0] == expected
+
+
+def test_only_the_main_line_of_a_total_can_be_acceptable():
+    total = {"liquidacion": TOTAL, "p_ref": 0.48, "cuota": 2.08, "p_modelo": None}  # −0,2 %: justa
+    assert level(pick(**total, linea_principal=True), "sin_valor", RULES)[0] == "aceptable"
+    assert level(pick(**total, linea_principal=False), "sin_valor", RULES)[0] == "no_apostar"
+    g = grade_frame(pd.DataFrame([pick(), pick(id="b", p_ref=0.37)]), RULES)
+    assert list(g["nivel"]) == ["recomendada", "no_apostar"]
+    assert "pierde 3.8% por euro" in g["nivel_motivo"].iloc[1] and FAIR_EV == -0.02
 
 
 def test_exploration_tells_the_main_line_from_the_alternatives():

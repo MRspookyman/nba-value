@@ -34,37 +34,41 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 
 La página está pensada para el móvil y tiene dos pestañas abajo:
 
-- **Hoy:** la app recomienda, pero decides tú.
-  - **Ganadoras:** las que cumplen la regla validada (ver [ESTUDIO.md](ESTUDIO.md)):
-    - Ganador del partido;
-    - Betfair sin margen ve una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);
-    - Betfair y bet365 sin margen a menos de 12 puntos;
-    - cuota entre 1,30 y `MAX_ODDS`.
+- **Hoy:** la app recomienda, pero decides tú. Cada cuota lleva uno de cuatro niveles, con la misma escala en la NBA y en el fútbol (`selection.level`; la regla de cada deporte, en [ESTUDIO.md](ESTUDIO.md), «Cómo se decide si una apuesta es buena»):
 
-    Cada una enseña la cuota (y la mínima para apostar), el importe para tu banca y lo que ganarías. «Cómo se ha analizado» trae la regla punto por punto, el cálculo paso a paso (cuotas de Betfair → probabilidad sin margen → oferta +20 → ventaja → Kelly → importe → cuota mínima), en qué se basa y la ficha del partido. «Ganadora» quiere decir que deja beneficio a la larga, no que gane esa noche.
-  - **Para explorar:** apuestas de prueba con el importe mínimo (`MIN_STAKE`, sin Kelly) para medir dónde más funciona la lógica de las ganadoras. Son las señales (Betfair sin margen frente a bet365, con los mismos filtros de seguridad) que aún no tienen pruebas:
+  | Nivel | Qué quiere decir | Importe |
+  |---|---|---|
+  | **Recomendada** | Cumple la regla validada de su deporte: a la larga deja beneficio (en el código, `ganadora`) | Kelly fraccionado, en el plan |
+  | **De prueba** | La misma lógica donde aún no hay pruebas suficientes (en el código, `explorar`) | El mínimo (`MIN_STAKE`) |
+  | **Aceptable** | Precio justo según Betfair: pierde como mucho un 2 % por euro (`FAIR_EV`), sin ventaja demostrada. Para quien apuesta por gusto | Fuera del plan |
+  | **No apostar** | bet365 cobra de más, no hay precio de Betfair, el mercado no tiene dinero detrás o falla un filtro de seguridad | — |
+
+  - **Recomendadas:**
+    - **NBA:** Ganador del partido, con Betfair sin margen viendo una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);
+    - **fútbol:** el 1 o el 2 del resultado final con una ventaja ≥ `MIN_EV` contando el «Pago anticipado» de bet365, con cuota de 2,50 o más, en la Premier League, LaLiga, la Bundesliga o la Ligue 1 (las ligas donde la regla gana al cierre con claridad, `FOOTBALL_LEAGUES`);
+    - en los dos, Betfair y bet365 sin margen a menos de 12 puntos y cuota entre 1,30 y `MAX_ODDS`.
+
+    Cada una enseña la cuota (y la mínima para apostar), el importe para tu banca y lo que ganarías. «Cómo se ha analizado» trae la regla punto por punto, el cálculo paso a paso (cuotas de Betfair → probabilidad sin margen → oferta → ventaja → Kelly → importe → cuota mínima), en qué se basa y la ficha del partido. «Recomendada» quiere decir que deja beneficio a la larga, no que gane esa noche.
+  - **De prueba:** apuestas con el importe mínimo (sin Kelly) para medir dónde más funciona la lógica de las recomendadas. Son las señales (Betfair sin margen frente a bet365, con los mismos filtros de seguridad) que aún no tienen pruebas:
     - **Ganador con poca ventaja:** de un 1 % hasta `MIN_EV`;
     - **línea principal** de hándicap y de puntos (la más cercana al 50 %) con al menos `MIN_EV`;
     - **líneas alternativas** de hándicap y de puntos con al menos `MIN_EV`. Betfair mueve poco dinero en ellas: es el tipo con menos garantías;
-    - **fútbol:** el 1, el empate o el 2 de las cinco grandes ligas con al menos `MIN_EV`, contando el «Pago anticipado» de bet365 (ver «Fútbol en el informe diario»).
+    - **fútbol:** la regla del fútbol en la Serie A o con cuota por debajo de 2,50 (ver «Fútbol en el informe diario»).
 
-    Como mucho 4 de la NBA y 4 de fútbol por informe, una por familia y partido, sin repetir la familia de una ganadora y con un máximo de 2 apuestas por partido entre las dos secciones. No salen con el plan en pausa. En «Mis apuestas» se cuentan aparte: no entran en la validación de las ganadoras ni les quitan sitio en el tope de exposición.
-  - **Todas las cuotas,** por partido: el Ganador y la línea principal de hándicap y de puntos (los dos lados), y hasta 4 líneas alternativas o de un equipo donde alguien ve valor. El fútbol va en su propia sección, por liga, con los tres resultados de cada partido. Cada una lleva su veredicto:
-    - **Ganadora:** cumple la regla.
-    - **Para explorar:** una señal sin pruebas todavía (ver arriba). Las que no entran en las pruebas del día también quedan apuntadas en el registro de señales.
-    - **Sin validar:** Betfair ve valor, pero fuera del Ganador, el hándicap y los puntos del partido, donde la regla no está probada.
-    - **Descartada:** Betfair ve valor, pero falla un filtro (cuota, discrepancia).
-    - **Poca ventaja:** Betfair ve menos de `MIN_EV`.
-    - **Solo modelo:** solo el modelo propio ve valor.
-    - **Sin valor:** bet365 paga menos de lo que vale.
-  - **Ficha del partido:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas. Es contexto, no señal: en el banco de pruebas ninguno de estos factores gana a la línea de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
+    Como mucho 4 de la NBA y 4 de fútbol por informe, una por familia y partido, sin repetir la familia de una recomendada y con un máximo de 2 apuestas por partido entre las dos secciones. No salen con el plan en pausa. En «Mis apuestas» se cuentan aparte: no entran en la validación de las recomendadas ni les quitan sitio en el tope de exposición.
+  - **Todas las cuotas,** por partido: el Ganador y la línea principal de hándicap y de puntos (los dos lados), y hasta 4 líneas alternativas o de un equipo donde alguien ve valor. El fútbol va en su propia sección, por liga, con los tres resultados de cada partido. Cada una lleva su nivel y, en el análisis, el veredicto que lo explica: cumple la regla, de prueba, sin validar (Betfair ve valor fuera del Ganador, el hándicap y los puntos del partido), descartada (falla un filtro), poca ventaja (menos de `MIN_EV`), solo el modelo o sin valor.
+  - **Ficha del partido:**
+    - **NBA:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas;
+    - **fútbol:** las tres cuotas del 1X2 de bet365 frente a Betfair, con la probabilidad de cobrar (con el pago anticipado) y la ventaja de cada una; el margen de cada casa; la forma de cada equipo según ESPN (si la da); el resultado de la regla en esa liga en el backtest.
+
+    Es contexto, no señal: en los estudios de la NBA y del fútbol ninguno de estos factores gana a la cuota de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
   - **Avisos:**
     - cuotas de más de 3 h, con un enlace para lanzar una ejecución nueva;
     - partidos ya empezados;
     - al guardar, una cuota más de un 5 % por encima de la del informe: suele ser una noticia que Betfair ya ha descontado.
   - Cualquiera se puede guardar con «Ya la he apostado».
-  - **Qué funciona** (en «Cómo se decide si una apuesta es ganadora»): el CLV de cada tipo de señal según el registro de señales.
-- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de lo que apostaste según su tipo: ganadoras, para explorar —también por tipo de prueba—, con algo de valor sin validar, solo del modelo o sin valor), más la copia de seguridad.
+  - **Qué funciona** (en «Cómo se decide»): el CLV de cada tipo de señal según el registro de señales.
+- **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de lo que apostaste según su tipo: recomendadas, de prueba —también por tipo de prueba—, con algo de valor sin validar, solo del modelo o sin valor; y por deporte), más la copia de seguridad.
 
 ## Registro de señales (`docs/senales.json`)
 
@@ -87,7 +91,7 @@ El resumen sale en la página («Qué funciona»). El tramo «Ganador desde `MIN
   - fútbol, resultado final: el 1 o el 2 ganan si el equipo gana o, con el pago anticipado, si llegó a ir dos goles por delante (los goles salen de ESPN); el empate, solo con empate.
   Los mercados que no se saben liquidar (props, cuartos, primera canasta) se marcan a mano en la propia página cuando el partido ya ha podido acabar (2 h 30 min después del inicio); también las automáticas si el resultado tarda más de 4 horas. Marcar o borrar se puede deshacer en el aviso que aparece abajo, y una apuesta borrada no vuelve al importar una copia antigua.
 - **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los dos lados de cada mercado de ganador, hándicap y total de partido completo, y de los tres resultados del 1X2 del fútbol. La página les quita el margen y calcula **CLV = probabilidad de cierre sin margen × tu cuota − 1**, más la oferta +20 si la tenía. Comparar las cuotas tal cual (tu cuota / cierre − 1) inflaría el CLV con todo el margen de bet365, unos 4–6 puntos. Sin el otro lado del mercado, el CLV de esa apuesta queda en blanco.
-- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo (ganadoras frente al resto) y, con 5 o más apuestas terminadas, por mercado.
+- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo (recomendadas frente al resto), por deporte si hay de fútbol y, con 5 o más apuestas terminadas, por mercado.
 - `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.
 
 ## Ejecución en local (opcional)
@@ -279,10 +283,12 @@ Con `FUTBOL=1` (activado en el workflow), el informe añade el resultado final (
 
 - **Cuotas:** las de bet365.es y Betfair Exchange, como mucho una vez al día y solo de las ligas que juegan en las próximas `HOURS_AHEAD` horas según ESPN. Se guardan en `docs/futbol.json`, un partido por línea, y la segunda ejecución del día reutiliza esas cuotas. La página dice de qué hora son: antes de apostar, comprueba que bet365 sigue pagando la cuota mínima.
 - **Ventaja:** la lógica de las ganadoras con los tres resultados. Betfair sin margen (1, X y 2) frente a la cuota de bet365, más el **pago anticipado** de bet365: si tu equipo se pone dos goles por delante, la apuesta se paga como ganada aunque luego no gane. Esa probabilidad sale del estudio: entre un 1,2 % y un 2,2 % según la probabilidad de ganar.
-- **Veredicto:**
-  - «Para explorar» con al menos `MIN_EV` y los filtros de seguridad (cuota entre 1,30 y `MAX_ODDS`; Betfair y bet365 sin margen a menos de 12 puntos);
-  - de un 1 % a `MIN_EV`, solo se apunta en el registro de señales;
-  - nunca son «ganadoras»: el backtest no es una prueba con apuestas reales. Como mucho 4 por informe, una por partido, con el importe mínimo.
+- **Nivel** (`selection.football_rule`), con al menos `MIN_EV` y los filtros de seguridad (cuota entre 1,30 y `MAX_ODDS`; Betfair y bet365 sin margen a menos de 12 puntos):
+  - **Recomendada** en la Premier League, LaLiga, la Bundesliga y la Ligue 1 con cuota de 2,50 o más. En el backtest la regla con la oferta gana al cierre en las cuatro con las dos referencias (Betfair 2024-26 y Pinnacle 2019-26), con el intervalo del 95 % por encima de 0;
+  - **De prueba** en la Serie A (gana menos al cierre y no todas las temporadas) y con cuota por debajo de 2,50 (casi sin casos en el backtest). Como mucho 4 por informe, una por partido, con el importe mínimo;
+  - **El empate** no tiene oferta y bet365 le cobra 5–6 puntos de margen: casi siempre «No apostar»;
+  - de un 1 % a `MIN_EV`, solo se apunta en el registro de señales.
+- **Contexto:** jugar en casa o fuera, la forma, el puesto en la tabla y el momento de la temporada no cambian el nivel. En el estudio ya están en la cuota de cierre y la regla gana igual en todos los grupos. La ficha enseña la forma de ESPN como contexto.
 - **La oferta:** sin el pago anticipado el estudio no ve ventaja (CLV −4 %), así que toda la ventaja es la oferta. Apuesta solo si el partido muestra «Pago anticipado» en bet365.es. Si bet365 la quita o no te la ofrece, pon `FUTBOL_PAGO_ANTICIPADO=0` (deja de sumarla y, con ella, desaparecen casi todas las pruebas) o `FUTBOL=0`.
 - **Resultados y cierre:** cuando el partido termina, `resultados.json` guarda los goles y la ventaja máxima de cada equipo (de ESPN) y la cuota de cierre de bet365 de los tres resultados. Con eso la página liquida la apuesta y calcula el CLV, y el registro de señales mide el tipo «Fútbol».
 - **Peticiones:** unas 3 los días con partidos y unas 50 al mes, con una reserva fija para la NBA (ver «Presupuesto de peticiones»).
@@ -302,7 +308,7 @@ En la nube corre el workflow *futbol*:
 - el sondeo solo se hace si se pide al lanzarlo o si el commit lleva `[oddspapi]`;
 - el informe sale en la página de la ejecución y en el artefacto «futbol».
 
-Las conclusiones están en [ESTUDIO.md](ESTUDIO.md). Con ellas el fútbol entra en el informe diario como «Para explorar» (ver «Fútbol en el informe diario»).
+Las conclusiones están en [ESTUDIO.md](ESTUDIO.md). Con ellas el fútbol entra en el informe diario: recomendada en cuatro ligas y de prueba en la Serie A y por debajo de 2,50 (ver «Fútbol en el informe diario»). El informe también parte la regla por liga y temporada y por contexto (casa o fuera, cuota, forma, puesto, descanso y momento de la temporada), y mide si el cierre ya incluye cada factor.
 
 ## Banco de pruebas y mejoras del modelo
 
