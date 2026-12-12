@@ -293,7 +293,7 @@ def _pct(x: float) -> str:
 
 
 def summary(log: dict, rules: Rules) -> dict:
-    """CLV por tipo y tramo de ventaja para la tabla «Qué funciona»: n = partidos y mercados distintos (la media de
+    """CLV por tipo y tramo de ventaja («Qué funciona»): n = partidos y mercados distintos (la media de
     sus líneas), CLV medio, intervalo del 95 % (aproximación normal) y estado: «funciona» (n ≥ GRADUATE_N y el
     intervalo por encima de 0), «no_funciona» (n ≥ VERDICT_N y por debajo de 0) o «midiendo»."""
     groups: dict[tuple[str, str], dict[tuple[str, str], list[float]]] = defaultdict(lambda: defaultdict(list))
@@ -330,7 +330,7 @@ def summary(log: dict, rules: Rules) -> dict:
 
 def _recent(log: dict) -> list[dict]:
     """Las señales de los últimos KEEP_DAYS antes de la última grabación: las que tienen apuesta se guardan siempre,
-    pero la tabla «Qué funciona» mira el mismo periodo para todas."""
+    pero el resumen por tipo mira el mismo periodo para todas."""
     if not log.get("generado"):
         return list(log["senales"])
     cutoff = pd.Timestamp(log["generado"]) - pd.Timedelta(days=KEEP_DAYS)

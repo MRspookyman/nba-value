@@ -23,7 +23,7 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 
 1. actualiza `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, también los goles del fútbol; ver abajo) y, con esas cuotas de cierre, el CLV de las señales de los partidos ya jugados (`senales.json`, ver «Registro de señales»);
 2. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair (las del fútbol, una vez al día: ver «Fútbol en el informe diario»), y genera el informe con el plan del día y las apuestas de prueba;
-3. escribe en `docs/` la página del día (`index.html`) y apunta en `senales.json` las señales de hoy y las apuestas de «Cómo va la app» (la página sale ya con ellas);
+3. escribe en `docs/` la página del día (`index.html`) y apunta en `senales.json` las señales de hoy y las apuestas de la banca de la app (los datos de la página salen ya con ellas);
 4. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
 
 - **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:17 los partidos de esa noche empiezan en 1,5–5,5 h.
@@ -32,7 +32,7 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 - **Si falla:** GitHub te avisa por correo y el detalle está en la pestaña *Actions*. Sin el secreto `ODDSPAPI_KEY` la ejecución se para con un error que lo indica. Si ESPN u OddsPapi fallan al pedir resultados o cuotas de cierre, se conserva el `resultados.json` anterior y se reintenta en la siguiente ejecución.
 - **Privacidad:** la página es pública para quien tenga el enlace y no guarda nada tuyo: ni apuestas ni banca.
 
-La página está pensada para el móvil: una sola pantalla, «Hoy». La app recomienda, pero decides tú. Cada cuota lleva uno de cuatro niveles, con la misma escala en la NBA y en el fútbol (`selection.level`; la regla de cada deporte, en [ESTUDIO.md](ESTUDIO.md), «Cómo se decide si una apuesta es buena»):
+La app recomienda, pero decides tú. Cada cuota analizada lleva uno de cuatro niveles, con la misma escala en la NBA y en el fútbol (`selection.level`; la regla de cada deporte, en [ESTUDIO.md](ESTUDIO.md), «Cómo se decide si una apuesta es buena»):
 
 | Nivel | Qué quiere decir | Importe |
 |---|---|---|
@@ -41,32 +41,26 @@ La página está pensada para el móvil: una sola pantalla, «Hoy». La app reco
 | **Aceptable** | Precio justo según Betfair: pierde como mucho un 2 % por euro (`FAIR_EV`), sin ventaja demostrada. Para quien apuesta por gusto | Fuera del plan |
 | **No apostar** | bet365 cobra de más, no hay precio de Betfair, el mercado no tiene dinero detrás o falla un filtro de seguridad | — |
 
-Arriba, fijos al bajar, dos filtros: el **tipo** (Recomendadas, De prueba, Aceptables y Todas, con cuántas cuotas hay en cada uno) y el **deporte** (Todo, NBA y Fútbol, si hay de los dos). Se abre en «Recomendadas»; el filtro elegido va en la dirección (`#prueba`, `#todas-futbol`), así que se puede guardar o compartir. Si un tipo está vacío, lo dice, con la hora de la próxima revisión y los tipos que sí tienen cuotas.
+La página («Hoy») empieza por lo más sencillo, para ir creciendo desde ahí: enseña solo **las apuestas que propone la app**, las recomendadas del plan y las de prueba, de los partidos que aún no han empezado y por hora de inicio. Cada una es una tarjeta con la liga y la hora, la selección, el partido y el mercado, la cuota de bet365, el importe con una banca de 100 € y la cuota mínima para apostar (en el fútbol, además, que el partido muestre «Pago anticipado»), y un enlace a bet365. Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) con la hora de la próxima revisión; si las cuotas tienen más de 3 h, avisa con un enlace para lanzar una ejecución nueva.
 
 - **Recomendadas:**
   - **NBA:** Ganador del partido, con Betfair sin margen viendo una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);
   - **fútbol:** el 1 o el 2 del resultado final con una ventaja ≥ `MIN_EV` contando el «Pago anticipado» de bet365, con cuota de 2,50 o más, en la Premier League, LaLiga, la Bundesliga o la Ligue 1 (las ligas donde la regla gana al cierre con claridad, `FOOTBALL_LEAGUES`);
   - en los dos, Betfair y bet365 sin margen a menos de 12 puntos, cuota entre 1,30 y `MAX_ODDS` y dinero en Betfair: el margen del mercado en la bolsa (suma de 1/cuota − 1) por debajo del 4 % (`BF_MAX_MARGIN`). Con más margen hay poco dinero y su precio es menos fiable: en el fútbol la apuesta queda de prueba; en la NBA, «No apostar».
 
-  Cada una es una tarjeta con la cuota y la mínima para apostar, la ventaja, la probabilidad de cobrar y el stake: en % de la banca (Kelly fraccionado) y en euros con una banca de 100 €. «Por qué» trae el motivo y lo que falla o hay que vigilar; dentro, «Análisis completo»: la regla punto por punto, el cálculo paso a paso (cuotas de Betfair → probabilidad sin margen → oferta → ventaja → Kelly → stake → cuota mínima), en qué se basa y la ficha del partido. «Recomendada» quiere decir que deja beneficio a la larga, no que gane esa noche.
+  Importe: Kelly fraccionado (`KELLY_FRACTION`) con una banca de 100 €; con otra banca, en proporción. «Recomendada» quiere decir que deja beneficio a la larga, no que gane esa noche.
 - **De prueba:** apuestas con el importe mínimo (sin Kelly) para medir dónde más funciona la lógica de las recomendadas. Son las señales (Betfair sin margen frente a bet365, con los mismos filtros de seguridad) que aún no tienen pruebas:
   - **Ganador con poca ventaja:** de un 1 % hasta `MIN_EV`;
   - **línea principal** de hándicap y de puntos (la más cercana al 50 %) con al menos `MIN_EV`;
   - **líneas alternativas** de hándicap y de puntos con al menos `MIN_EV`. Betfair mueve poco dinero en ellas: es el tipo con menos garantías;
   - **fútbol:** la regla del fútbol en la Serie A o con cuota por debajo de 2,50 (ver «Fútbol en el informe diario»).
 
-  Como mucho 4 de la NBA y 4 de fútbol por informe, una por familia y partido, sin repetir la familia de una recomendada y con un máximo de 2 apuestas por partido entre las dos secciones. En «Cómo va la app» se cuentan aparte.
-- **Aceptables:** una lista con la cuota de cada una; al tocarla, la ventaja, la probabilidad de cobrar, la cuota justa y el análisis.
-- **Todas:** cada partido, NBA y fútbol por hora de inicio, con sus cuotas: el Ganador y la línea principal de hándicap y de puntos (los dos lados) y hasta 4 líneas alternativas o de un equipo donde alguien ve valor; en el fútbol, los tres resultados. Cada una lleva su nivel y, en el análisis, el veredicto que lo explica: cumple la regla, de prueba, sin validar (Betfair ve valor fuera del Ganador, el hándicap y los puntos del partido), descartada (falla un filtro), poca ventaja (menos de `MIN_EV`), solo el modelo o sin valor. Los partidos ya empezados no salen.
-- **Ficha del partido:**
-  - **NBA:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas;
-  - **fútbol:** las tres cuotas del 1X2 de bet365 frente a Betfair, con la probabilidad de cobrar (con el pago anticipado) y la ventaja de cada una; el margen de cada casa y el dinero de Betfair a la mejor cuota; la forma de cada equipo según ESPN (si la da); el resultado de la regla en esa liga en el backtest.
+  Como mucho 4 de la NBA y 4 de fútbol por informe, una por familia y partido, sin repetir la familia de una recomendada y con un máximo de 2 apuestas por partido entre las dos secciones. En la banca de la app se cuentan aparte.
+- **Aceptable** y **No apostar** no salen. Siguen en los datos de la página, para ir añadiendo vistas: todas las cuotas que importan de cada partido (el Ganador y la línea principal de hándicap y de puntos, los dos lados, hasta 4 líneas alternativas o de un equipo donde alguien ve valor y, en el fútbol, los tres resultados), cada una con su nivel, su veredicto (cumple la regla, de prueba, sin validar, descartada, poca ventaja, solo el modelo o sin valor) y el dinero de Betfair; la ficha de cada partido; las reglas, y el resumen del registro de señales y de la banca de la app.
+  - **Ficha del partido, NBA:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas.
+  - **Ficha del partido, fútbol:** las tres cuotas del 1X2 de bet365 frente a Betfair, con la probabilidad de cobrar (con el pago anticipado) y la ventaja de cada una; el margen de cada casa y el dinero de Betfair a la mejor cuota; la forma de cada equipo según ESPN (si la da); el resultado de la regla en esa liga en el backtest.
 
-  Es contexto, no señal: en los estudios de la NBA y del fútbol ninguno de estos factores gana a la cuota de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
-- **Dinero y otras casas** (en «La regla, punto por punto»): el margen de Betfair en ese mercado y, si OddsPapi da el libro de órdenes, cuánto se puede apostar a favor a la mejor cuota y cuánto en contra. Las recomendadas y las de prueba recuerdan mirar en un comparador si bet365 es la que más paga y si Pinnacle también ve ventaja: en el estudio de fútbol eso sube el CLV (ver [ESTUDIO.md](ESTUDIO.md), «Otras casas, el dinero y el volumen»).
-- **Aviso** si las cuotas tienen más de 3 h, con un enlace para lanzar una ejecución nueva.
-- **Qué funciona** (en «Cómo se decide si una apuesta es buena», al final de la página): el CLV de cada tipo de señal según el registro de señales.
-- **Cómo va la app:** la banca, el yield y el CLV de todo lo que ha propuesto la app con una banca de 100 €, con las últimas apuestas y el desglose por tipo (ver abajo).
+    Es contexto, no señal: en los estudios de la NBA y del fútbol ninguno de estos factores gana a la cuota de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
 - **Tus apuestas** no se apuntan en la página: «Ya la he apostado» y «Mis apuestas» se quitaron en diciembre de 2026 para dejarla sencilla. Lo que apuestes y cómo te va, cuéntalo por el chat con el asistente: lo usa para el estudio.
 
 ## Registro de señales (`docs/senales.json`)
@@ -78,16 +72,16 @@ Para saber qué funciona no hace falta apostarlo todo: basta con apuntar cada se
 - **guarda el dinero de Betfair** cuando salió la señal (`bf_margen`, el margen del mercado en la bolsa, y `bf_dinero`, lo que se podía apostar a la mejor cuota), para medir más adelante si el CLV depende de él;
 - **resume** por tipo (Ganador, línea principal, alternativas, fútbol) y tramo de ventaja (desde `MIN_EV` o de 1 % a `MIN_EV`): CLV medio e intervalo del 95 %. Cada partido y mercado cuenta una vez, porque sus líneas se mueven juntas. Un tipo **funciona** con 50 partidos o más y todo el intervalo por encima de 0 (entonces se puede pasar a ganadora) y **no funciona** con 20 o más y todo el intervalo por debajo.
 
-El resumen sale en la página («Qué funciona»). El tramo «Ganador desde `MIN_EV`» es la regla de las ganadoras: el registro la sigue validando con todas sus señales, no solo con las que apuestas. El archivo lleva una señal por línea para que los cambios se lean bien en git; no tiene datos personales.
+El resumen va en los datos de la página, aunque ahora no se enseña. El tramo «Ganador desde `MIN_EV`» es la regla de las ganadoras: el registro la sigue validando con todas sus señales, no solo con las que apuestas. El archivo lleva una señal por línea para que los cambios se lean bien en git; no tiene datos personales.
 
-### Cómo va la app (banca de 100 €)
+### La banca de la app (100 €)
 
 El registro también lleva la cuenta de lo que habría ganado la app apostando todo lo que propone, como un tipster:
 
 - **Apuesta:** la primera vez que la página propone una cuota, como recomendada o de prueba, se apunta en su señal (`apuesta`) con la cuota de ese momento y un stake sobre una banca fija de 100 € (`signals.BANK`): las recomendadas, Kelly fraccionado (`KELLY_FRACTION`, medio Kelly) como en la página; las de prueba, el mínimo (`MIN_STAKE`). Si una prueba pasa luego a recomendada antes del partido, se apunta de nuevo como recomendada; al revés, no. El stake es sobre los 100 € iniciales, no sobre la banca del momento, para que cada apuesta pese lo mismo.
 - **Liquidación:** 4 horas después del inicio, con `resultados.json` y las reglas de `nbavalue/bets.py` (prórroga, empate exacto, oferta +20 de la NBA y pago anticipado del fútbol). Sin resultado en 5 días queda «sin resultado» y no cuenta.
-- **Resumen** (`signals.bank`; la página enseña la banca, el yield y el CLV, las últimas apuestas y el desglose por tipo): banca (100 € + beneficio), beneficio, apostado, **yield = beneficio / apostado**, acierto (ganadas / ganadas y perdidas), cuota media, CLV medio con la cuota apostada, beneficio esperado (Σ stake × EV) y caída máxima (la mayor bajada de la banca desde su máximo); en total y por tipo (recomendadas y de prueba), con las 15 últimas apuestas.
-- Las señales con apuesta no se borran a los 120 días, para que los totales no cambien; la tabla «Qué funciona» mira solo las de los últimos 120 días.
+- **Resumen** (`signals.bank`, en los datos de la página aunque ahora no se enseña): banca (100 € + beneficio), beneficio, apostado, **yield = beneficio / apostado**, acierto (ganadas / ganadas y perdidas), cuota media, CLV medio con la cuota apostada, beneficio esperado (Σ stake × EV) y caída máxima (la mayor bajada de la banca desde su máximo); en total y por tipo (recomendadas y de prueba), con las 15 últimas apuestas.
+- Las señales con apuesta no se borran a los 120 días, para que los totales no cambien; el resumen por tipo de señal mira solo las de los últimos 120 días.
 - Las apuestas de antes de que existiera la banca (del 11/12/2026 a las 16:08 UTC, cuando empezó el registro de señales, al 12/12 a las 22:25 UTC) se apuntaron a mano repasando las versiones publicadas de la página, como lo habría hecho cada ejecución, menos la prueba ORL @ PHI Menos de 204,5, que salió por un fallo ya arreglado.
 
 Con pocas apuestas el beneficio y el yield son sobre todo suerte: para saber si la app acierta, mira antes el CLV y compara el beneficio con el esperado.
@@ -96,7 +90,7 @@ Con pocas apuestas el beneficio y el yield son sobre todo suerte: para saber si 
 
 Cada ejecución publica en `docs/resultados.json` los resultados y las cuotas de cierre de los últimos **21 días** (`nbavalue/cloud.py`). Con ellos:
 
-- **se liquidan las apuestas de «Cómo va la app»**, con las reglas de `nbavalue/bets.py`:
+- **se liquidan las apuestas de la banca de la app**, con las reglas de `nbavalue/bets.py`:
   - prórroga incluida o no, según el mercado (sin prórroga = suma de los cuatro cuartos);
   - ganador empatado a tiempo reglamentario, push en líneas enteras de hándicap o total: devuelta;
   - ganador con la oferta +20 activa: si se pierde, se mira la ventaja máxima del equipo en la jugada a jugada y se da por ganada si llegó a +20;
@@ -156,12 +150,14 @@ La nube calcula el plan sobre la **banca nominal** `INITIAL_BANKROLL` sin nada e
 - **Mínimo de la casa:** si el Kelly fraccionado no llega a `MIN_STAKE` pero el Kelly completo sí, se apuesta `MIN_STAKE` (por debajo del Kelly completo el crecimiento esperado sigue siendo positivo). Si ni el completo llega, se descarta.
 - **Tope de exposición:** si el total de las apuestas abiertas supera `MAX_EXPOSURE` × banca, todos los stakes se escalan a la baja.
 
-El plan son las «Recomendadas» de la página. La nube marca qué apuestas entran (`en_plan`) y la página da el stake en % de la banca (el Kelly fraccionado, o el mínimo) y en euros con 100 €: para otra banca, el mismo porcentaje.
+El plan son las recomendadas de la página. La nube marca qué apuestas entran (`en_plan`) y la página da el importe con una banca de 100 € (el Kelly fraccionado, nunca por debajo del mínimo); con otra banca, en proporción.
 
 ### 3. Cómo se vigila que funciona
-- **Registro de señales** («Qué funciona»): el CLV de cada tipo de señal con su intervalo del 95 %, se apueste o no. Es lo que dice antes si una regla gana al cierre.
-- **Cómo va la app:** banca, yield y CLV de lo que propone, con una banca de 100 €.
+- **Registro de señales** (`senales.json`): el CLV de cada tipo de señal con su intervalo del 95 %, se apueste o no. Es lo que dice antes si una regla gana al cierre.
+- **Banca de la app** (`senales.json`): banca, yield y CLV de lo que propone, con una banca de 100 €.
 - **Tus resultados:** se cuentan por el chat.
+
+Ninguno sale ahora en la página: se consultan en `senales.json` o por el chat.
 
 Hasta diciembre de 2026 la página llevaba además fases (validación de 50 apuestas, pausas por CLV negativo o por caída de la banca y avisos de revisión) calculadas con el registro de apuestas del navegador; se quitaron con él. Si la regla de las recomendadas deja de ganar al cierre en el registro de señales, se revisa a mano.
 

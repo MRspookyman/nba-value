@@ -1,4 +1,5 @@
-"""Página «Hoy»: datos que lleva el informe, filtros, sin registro de apuestas en el navegador y JS que compila."""
+"""Página «Hoy»: datos que lleva el informe, las apuestas que enseña (su JS, ejecutado con node), nada guardado del
+usuario y JS que compila."""
 
 from __future__ import annotations
 
@@ -174,12 +175,12 @@ def test_python_grades_football(n):
 
 
 def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
-    """La ejecución diaria apunta las señales después de escribir la página y luego le pone el resumen nuevo (con «La
-    app con 100 €»): solo cambia ese bloque, aunque un texto lleve «</script>»."""
+    """La ejecución diaria apunta las señales después de escribir la página y luego le pone el resumen nuevo: solo
+    cambia ese bloque, aunque un texto lleve «</script>»."""
     df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])
     page = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, {"total": 1})
     before = page.read_text(encoding="utf-8")
-    assert '<section id="appbank"' in before and "function appBank()" in before
+    assert _embedded(before, "signals") == {"total": 1}
     summary = {"total": 2, "banca": {"banca": 101.5, "ultimas": [{"partido": "A </script><b>B"}]}}
     after = write_signals(page, summary).read_text(encoding="utf-8")
     assert _embedded(after, "signals") == summary
@@ -187,17 +188,98 @@ def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
     assert re.sub(block, "", after, flags=re.DOTALL) == re.sub(block, "", before, flags=re.DOTALL)
 
 
-def test_the_page_filters_by_type_and_sport_and_keeps_nothing_of_the_user(tmp_path):
-    """Filtros por tipo (recomendadas, de prueba, aceptables, todas) y deporte; sin «Ya la he apostado» ni registro
-    en el navegador: los resultados del usuario se cuentan por el chat."""
-    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])
-    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE).read_text(
+# DOM mínimo para ejecutar la página con node: cada elemento guarda lo que se le escribe, y la hora es fija
+_DOM = """
+const blocks = __BLOCKS__, els = {};
+globalThis.document = {getElementById: id => els[id] ??= {textContent: blocks[id] ?? '', innerHTML: ''},
+                       addEventListener() {}, hidden: false};
+globalThis.addEventListener = () => {};
+globalThis.matchMedia = () => ({matches: false});
+const T = Date.parse(__NOW__), RealDate = Date;
+globalThis.Date = class extends RealDate {
+  constructor(...a) { super(...(a.length ? a : [T])); }
+  static now() { return T; }
+};
+"""
+_SHOW = ("console.log(JSON.stringify(Object.fromEntries(Object.entries(els).filter(([k]) => !(k in blocks))"
+         ".map(([k, e]) => [k, e.innerHTML || e.textContent]))));")
+NOW = "2026-12-10T17:00:00Z"               # media hora después del informe (STATE["generado"])
+LATER = "2026-12-11T00:30:00+00:00"        # un partido que a esa hora aún no ha empezado
+
+
+def _render(html: str, now: str, tmp_path: Path) -> dict[str, str]:
+    """Ejecuta el JS de la página con node a la hora `now`: lo que escribe en cada elemento (list, notice, rules…)."""
+    if shutil.which("node") is None:
+        pytest.skip("node no está en el PATH")
+    blocks = dict(re.findall(r'<script id="(\w+)" type="application/json">(.*?)</script>', html, re.DOTALL))
+    code = "\n".join(re.findall(r"<script>(.*?)</script>", html, re.DOTALL))
+    js = tmp_path / "render.js"
+    js.write_text(_DOM.replace("__BLOCKS__", json.dumps(blocks)).replace("__NOW__", json.dumps(now)) + code + "\n"
+                  + _SHOW, encoding="utf-8")
+    return json.loads(subprocess.run(["node", str(js)], capture_output=True, text=True, check=True).stdout)
+
+
+def _page(df: pd.DataFrame, tmp_path: Path, state: dict = STATE) -> str:
+    return write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], state).read_text(
         encoding="utf-8")
-    assert '<nav class="filters" id="filters"' in html
-    for key in ("recomendadas", "prueba", "aceptables", "todas", "nba", "futbol"):
-        assert f"{key}:" in html or f"'{key}'" in html
-    for gone in ("localStorage", "Ya la he apostado", "Mis apuestas", "apuestas.html", "data-save"):
-        assert gone not in html
+
+
+def test_the_page_shows_only_what_the_app_proposes(tmp_path):
+    """Solo lo que propone la app (el plan y las pruebas) de partidos sin empezar, por hora y la recomendada primero:
+    importe con Kelly fraccionado sobre 100 € (las pruebas, el mínimo) y cuota mínima."""
+    fut = {**_pick("fff666", "A", 1.0), "deporte": "futbol", "liga": "Bundesliga", "partido": "Hoffenheim – Bayern",
+           "seleccion": "TSG Hoffenheim", "mercado": "Resultado final", "cuota": 3.9, "p": 0.25, "p_ref": 0.25,
+           "p_extra": 0.02, "veredicto": "ganadora", "en_plan": True, "inicio_utc": "2026-12-11T16:30:00+00:00",
+           "fixture_id": "id200", "market_id": "900", "outcome_id": "901", "game_id": "fut:1"}
+    df = pd.DataFrame([
+        {**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True, "inicio_utc": LATER,
+         "link": "https://www.bet365.es/#/AC/B18/"},
+        {**_pick("ccc333", "B", float("nan")), "seleccion": "Celtics", "outcome_id": "113", "veredicto": "ganadora",
+         "inicio_utc": LATER},                                                    # recomendada que no entra en el plan
+        _line("bbb222", "Under 220.5", "201", 0.49, "explorar", ev_mercado=0.04, en_explorar=True,
+              explorar_tipo="principal", inicio_utc=LATER),
+        _line("ddd444", "Over 220.5", "201", 0.51, inicio_utc=LATER),             # sin valor
+        {**_pick("eee555", "A", 2.0), "seleccion": "Lakers", "outcome_id": "114", "veredicto": "ganadora",
+         "en_plan": True},                                                        # ya ha empezado
+        fut,
+    ])
+    page = _render(_page(df, tmp_path), NOW, tmp_path)
+    shown = page["list"]
+    assert re.findall(r'<p class="sel">(.*?)</p>', shown) == ["Knicks", "Menos de 220,5", "TSG Hoffenheim"]
+    assert re.findall(r'<article class="bet (\w+)">', shown) == ["win", "test", "win"]
+    # Knicks: cobra con 0,55 + 0,01 de la oferta; Kelly completo 7,1 % × 0,25 × 100 € = 1,78 €; mínima (1 + 2 %) / 0,56
+    assert "Apuesta <b>1,78 €</b>" in shown and "si paga 1,83 o más</p>" in shown
+    assert "Apuesta <b>1,00 €</b>" in shown and "si paga 1,86 o más</p>" in shown      # prueba: el mínimo
+    assert "si paga 3,78 o más y el partido muestra «Pago anticipado»" in shown          # Kelly < mínimo: el mínimo
+    assert "Bundesliga · " in shown and 'href="https://www.bet365.es/#/AC/B18/"' in shown
+    assert "Kelly fraccionado (×0,25)" in page["rules"] and page["notice"] == ""
+
+
+def test_the_page_says_why_there_is_nothing_to_bet(tmp_path):
+    gone = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])  # empezó a las 0:30
+    page = _render(_page(gone, tmp_path), NOW, tmp_path)
+    assert "Ahora no hay ninguna apuesta" in page["list"] and "La única de este informe ya ha empezado." in page["list"]
+    none = pd.DataFrame([{**_pick("bbb222", "X", float("nan")), "veredicto": "sin_valor", "inicio_utc": LATER}])
+    assert "Ninguna cuota cumple las reglas ahora mismo." in _render(_page(none, tmp_path), NOW, tmp_path)["list"]
+
+
+def test_the_page_warns_when_the_odds_are_old(tmp_path):
+    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True, "inicio_utc": LATER}])
+    html = _page(df, tmp_path, {**STATE, "actualizar": "https://github.com/o/r/actions/workflows/daily.yml"})
+    assert _render(html, "2026-12-10T18:00:00Z", tmp_path)["notice"] == ""         # hora y media: aún valen
+    old = _render(html, "2026-12-10T20:45:00Z", tmp_path)["notice"]
+    assert "Las cuotas son de hace 4 h" in old and 'href="https://github.com/o/r/actions/workflows/daily.yml"' in old
+
+
+def test_the_page_starts_simple_and_keeps_nothing_of_the_user(tmp_path):
+    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app; los datos
+    del informe siguen en la página."""
+    html = _page(pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}]), tmp_path)
+    ui = re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", html, flags=re.DOTALL)
+    for gone in ("localStorage", "Ya la he apostado", "Mis apuestas", "apuestas.html", 'id="filters"', "Aceptable",
+                 "Por qué", "appbank", "Cómo va la app"):
+        assert gone not in ui
+    assert {"data", "cards", "planinfo", "signals"} <= set(re.findall(r'<script id="(\w+)"', html))
 
 
 def test_app_files_send_the_old_bets_page_to_today(tmp_path):

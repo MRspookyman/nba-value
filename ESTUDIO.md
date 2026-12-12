@@ -178,9 +178,9 @@ La regla validada da pocas apuestas: 3–4 al mes sin la oferta +20 y 13–20 co
 
 | Nivel | Qué es | Importe | Cómo se mide |
 |---|---|---|---|
-| **Ganadoras** | Ganador del partido, Betfair ve ≥ `MIN_EV` (la regla validada) | Medio Kelly | Registro de señales y «Cómo va la app» |
-| **Para explorar** | Ganador con un 1 % a `MIN_EV`; línea principal o alternativas de hándicap y puntos con ≥ `MIN_EV`; mismos filtros de seguridad | El mínimo (0,10 €), como mucho 4 al día | Registro de señales y, aparte, «Cómo va la app» |
-| **Registro de señales** | Todas las señales anteriores, se apuesten o no | Nada | CLV al cierre por tipo y tramo de ventaja: tabla «Qué funciona» |
+| **Ganadoras** | Ganador del partido, Betfair ve ≥ `MIN_EV` (la regla validada) | Medio Kelly | Registro de señales y banca de la app |
+| **Para explorar** | Ganador con un 1 % a `MIN_EV`; línea principal o alternativas de hándicap y puntos con ≥ `MIN_EV`; mismos filtros de seguridad | El mínimo (0,10 €), como mucho 4 al día | Registro de señales y, aparte, banca de la app |
+| **Registro de señales** | Todas las señales anteriores, se apuesten o no | Nada | CLV al cierre por tipo y tramo de ventaja: resumen «Qué funciona» |
 
 - **Por qué el CLV y no el beneficio:** con cuotas de 2 a 4 y un 5 % de ventaja, el beneficio necesita más de mil apuestas para separar la suerte de la ventaja; el CLV, unas 50. El 10/12 se acertaron 6 de 8 apuestas cuando lo esperado era 3,5: ese día no dice nada del método.
 - **Cuándo un tipo pasa a ganadora:** con 50 partidos o más y todo el intervalo del 95 % del CLV por encima de 0. Con 20 o más y todo el intervalo por debajo, se deja. Las líneas de un mismo partido cuentan como una, porque ganan o pierden juntas.
@@ -407,8 +407,7 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 
 ### Rutina (hacia las 18:17 y las 23:17)
 
-1. Abre la página: se abre en **Recomendadas**, las que cumplen la regla de su deporte. Si no hay ninguna, ese día no se apuesta.
-   - Con los filtros de arriba se ven las **de prueba**, las **aceptables** y **todas** las cuotas de cada partido, con su veredicto, su análisis y la ficha del partido, y se elige deporte.
+1. Abre la página: salen las apuestas que propone la app, las **recomendadas** (las que cumplen la regla de su deporte) y las **de prueba**, cada una con su importe y su cuota mínima. Si no hay ninguna, ese día no se apuesta.
 2. Para cada recomendada (en la NBA, siempre el **Ganador del partido**; en el fútbol, el 1 o el 2) y cada apuesta **de prueba** (con 0,10 €):
    - abre el partido en bet365;
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
@@ -417,18 +416,18 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
    - si la página avisa de que las cuotas tienen más de 3 h, lanza antes una ejecución nueva con el enlace del aviso (gasta 2 peticiones de las 240 del mes);
    - en el fútbol, apuesta solo si el partido muestra «Pago anticipado». Sus cuotas son de la primera ejecución del día (una nueva no las renueva): compara con la mínima.
 3. Cuenta por el chat lo que apuestes (qué, a qué cuota y cuánto) y, cuando acabe, si ganaste o perdiste: entra en el estudio. La página no guarda nada tuyo.
-4. No hagas nada más. Las apuestas de la app («Cómo va la app») se apuntan, se liquidan (incluida la oferta +20) y miden su CLV solas en la nube.
+4. No hagas nada más. Las apuestas de la app (su banca de 100 €, en `senales.json`) se apuntan, se liquidan (incluida la oferta +20) y miden su CLV solas en la nube.
 
 ### Control del riesgo
 
-- **Stake:** medio Kelly sobre tu banca: la página lo da en % de la banca (y en euros con 100 €). Con 10 € suele quedar entre 0,10 y 0,50 € por apuesta.
-- **Parar y revisar** si tu banca cae a la mitad, o si tras 50 apuestas el CLV de las recomendadas es negativo («Qué funciona» y «Cómo va la app»). Hasta diciembre de 2026 la página lo calculaba sola con el registro de apuestas del navegador; ahora se mira con esos dos resúmenes y lo que cuentas por el chat.
+- **Stake:** medio Kelly sobre tu banca: la página lo da en euros con una banca de 100 €; con otra banca, en proporción. Con 10 € suele quedar entre 0,10 y 0,50 € por apuesta.
+- **Parar y revisar** si tu banca cae a la mitad, o si tras 50 apuestas el CLV de las recomendadas es negativo (registro de señales y banca de la app, en `senales.json`). Hasta diciembre de 2026 la página lo calculaba sola con el registro de apuestas del navegador; ahora se mira con esos dos resúmenes y lo que cuentas por el chat.
 - **Señales de alarma:** una caída del 30 % desde el máximo, un CLV por debajo de −2 % tras 30 apuestas o un beneficio real muy por debajo del esperado.
 
 ### Qué esperar
 
 - **Validación:** unas 50 apuestas, es decir, 2–4 meses.
-- **Volumen:** de 0 a 2 recomendadas de la NBA al día, unas 4 o más de fútbol a la semana (sobre todo en fin de semana) y de 0 a 4 pruebas por deporte. El registro de señales apunta muchas más (todas las líneas con señal), así que la tabla «Qué funciona» tendrá muestra mucho antes que tus apuestas.
+- **Volumen:** de 0 a 2 recomendadas de la NBA al día, unas 4 o más de fútbol a la semana (sobre todo en fin de semana) y de 0 a 4 pruebas por deporte. El registro de señales apunta muchas más (todas las líneas con señal), así que el resumen por tipo de señal tendrá muestra mucho antes que tus apuestas.
 - **Beneficio esperado:** de céntimos a pocos euros, por ejemplo 15 apuestas al mes × 0,30 € × un 5 % de ventaja ≈ +0,25 € al mes. Con 10 € esto es una **prueba del método**, no una fuente de ingresos.
 - **Si tras 50 apuestas el CLV es positivo:**
   - se puede plantear subir la banca;

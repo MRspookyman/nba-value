@@ -307,7 +307,7 @@ def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float) -> pd
 def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.DataFrame | None:
     """Informe del día: evalúa las cuotas de la NBA y, con FUTBOL=1, las del fútbol, elige las ganadoras (en_plan) y
     las apuestas de prueba (en_explorar) y escribe la página. Devuelve las cuotas evaluadas (None si no hay) para el
-    registro de señales. `signals_summary` es el resumen del registro para la tabla «Qué funciona» (si no, el de
+    registro de señales. `signals_summary` es el resumen del registro que va en los datos de la página (si no, el de
     docs/senales.json si existe)."""
     if signals_summary is None:
         signals_summary = _signals_summary(Path("docs") / signals.FILE, _rules(cfg))
@@ -399,7 +399,7 @@ def _signals_summary(path: Path, rules: Rules) -> dict:
     try:
         return signals.summary(signals.load(path), rules)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"[aviso] registro de señales ilegible ({exc}); la tabla «Qué funciona» sale vacía")
+        print(f"[aviso] registro de señales ilegible ({exc}); el resumen de la página sale vacío")
         return {}
 
 
@@ -465,7 +465,7 @@ def cmd_daily(cfg: Config, args) -> None:
     site.mkdir(exist_ok=True)
     rules = _rules(cfg)
     # Primero los resultados y las cuotas de cierre: con ellas el registro de señales mide el CLV de lo de anoche y
-    # la tabla «Qué funciona» de la página sale al día.
+    # el resumen de la página sale al día.
     res = cloud.update(cfg, site / "resultados.json")
     log_path = site / signals.FILE
     try:

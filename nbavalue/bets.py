@@ -1,6 +1,6 @@
 """Liquidación de una apuesta de equipo o jugador con el resultado final (reglas habituales de bet365).
 
-Liquida las apuestas de «Cómo va la app» (signals.bank) con docs/resultados.json y las del backtest con cuotas reales
+Liquida las apuestas de la banca de la app (signals.bank) con docs/resultados.json y las del backtest con cuotas reales
 (backtest_cuotas.py).
 """
 
