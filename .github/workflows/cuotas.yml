@@ -7,11 +7,15 @@ name: cuotas
 on:
   workflow_dispatch:
   push:
+    branches: [main]  # una sola copia: el historial gratuito admite una llamada cada 5 s por clave
     paths:
       - "nbavalue/backtest_cuotas.py"
       - ".github/workflows/cuotas.yml"
 permissions:
   contents: read
+concurrency:  # nunca dos a la vez: se pisarían el límite de una llamada cada 5 s
+  group: cuotas
+  cancel-in-progress: false
 jobs:
   cuotas:
     runs-on: ubuntu-latest
