@@ -240,7 +240,8 @@ def test_the_page_shows_only_what_the_app_proposes(tmp_path):
     fut = _settle({**_pick("fff666", "A", 1.0), "deporte": "futbol", "liga": "Bundesliga",
                    "partido": "Hoffenheim – Bayern", "seleccion": "TSG Hoffenheim", "mercado": "Resultado final",
                    "cuota": 3.9, "p": 0.25, "p_ref": 0.25, "p_extra": 0.02, "veredicto": "ganadora", "en_plan": True,
-                   "inicio_utc": "2026-12-12T14:30:00+00:00", "fixture_id": "id200", "market_id": "900",
+                   "inicio_utc": "2026-12-12T14:30:00+00:00", "cuotas_de": "2026-12-10T01:34:00Z",
+                   "fixture_id": "id200", "market_id": "900",
                    "outcome_id": "901", "game_id": "fut:1"},
                   kind="1x2", deporte="futbol", ot=False, early2=True)
     spread = _settle({**_pick("ggg777", "X", float("nan")), "seleccion": "Celtics +4", "mercado": "Handicap",
@@ -285,6 +286,10 @@ def test_the_page_shows_only_what_the_app_proposes(tmp_path):
         "Solo si bet365 paga 1,86 o más.", "Solo si bet365 paga 1,83 o más.", "Solo si bet365 paga 1,86 o más.",
         "Solo si bet365 paga 3,78 o más y el partido muestra «Pago anticipado»."]       # Kelly < mínimo: el mínimo
     assert 'href="https://www.bet365.es/#/AC/B18/"' in shown
+    # Las cuotas del fútbol son de una vez al día: la apuesta dice de cuándo son si tienen más de 3 h (las de la NBA,
+    # las de la página, las avisa el aviso general)
+    assert re.findall(r'<p class="warn">.*?<span>(.*?)</span></p>', shown) == [
+        "Cuota vista hace 15 h (jue 10, 02:34): puede haber cambiado."]
     assert page["reach"] == "Alcance: partidos hasta el sábado 12 a las 05:30."
     assert "Kelly fraccionado (×0,25)" in page["rules"] and page["notice"] == ""
 

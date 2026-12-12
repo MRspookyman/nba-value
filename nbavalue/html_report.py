@@ -54,6 +54,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   border-top:1px solid var(--line)}
 .stake{font-size:16px}
 .cond{margin-top:2px}
+.bet .warn{margin-top:10px}
 .stake b{font-weight:700}
 .open{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:600;text-decoration:none;
   white-space:nowrap;flex:none}
@@ -254,6 +255,12 @@ function nextRun() {
   const day = best.toDateString() === now.toDateString() ? 'hoy' : 'mañana';
   return `${day} hacia las ${best.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'})}`;
 }
+// Las cuotas del fútbol se piden una vez al día (cuotas_de) y pueden ser mucho más viejas que la página: cada apuesta
+// avisa con la hora de las suyas. Las de la NBA son las de la página, y de esas avisa el aviso general.
+function oldOdds(r) {
+  const h = r.cuotas_de ? (Date.now() - Date.parse(r.cuotas_de)) / 36e5 : 0;
+  return h > STALE_H ? `<p class="warn">${ICON.aviso}<span>Cuota vista hace ${Math.floor(h)} h (${esc(when(r.cuotas_de))}): puede haber cambiado.</span></p>` : '';
+}
 function card(r) {
   const win = Boolean(r.en_plan), how = howToWin(r);
   const cond = `Solo si ${BOOK} paga ${dec(minOdds(r))} o más${isFut(r) && r.p_extra ? ' y el partido muestra «Pago anticipado»' : ''}.`;
@@ -262,7 +269,7 @@ function card(r) {
     <div class="bet-h"><span>${esc(head(r))}</span><span class="chip ${win ? 'win' : 'test'}">${win ? ICON.ok + 'Recomendada' : 'De prueba'}</span></div>
     <div class="bet-main"><div><p class="sel">${esc(betTitle(r))}</p><p class="mkt">${esc(r.partido)} · ${esc(mktLabel(r.mercado))}</p></div>
       <b class="odds">${dec(r.cuota)}</b></div>
-    ${how ? `<p class="how">${esc(how)}</p>` : ''}
+    ${how ? `<p class="how">${esc(how)}</p>` : ''}${oldOdds(r)}
     <div class="bet-f"><p class="stake">Apuesta <b>${eur(stake(r))}</b></p>${link}</div>
     <p class="meta cond">${esc(cond)}</p>
   </article>`;

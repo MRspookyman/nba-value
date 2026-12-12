@@ -46,7 +46,8 @@ La página («Qué apostar») empieza por lo más sencillo, para ir creciendo de
 - la hora, la liga y cuánto falta;
 - **qué se apuesta, en palabras** («Gana Knicks», «Empate», «Celtics +4», «Más de 215,5 puntos»), el partido y el mercado, y la cuota de bet365;
 - **qué tiene que pasar para cobrar** («Ganas si…»), con las reglas con las que se liquida (`bets.grade`): si cuenta la prórroga, la devolución en las líneas enteras y la oferta +20 o el «Pago anticipado»;
-- el importe con una banca de 100 €, la cuota mínima para apostar (en el fútbol, además, que el partido muestre «Pago anticipado») y un enlace a bet365.
+- el importe con una banca de 100 €, la cuota mínima para apostar (en el fútbol, además, que el partido muestre «Pago anticipado») y un enlace a bet365;
+- en el fútbol, si su cuota tiene más de 3 h, de cuándo es: se pide una vez al día y puede ser bastante más vieja que la página.
 
 Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) con la hora de la próxima revisión; si las cuotas tienen más de 3 h, avisa con un enlace para lanzar una ejecución nueva.
 
@@ -289,7 +290,7 @@ Qué dice la literatura y cómo se aplica:
 
 Con `FUTBOL=1` (activado en el workflow), el informe añade el resultado final (1X2) de la Premier League, LaLiga, la Serie A, la Bundesliga y la Ligue 1 (`nbavalue/futbol_diario.py`):
 
-- **Cuotas:** las de bet365.es y Betfair Exchange, como mucho una vez al día y solo de las ligas que juegan en las próximas `HOURS_AHEAD` horas según ESPN. Se guardan en `docs/futbol.json`, un partido por línea, y la segunda ejecución del día reutiliza esas cuotas. La página dice de qué hora son: antes de apostar, comprueba que bet365 sigue pagando la cuota mínima.
+- **Cuotas:** las de bet365.es y Betfair Exchange, como mucho una vez al día y solo de las ligas que juegan en las próximas `HOURS_AHEAD` horas según ESPN. Se guardan en `docs/futbol.json`, un partido por línea, y la segunda ejecución del día reutiliza esas cuotas. Si tienen más de 3 h, cada apuesta dice de cuándo son: antes de apostar, comprueba que bet365 sigue pagando la cuota mínima.
 - **Ventaja:** la lógica de las ganadoras con los tres resultados. Betfair sin margen (1, X y 2) frente a la cuota de bet365, más el **pago anticipado** de bet365: si tu equipo se pone dos goles por delante, la apuesta se paga como ganada aunque luego no gane. Esa probabilidad sale del estudio: entre un 1,2 % y un 2,2 % según la probabilidad de ganar.
 - **Nivel** (`selection.football_rule`), con al menos `MIN_EV` y los filtros de seguridad (cuota entre 1,30 y `MAX_ODDS`; Betfair y bet365 sin margen a menos de 12 puntos):
   - **Recomendada** en la Premier League, LaLiga, la Bundesliga y la Ligue 1 con cuota de 2,50 o más. En el backtest la regla con la oferta gana al cierre en las cuatro con las dos referencias (Betfair 2024-26 y Pinnacle 2019-26), con el intervalo del 95 % por encima de 0;
