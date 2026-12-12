@@ -363,12 +363,28 @@ Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfai
 - **Que bet365 pague mucho más que la media no es mala señal:** el CLV sube con la diferencia (con Pinnacle: menos de 3 %, +2,7 %; 3–6 %, +4,3 %; 6–10 %, +6,1 %; 10 % o más, +11,3 % con 69 apuestas). Con tan pocas apuestas en el último tramo, el beneficio todavía es ruido (−19 %, IC −60 % a +22 %). Ojo: una cuota muy por encima del resto también puede ser un error que la casa anule (las condiciones de bet365 lo permiten con «errores evidentes»).
 - **Cuando las casas no se ponen de acuerdo** (cuota máxima un 10 % o más por encima de la media), el CLV es mayor (+6,4 %): hay más precios viejos.
 
-**Lo que dicen nuestros datos: NBA.** El historial gratuito de OddsPapi trae Pinnacle (también DraftKings, FanDuel, William Hill, Unibet, SBOBET y Singbet) para los partidos terminados. El workflow *cuotas* mide con él qué casa acierta más y si la regla de Betfair en el Ganador mejora cuando Pinnacle también ve ventaja (`reports/cuotas_otras_casas.md`). Con las 3 semanas que hay en la caché la muestra es pequeña; crece en cada ejecución.
+**Lo que dicen nuestros datos: NBA** (workflow *cuotas*, `reports/cuotas_otras_casas.md`). El historial gratuito de OddsPapi trae Pinnacle (también DraftKings, FanDuel, William Hill, Unibet, SBOBET y Singbet) para los partidos terminados. Con los de la caché del informe diario: 126 partidos de las últimas 3 semanas, todos con Pinnacle; decisión 7 h antes del inicio.
+
+*¿Qué casa acierta más?* Log loss de la línea principal (menos es mejor) y diferencia con bet365, con su IC 95 % por partido:
+
+| Mercado | Momento | Selecciones | bet365 | Pinnacle | Betfair | Pinnacle − bet365 | Betfair − bet365 |
+|---|---|---|---|---|---|---|---|
+| Ganador | 7 h antes | 252 | 0,6634 | 0,6608 | 0,6615 | −0,0026 (−0,0074 a +0,0022) | −0,0019 (−0,0063 a +0,0024) |
+| Ganador | cierre | 252 | 0,6612 | 0,6580 | 0,6575 | −0,0032 (−0,0082 a +0,0018) | −0,0037 (−0,0083 a +0,0009) |
+| Hándicap | 7 h antes | 156 | 0,6927 | 0,6923 | – | −0,0004 (−0,0045 a +0,0036) | – |
+| Hándicap | cierre | 148 | 0,6914 | 0,6888 | – | −0,0026 (−0,0150 a +0,0098) | – |
+| Totales | 7 h antes | 226 | 0,6935 | 0,6921 | – | −0,0014 (−0,0087 a +0,0058) | – |
+| Totales | cierre | 192 | 0,6884 | 0,6884 | – | 0,0000 (−0,0094 a +0,0094) | – |
+
+- Mismo orden que en el fútbol: Pinnacle y Betfair aciertan algo más que bet365 y, al cierre del Ganador, Betfair y Pinnacle son las mejores. Pero con 126 partidos todos los intervalos cruzan el cero: todavía no se distingue del azar (en el fútbol, diferencias de este tamaño necesitaron miles de partidos).
+- *La regla de Betfair en el Ganador* (bet365 paga un 3 % o más) dio solo 4 apuestas en 3 semanas, con CLV +12,9 % frente al cierre de Betfair; en 3 de las 4 Pinnacle también veía ventaja. Son demasiado pocas para partirlas por lo que dice Pinnacle.
+- *Con Pinnacle de referencia* (bet365 paga un 3 % o más que Pinnacle sin margen; todas las líneas): 37 apuestas de 17 partidos. En totales, 30 apuestas de 10 partidos con CLV +7,9 % frente al cierre de Pinnacle (IC por partido +4,8 % a +11,0 %) y +5,3 % frente al del propio bet365 (+3,0 % a +7,6 %); en el Ganador, 5 apuestas con +12,5 % y +9,6 %. La rentabilidad (−21,7 % en totales, IC −89 % a +46 %) todavía es ruido. Es el retraso de las casas blandas: bet365 tarda en seguir a Pinnacle y después mueve su cuota en la misma dirección. Apostar todo bet365 sin elegir pierde lo que cuesta su margen (CLV −6,3 %, 2.048 apuestas).
+- Para la NBA: la regla de dinero en Betfair y la comprobación de Pinnacle se aplican por analogía con el fútbol, y los primeros datos van en la misma dirección. Pinnacle en directo daría más apuestas (sobre todo en totales), pero cada informe gastaría 1 petición más y no cabe en el plan gratuito. La muestra crece cada vez que corre el workflow (a mano o al cambiar el estudio). La caché de GitHub se borra tras 7 días sin usarse; si pasa, el historial se rehace con las 3 semanas que guarda la caché del informe.
 
 **Qué cambia en la app**
 
 - **Dinero en Betfair** (`BF_MAX_MARGIN` = 4 %): si el margen de Betfair en el mercado es del 4 % o más, su precio no basta para recomendar. En el fútbol, la apuesta queda de prueba; en la NBA (por analogía, sin estudio propio aún), «No apostar». OddsPapi da con cada precio de Betfair su libro de órdenes: la página enseña cuánto se puede apostar a favor a la mejor cuota y cuánto en contra, y el registro de señales guarda el margen y el dinero de cada señal para medir más adelante si el CLV depende de ellos.
-- **Otras casas:** las recomendadas y las de prueba recuerdan mirarlas en un comparador: es mejor si bet365 es la que más paga y si Pinnacle también ve ventaja.
+- **Otras casas:** las recomendadas y las de prueba recuerdan mirarlas en un comparador: es mejor si bet365 es la que más paga y si Pinnacle también ve ventaja. En la NBA, la página da el dato de la NBA (CLV +6 % cuando bet365 paga un 3 % más que Pinnacle).
 - **Lo que no se usa:** el porcentaje de apuestas del público (no hay datos gratis y no sirve), el movimiento de la cuota como señal (ya está en el cierre; se mide con el CLV) y las cuotas de otras casas en directo. Cada casa más cuesta 1 petición por informe: Pinnacle en la NBA y en el fútbol serían unas 3 al día, unas 90 al mes, y el plan gratuito (250) ya va justo con la NBA y el fútbol.
 
 ## 2. Plan
