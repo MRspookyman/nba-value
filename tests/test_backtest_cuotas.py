@@ -79,8 +79,18 @@ def test_others_report_splits_the_betfair_rule_by_what_pinnacle_says():
     assert "| Pinnacle − bet365 | Betfair − bet365 |" in text
     # al cierre las tres fuentes dan la misma probabilidad: diferencia cero, con su intervalo
     assert "| +0,0000 (+0,0000 a +0,0000) | +0,0000 (+0,0000 a +0,0000) |" in text
-    assert "| Todas | 20 |" in text  # las 10 apuestas con ventaja tienen dos lados: 20 selecciones
-    assert "| Pinnacle también ve 3 % o más | 10 |" in text and "| Pinnacle no ve ventaja | 10 |" in text
+    assert "| Todas | 20 | 10 |" in text  # las 10 apuestas con ventaja tienen dos lados: 20 selecciones, 10 partidos
+    assert "| Pinnacle también ve 3 % o más | 10 | 5 |" in text and "| Pinnacle no ve ventaja | 10 | 5 |" in text
     assert "### Pinnacle de referencia" in text
     empty = bc.others_report(_rows().assign(p_pin=None, p_pin_close=None), 7)
     assert "Sin cuotas de Pinnacle" in empty
+
+
+def test_the_confidence_interval_counts_lines_of_the_same_game_once():
+    one_game = bc._ci([0.10, 0.10, 0.10, -0.02], groups=["a", "a", "a", "b"])
+    independent = bc._ci([0.10, 0.10, 0.10, -0.02])
+    width = lambda s: float(s.split("(")[1].split(" a ")[1].rstrip(" %)").replace(",", ".").replace("−", "-")) \
+        - float(s.split("(")[1].split(" a ")[0].rstrip(" %").replace(",", ".").replace("−", "-"))
+    assert one_game.startswith("+7,0 %") and independent.startswith("+7,0 %")
+    assert width(one_game) > width(independent)  # dos partidos, no cuatro apuestas independientes
+    assert bc._ci([0.05, 0.07], groups=["a", "a"]) == "+6,0 %"  # un solo partido: sin intervalo

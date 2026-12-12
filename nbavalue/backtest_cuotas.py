@@ -238,24 +238,35 @@ def _roi(b: pd.DataFrame) -> float:
 
 
 # ----------------------------------------------------------------------- otras casas
-def _ci(x: pd.Series) -> str:
-    """Media e IC 95 % (normal) en %, con coma decimal."""
-    x = pd.Series(x, dtype=float).dropna()
+def _ci(x, groups=None) -> str:
+    """Media e IC 95 % (normal) en %, con coma decimal. Con `groups` (el partido de cada apuesta), el error es el
+    agrupado por partido: varias líneas del mismo partido no cuentan como apuestas independientes."""
+    x = pd.Series(np.asarray(x, dtype=float))
+    keep = x.notna().to_numpy()
+    x = x[keep]
     if x.empty:
         return "–"
-    m = x.mean()
-    half = 1.96 * x.std(ddof=1) / math.sqrt(len(x)) if len(x) > 1 else float("nan")
+    m, n = x.mean(), len(x)
+    if groups is None:
+        se = x.std(ddof=1) / math.sqrt(n) if n > 1 else float("nan")
+    else:
+        g = np.asarray(groups)[keep]
+        k = len(set(g))
+        r = (x - m).groupby(g).sum()
+        se = math.sqrt(k / (k - 1) * (r ** 2).sum()) / n if k > 1 else float("nan")
+    half = 1.96 * se
     fmt = lambda v: f"{v * 100:+.1f} %".replace(".", ",").replace("-", "−")
     return fmt(m) + ("" if math.isnan(half) else f" ({fmt(m - half)} a {fmt(m + half)})")
 
 
 def _rule_row(name: str, b: pd.DataFrame, closes: tuple[str, ...]) -> str:
     if b.empty:
-        return f"| {name} | 0 |" + " |" * (3 + len(closes))
-    clv = " | ".join(_ci(b[c] * b["price"] - 1) for c in closes)
+        return f"| {name} | 0 | 0 |" + " |" * (3 + len(closes))
+    g = b["fixture"].to_numpy()
+    clv = " | ".join(_ci(b[c] * b["price"] - 1, g) for c in closes)
     odds = f"{b['price'].mean():.2f}".replace(".", ",")
-    return (f"| {name} | {len(b)} | {odds} | {b['won'].mean() * 100:.0f} % | {clv} "
-            f"| {_ci(np.where(b['won'], b['price'] - 1, -1))} |")
+    return (f"| {name} | {len(b)} | {b['fixture'].nunique()} | {odds} | {b['won'].mean() * 100:.0f} % | {clv} "
+            f"| {_ci(np.where(b['won'], b['price'] - 1, -1), g)} |")
 
 
 def _agree_label(ev: pd.Series, thr: float) -> pd.Series:
@@ -296,19 +307,22 @@ def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str
         h = ml[ml["p_ex"].notna() & ml["p_ex_close"].notna() & ((ml["p_ex"] - ml["p_book"]).abs() < 0.12)]
         b = h[h["p_ex"] * h["price"] - 1 >= min_ev]
         closes = ("p_ex_close", "p_pin_close", "p_close")
-        head = ("| Apuestas | Cuota media | Acierto | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 "
-                "| Rentabilidad |")
+        head = ("| Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair | CLV cierre Pinnacle "
+                "| CLV cierre bet365 | Rentabilidad |")
         L += ["", f"### Regla de Betfair en el ganador (bet365 paga {min_ev * 100:.0f} % o más): ¿qué dice Pinnacle?",
-              "", ("IC 95 % entre paréntesis. «Pinnacle también ve…»: la ventaja de la misma cuota de bet365 con "
-                   "Pinnacle sin margen en el mismo momento."), "",
-              "| Grupo " + head, "|---|---|---|---|---|---|---|---|", _rule_row("Todas", b, closes)]
+              "", ("IC 95 % por partido entre paréntesis. «Pinnacle también ve…»: la ventaja de la misma cuota de "
+                   "bet365 con Pinnacle sin margen en el mismo momento."), "",
+              "| Grupo " + head, "|---|---|---|---|---|---|---|---|---|", _rule_row("Todas", b, closes)]
         for k, part in b.groupby(_agree_label(b["p_pin"] * b["price"] - 1, min_ev)):
             L.append(_rule_row(str(k), part, closes))
     pin = rows[rows["p_pin"].notna() & rows["p_pin_close"].notna() & ((rows["p_pin"] - rows["p_book"]).abs() < 0.12)]
     closes = ("p_pin_close", "p_close")
     L += ["", f"### Pinnacle de referencia (bet365 paga {min_ev * 100:.0f} % o más que Pinnacle sin margen)", "",
-          "| Mercado | Apuestas | Cuota media | Acierto | CLV cierre Pinnacle | CLV cierre bet365 | Rentabilidad |",
-          "|---|---|---|---|---|---|---|", _rule_row("Todo bet365, sin elegir", pin, closes)]
+          ("Todas las líneas, no solo la principal: un partido puede dar varias apuestas, y el IC 95 % es por "
+           "partido."), "",
+          ("| Mercado | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Pinnacle | CLV cierre bet365 "
+           "| Rentabilidad |"),
+          "|---|---|---|---|---|---|---|---|", _rule_row("Todo bet365, sin elegir", pin, closes)]
     for kind, g in pin.groupby("kind"):
         L.append(_rule_row(kind, g[g["p_pin"] * g["price"] - 1 >= min_ev], closes))
     return "\n".join(L) + "\n"
