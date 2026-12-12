@@ -369,11 +369,15 @@ def explore_type(row: pd.Series, rules: Rules) -> str | None:
     - «ganador»: el Ganador del partido con una ventaja entre EXPLORE_MIN_EV y min_ev;
     - «principal» / «alternativa»: hándicap o total del partido (línea principal o no) con ventaja ≥ min_ev;
     - «futbol»: el 1X2 del fútbol con el pago anticipado, con ventaja ≥ min_ev (de EXPLORE_MIN_EV a min_ev solo se
-      apunta en el registro de señales)."""
+      apunta en el registro de señales).
+    En la NBA, con poco dinero en Betfair (`thin_betfair`) no hay prueba: su precio no basta para medir nada y queda en
+    «No apostar»; el registro de señales la apunta igual, con su margen. En el fútbol, ese caso es justo una prueba."""
     sig = signal_type(row, rules)
     if sig is None:
         return None
     kind, ev_m = sig
+    if kind != FOOTBALL and thin_betfair(row) is not None:
+        return None
     if kind == "ganador":
         return kind if ev_m < rules.min_ev else None
     return kind if ev_m >= rules.min_ev else None
@@ -410,11 +414,11 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
             reason += f". Por qué no es ganadora: {football_rule(row)[1].split(': ', 1)[-1]}"
         return "explorar", reason
     if sharp and ev_m is not None and ev_m >= rules.min_ev:
+        if (m := thin_betfair(row)) is not None:
+            return "descartada", f"Betfair ve {ev_m:+.1%}, pero con poco dinero detrás (margen {m:.1%}): no es fiable"
         if not validated_market(row) and not is_football(row):
             return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
                                    "(solo vale en el Ganador)")
-        if (m := thin_betfair(row)) is not None:
-            return "descartada", f"Betfair ve {ev_m:+.1%}, pero con poco dinero detrás (margen {m:.1%}): no es fiable"
         return "descartada", f"Betfair ve {ev_m:+.1%}, pero falla un filtro de seguridad (cuota o discrepancia)"
     if ev_m is not None and ev_m > 0:
         return "poca_ventaja", f"El mercado ve {ev_m:+.1%}, menos del mínimo del {rules.min_ev:.0%}: el ruido se lo come"

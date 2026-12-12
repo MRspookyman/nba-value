@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from nbavalue.selection import (FAIR_EV, Rules, assess, bf_margin, daily_plan, explore_candidates, explore_type,
-                                grade_frame, level, stake_to_bet, thin_betfair, verdict)
+                                grade_frame, level, signal_type, stake_to_bet, thin_betfair, verdict)
 
 RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0)
 WINNER = json.dumps({"kind": "moneyline", "period": "game"})
@@ -173,6 +173,21 @@ def test_little_money_in_betfair_keeps_a_pick_out_of_the_recommended_and_accepta
     assert "poco dinero detrás (margen 6.0%)" in verdict(thin, "C", RULES)[1]
     fair = pick(cuota_ref=2.30, cuota_ref_otra=1.60, p_ref=0.385)                   # precio justo, pero sin dinero
     assert level(fair, verdict(fair, assess(fair, RULES)[1], RULES)[0], RULES)[0] == "no_apostar"
+
+
+def test_little_money_in_betfair_also_keeps_an_nba_total_out_of_the_test_bets():
+    # La línea principal de un total con ventaja según Betfair es una prueba... salvo que Betfair tenga poco dinero
+    # (2,20 / 1,63: margen 6,8 %). Entonces, «No apostar», como en el Ganador; el registro de señales la apunta igual.
+    kw = {"liquidacion": TOTAL, "seleccion": "Under 204.5", "cuota": 2.3, "p_ref": 0.46, "p_casa": 0.45, "p_modelo": None}
+    liquid = pick(id="l", partido="ORL @ PHI", market_id=10, cuota_ref=2.16, cuota_ref_otra=1.86, **kw)  # margen 0,1 %
+    thin = pick(id="t", partido="ATL @ POR", market_id=10, cuota_ref=2.20, cuota_ref_otra=1.63, **kw)
+    g = grade_frame(pd.DataFrame([liquid, thin]), RULES)
+    assert list(g["linea_principal"]) == [True, True]
+    assert list(g["veredicto"]) == ["explorar", "descartada"] and list(g["nivel"]) == ["prueba", "no_apostar"]
+    assert "poco dinero detrás (margen 6.8%)" in g["motivo"].iloc[1]
+    assert "Betfair tiene poco dinero en este mercado (margen 6.8%)" in g["nivel_motivo"].iloc[1]
+    assert explore_type(g.iloc[1], RULES) is None
+    assert signal_type(g.iloc[1], RULES) == ("principal", pytest.approx(0.058))  # el registro de señales la apunta
 
 
 def test_only_the_main_line_of_a_total_can_be_acceptable():
