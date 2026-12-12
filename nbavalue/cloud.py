@@ -1,4 +1,5 @@
-"""docs/resultados.json: resultados y cuotas de cierre de los últimos días para que la página liquide en el navegador.
+"""docs/resultados.json: resultados y cuotas de cierre de los últimos días, para liquidar las apuestas de la app y
+medir el CLV del registro de señales.
 
 {"generado": ISO UTC,
  "partidos": {game_id ESPN: {"inicio_utc", "pts", "quarters", "overtime", "max_lead"},  # por team_id ESPN

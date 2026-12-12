@@ -1,4 +1,4 @@
-"""Páginas estáticas: datos que lleva el informe y liquidación en el navegador (JS ejecutado con node/bun)."""
+"""Página «Hoy»: datos que lleva el informe, filtros, sin registro de apuestas en el navegador y JS que compila."""
 
 from __future__ import annotations
 
@@ -13,15 +13,9 @@ import pytest
 
 from nbavalue.__main__ import RUN_TIMES_UTC
 from nbavalue.bets import grade
-from nbavalue.html_report import (
-    _LEDGER_JS,
-    candidates,
-    write_bets_page,
-    write_html,
-    write_signals,
-)
+from nbavalue.html_report import candidates, write_app_files, write_html, write_signals
 
-STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25, "validation_bets": 50,
+STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25,
          "peso_modelo": 0.35, "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12,
          "generado": "2026-12-10T16:30:00+00:00", "revisiones_utc": ["17:17", "22:17"], "actualizar": None}
 C4_FIELDS = {"id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "cuota", "cuota_otra", "cuota_ref",
@@ -74,7 +68,7 @@ def test_report_embeds_every_main_line_with_its_verdict_and_state(tmp_path):
     assert rows["aaa111"]["stake_plan"] == 3.5
     assert {rows[i]["categoria"] for i in ("bbb222", "ddd444", "ddd445")} == {"sin_valor"}
     assert _embedded(html, "planinfo") == STATE
-    assert "nbavalue.v1" in html and "'10/12 16:30'" in html
+    assert "'10/12 16:30'" in html
 
 
 def test_candidates_keep_main_lines_and_only_the_valuable_alternatives():
@@ -127,15 +121,7 @@ def test_run_times_match_the_workflow_schedule():
     assert sorted(f"{int(h):02d}:{int(m):02d}" for m, h in crons) == sorted(RUN_TIMES_UTC)
 
 
-def test_bets_page_has_no_python_data(tmp_path):
-    a = write_bets_page(tmp_path / "a.html").read_text(encoding="utf-8")
-    b = write_bets_page(tmp_path / "b.html").read_text(encoding="utf-8")
-    assert a == b  # página fija: no depende de nada del lado de Python
-    assert 'type="application/json"' not in a and "__" not in a
-    assert "localStorage" in a and "fetch('resultados.json', {cache: 'no-store'})" in a
-
-
-# ---------------------------------------------------------------- liquidación en JS
+# ---------------------------------------------------------------- liquidación (bets.grade)
 # Mismo partido que tests/test_bets.py: local 110 (28+27+25+25 +5 en la prórroga), visitante 108 (30+25+25+25 +3)
 GAME = {"pts": {"1": 110, "2": 108}, "quarters": {"1": [28, 27, 25, 25], "2": [30, 25, 25, 25]},
         "overtime": {"1": 5, "2": 3}, "max_lead": {"1": 9, "2": 6}}
@@ -180,107 +166,11 @@ CASES = [
     (foot("1"), {"pts": {}}, None),
 ]
 
-_RUNTIME = shutil.which("node") or shutil.which("bun")
-
-
-@pytest.fixture(scope="module")
-def js_results(tmp_path_factory):
-    if _RUNTIME is None:
-        pytest.skip("ni node ni bun en el PATH")
-    tmp = tmp_path_factory.mktemp("js")
-    page = write_bets_page(tmp / "apuestas.html").read_text(encoding="utf-8")
-    grading = re.search(r"/\* grading:start \*/(.*?)/\* grading:end \*/", page, re.S)[1]
-    bets = [{"uid": "u1", "cuota": 2.0, "stake": 10, "estado": "pendiente", "game_id": "g1", "fixture_id": "f1",
-             "market_id": "m1", "outcome_id": "o1", "liquidacion": json.dumps(team("moneyline")), "cuota_cierre": None},
-            {"uid": "u2", "cuota": 3.0, "stake": 5, "estado": "pendiente", "game_id": "g1", "fixture_id": "f1",
-             "market_id": "m2", "outcome_id": "o2", "liquidacion": json.dumps({"kind": "manual"}),
-             "cuota_cierre": None}]
-    results = {"generado": "2026-12-10T17:00:00Z", "partidos": {"g1": GAME}, "cierre": {"f1|m1|o1": 1.8}}
-    script = tmp / "grading.js"
-    script.write_text(grading + f"""
-const cases = {json.dumps([[i, g] for i, g, _ in CASES])};
-const store = {{banca_inicial: 100, apuestas: {json.dumps(bets)}}};
-const changed = applyResults(store, {json.dumps(results)});
-console.log(JSON.stringify({{grades: cases.map(([i, g]) => {{ const r = gradeBet(i, g); return r && r[0]; }}),
-                            changed, bets: store.apuestas}}));
-""", encoding="utf-8")
-    out = subprocess.run([_RUNTIME, str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
-    return json.loads(out.stdout)
-
-
-@pytest.mark.parametrize("n", range(len(CASES)))
-def test_js_grading_matches_python_rules(js_results, n):
-    assert js_results["grades"][n] == CASES[n][2]
-
-
 @pytest.mark.parametrize("n", [i for i, (info, _, _) in enumerate(CASES) if info.get("deporte") == "futbol"])
-def test_python_grades_football_like_the_page(n):
+def test_python_grades_football(n):
     info, game, expected = CASES[n]
     got = grade(info, game)
     assert (got and got[0]) == expected
-
-
-def test_js_settles_pending_bets_and_fills_closing_odds(js_results):
-    won, manual = js_results["bets"]
-    assert js_results["changed"] == 1
-    assert won["estado"] == "ganada" and won["beneficio"] == 10 and won["cuota_cierre"] == 1.8
-    assert manual["estado"] == "pendiente" and manual.get("beneficio") is None and manual["cuota_cierre"] is None
-
-
-def _run_js(tmp_path, code: str):
-    if _RUNTIME is None:
-        pytest.skip("ni node ni bun en el PATH")
-    script = tmp_path / "t.js"
-    script.write_text(_LEDGER_JS + code, encoding="utf-8")
-    out = subprocess.run([_RUNTIME, str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
-    return json.loads(out.stdout)
-
-
-def test_js_clv_uses_the_closing_probability_without_margin(tmp_path):
-    # Cierre 1,80 / 2,10: sin margen, 53,85 %. A cuota 2,00 el CLV es +7,7 %, no el +11,1 % de 2,00 / 1,80 − 1.
-    bet = {"uid": "u1", "cuota": 2.0, "stake": 10, "estado": "pendiente", "game_id": "g1", "fixture_id": "f1",
-           "market_id": "m1", "outcome_id": "o1", "liquidacion": json.dumps(team("moneyline")), "cuota_cierre": None,
-           "p_extra": 0.0}
-    old = {**bet, "uid": "u2", "cuota_cierre": 1.8, "estado": "ganada", "beneficio": 10}   # guardada antes del cambio
-    offer = {**bet, "uid": "u3", "p_extra": 0.01}
-    res = {"partidos": {"g1": GAME}, "cierre": {"f1|m1|o1": 1.8, "f1|m1|o2": 2.1, "f1|m9|o1": 1.5}}
-    got = _run_js(tmp_path, f"""
-const store = {{banca_inicial: 100, apuestas: {json.dumps([bet, old, offer])}}};
-applyResults(store, {json.dumps(res)});
-console.log(JSON.stringify({{p: store.apuestas.map(b => b.p_cierre), clv: store.apuestas.map(clvOf),
-                            mean: summarize(store.apuestas).clv}}));
-""")
-    p = (1 / 1.8) / (1 / 1.8 + 1 / 2.1)
-    assert got["p"] == [pytest.approx(p, abs=1e-4)] * 3
-    assert got["clv"][:2] == [pytest.approx(2 * p - 1, abs=1e-3)] * 2
-    assert got["clv"][2] == pytest.approx(2 * (p + 0.01) - 1, abs=1e-3)   # la oferta +20 también cuenta
-
-
-def test_js_clv_is_unknown_without_the_other_side(tmp_path):
-    bet = {"uid": "u1", "cuota": 2.0, "stake": 10, "estado": "ganada", "beneficio": 10, "fixture_id": "f1",
-           "market_id": "m1", "outcome_id": "o1", "cuota_cierre": None}
-    got = _run_js(tmp_path, f"""
-const store = {{banca_inicial: 100, apuestas: [{json.dumps(bet)}]}};
-applyResults(store, {{partidos: {{}}, cierre: {{"f1|m1|o1": 1.8}}}});
-console.log(JSON.stringify({{b: store.apuestas[0], clv: summarize(store.apuestas).clv}}));
-""")
-    assert got["b"]["cuota_cierre"] == 1.8 and got["b"].get("p_cierre") is None and got["clv"] is None
-
-
-def test_js_plan_phase_counts_only_the_apps_bets(tmp_path):
-    """La validación y la pausa por CLV miran solo las ganadoras: 60 pruebas con CLV negativo no paran el plan."""
-    def bet(i, cat, clv_sign):
-        return {"uid": f"u{i}", "cuota": 2.0, "stake": 0.1, "estado": "perdida", "beneficio": -0.1,
-                "p_cierre": 0.5 + 0.05 * clv_sign, "p_extra": 0, "categoria": cat, "inicio_utc": "2026-12-01"}
-    tests_ = [bet(i, "explorar", -1) for i in range(60)]
-    wins = [bet(100 + i, "recomendada", -1) for i in range(50)]
-    got = _run_js(tmp_path, f"""
-const ph = bets => phaseOf(bets, {{actual: 100, inicial: 100, caida: 0, maximo: 100}}, {{validation_bets: 50}});
-const a = ph({json.dumps(tests_)}), b = ph({json.dumps(tests_ + wins)});
-console.log(JSON.stringify({{a: [a.pausa, a.liquidadas, a.validacion], b: [b.pausa, b.liquidadas]}}));
-""")
-    assert got["a"] == [False, 0, [0, 50]]
-    assert got["b"] == [True, 50]
 
 
 def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
@@ -297,8 +187,30 @@ def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
     assert re.sub(block, "", after, flags=re.DOTALL) == re.sub(block, "", before, flags=re.DOTALL)
 
 
+def test_the_page_filters_by_type_and_sport_and_keeps_nothing_of_the_user(tmp_path):
+    """Filtros por tipo (recomendadas, de prueba, aceptables, todas) y deporte; sin «Ya la he apostado» ni registro
+    en el navegador: los resultados del usuario se cuentan por el chat."""
+    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])
+    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE).read_text(
+        encoding="utf-8")
+    assert '<nav class="filters" id="filters"' in html
+    for key in ("recomendadas", "prueba", "aceptables", "todas", "nba", "futbol"):
+        assert f"{key}:" in html or f"'{key}'" in html
+    for gone in ("localStorage", "Ya la he apostado", "Mis apuestas", "apuestas.html", "data-save"):
+        assert gone not in html
+
+
+def test_app_files_send_the_old_bets_page_to_today(tmp_path):
+    write_app_files(tmp_path)
+    old = (tmp_path / "apuestas.html").read_text(encoding="utf-8")
+    assert 'url=index.html' in old and "location.replace('index.html')" in old
+    sw = (tmp_path / "sw.js").read_text(encoding="utf-8")
+    assert "apuestas.html" not in sw and "valor-nba-v2" in sw  # caché nueva: la vieja guardaba «Mis apuestas»
+    assert json.loads((tmp_path / "manifest.webmanifest").read_text(encoding="utf-8"))["start_url"] == "./index.html"
+
+
 def test_page_scripts_parse(tmp_path):
-    """Todo el JS de las dos páginas compila (node --check): un error de sintaxis dejaría la página en blanco."""
+    """Todo el JS de la página compila (node --check): un error de sintaxis la dejaría en blanco."""
     if shutil.which("node") is None:
         pytest.skip("node no está en el PATH")
     df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True},
@@ -307,8 +219,7 @@ def test_page_scripts_parse(tmp_path):
     summary = {"desde": "2026-12-11T17:20:00Z", "pendientes": 3, "total": 9,
                "tipos": [{"clave": "ganador|alta", "nombre": "Ganador", "n": 4, "senales": 4, "clv": 0.03,
                           "ic": [-0.01, 0.07], "estado": "midiendo"}]}
-    pages = [write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, summary),
-             write_bets_page(tmp_path / "apuestas.html")]
+    pages = [write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, summary)]
     assert _embedded(pages[0].read_text(encoding="utf-8"), "signals") == summary
     for page in pages:
         scripts = re.findall(r"<script>(.*?)</script>", page.read_text(encoding="utf-8"), re.S)

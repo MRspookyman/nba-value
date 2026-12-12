@@ -15,7 +15,7 @@ import requests
 from . import cloud, futbol, futbol_diario, nba_data, signals
 from .config import Config, load_config
 from .context import TeamContext
-from .html_report import write_app_files, write_bets_page, write_html, write_signals
+from .html_report import write_app_files, write_html, write_signals
 from .injuries import build_injuries, fetch_injuries
 from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
 from .matchup import MatchupStats
@@ -326,11 +326,11 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
         return None
 
     rules = _rules(cfg)
-    bank = {"actual": cfg.initial_bankroll, "en_juego": 0.0}  # banca nominal: la real está en el navegador
+    bank = {"actual": cfg.initial_bankroll, "en_juego": 0.0}  # banca nominal: la página da el % de la banca
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     df = grade_frame(df.sort_values("EV", ascending=False), rules)
     plan = daily_plan(df, rules, bank, ("A", "B"))
-    # en_plan: elegida por el plan sin mirar el importe (la página lo calcula con la banca real del navegador);
+    # en_plan: elegida por el plan sin mirar el importe (la página lo da en % de la banca y en euros con 100 €);
     # stake_plan: el importe para la banca nominal.
     taken = plan_candidates(df, rules, ("A", "B"))
     df["en_plan"] = df.index.isin(taken)
@@ -364,7 +364,6 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
         cols = ["id", "nota", "score", "partido", "mercado", "seleccion", "cuota", "p", "EV", "stake", "fuente",
                 "casa_ref", "aviso"]
         print(view[cols].to_string(index=False, formatters={"p": pct, "EV": pct, "cuota": lambda x: f"{x:.2f}"}))
-    print("\nLas apuestas se guardan desde la página publicada (botón de cada selección, registro en el navegador)")
     print(f"\nInforme completo: {html}  (CSV: {out})")
     if not args.no_open:
         webbrowser.open(html.resolve().as_uri())
@@ -372,15 +371,14 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
 
 
 def _page_state(cfg: Config, min_ev: float) -> dict:
-    """Reglas que usa la página (la banca real del usuario está en su navegador), cuándo se generó (para avisar si las
+    """Reglas que usa la página (Kelly, mínimos y filtros del stake), cuándo se generó (para avisar si las
     cuotas son viejas), las horas de las próximas ejecuciones y, en GitHub Actions, el enlace para lanzar una."""
     rules = _rules(cfg)
     repo = os.environ.get("GITHUB_REPOSITORY")
     run = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/daily.yml"
            if repo else None)
     return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
-            "max_exposure": cfg.max_exposure, "validation_bets": cfg.validation_bets,
-            "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
+            "max_exposure": cfg.max_exposure, "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
             "min_odds": rules.min_odds, "max_gap": rules.max_gap, "explore_min_ev": EXPLORE_MIN_EV,
             "max_explore": MAX_EXPLORE, "max_explore_futbol": MAX_EXPLORE_FUTBOL, "graduar_n": signals.GRADUATE_N,
             "futbol": cfg.football, "futbol_oferta": cfg.football_offer, "futbol_ligas": FOOTBALL_LEAGUES,
@@ -481,7 +479,6 @@ def cmd_daily(cfg: Config, args) -> None:
                                      no_ref=False, refresh_odds=False, refresh=True, no_open=True)
     df = cmd_report(cfg, report_args, signals_summary=summary)
     shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
-    write_bets_page(site / "apuestas.html")
     write_app_files(site)
     if log is not None:
         try:

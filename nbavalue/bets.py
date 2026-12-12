@@ -1,7 +1,7 @@
 """Liquidación de una apuesta de equipo o jugador con el resultado final (reglas habituales de bet365).
 
-La liquidación del registro de apuestas se hace en el navegador (docs/apuestas.html) con docs/resultados.json;
-aquí queda la misma lógica para el backtest con cuotas reales (backtest_cuotas.py).
+Liquida las apuestas de «Cómo va la app» (signals.bank) con docs/resultados.json y las del backtest con cuotas reales
+(backtest_cuotas.py).
 """
 
 from __future__ import annotations

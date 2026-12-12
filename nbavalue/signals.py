@@ -167,7 +167,7 @@ def closing_index(cierre: dict) -> dict[tuple[str, str], dict[str, float]]:
 
 
 def closing_prob(index: dict, key: str) -> float | None:
-    """Probabilidad de cierre sin margen (multiplicativo, como el registro del navegador y el backtest); None si falta
+    """Probabilidad de cierre sin margen (multiplicativo, como el backtest); None si falta
     la cuota de la selección o de la contraria."""
     fid, mid, oid = key.split("|")
     market = index.get((fid, mid)) or {}

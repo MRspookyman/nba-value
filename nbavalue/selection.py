@@ -1,6 +1,6 @@
 """Selección de apuestas: veredicto («ganadora» o no), nota A/B/C con motivos a favor y en contra y plan del día.
 
-La banca real y las fases (validación, pausa) se calculan en el navegador con el registro de apuestas del usuario."""
+El plan se calcula sobre la banca nominal; la página da el stake en % de la banca y en euros con 100 €."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ MODEL_MIN_EDGE = 0.05  # «solo_modelo»: el modelo ve al menos un 5 % (el merca
 
 # De prueba («explorar»): la misma lógica de las ganadoras (Betfair sin margen frente a bet365, con sus filtros de cuota y
 # discrepancia) donde aún no hay pruebas: el Ganador con menos ventaja que el mínimo y el hándicap y el total del
-# partido. Se apuesta el mínimo; el CLV de cada tipo (registro de señales y Mis apuestas) decide si pasa a ganadora.
+# partido. Se apuesta el mínimo; el CLV de cada tipo (registro de señales) decide si pasa a ganadora.
 EXPLORE_MIN_EV = 0.01  # Ganador: de +1 % hasta el mínimo de las ganadoras
 EXPLORE_KINDS = ("spread", "total")  # hándicap y puntos totales del partido, con EV ≥ min_ev
 # Fútbol (futbol_diario): el 1X2 de las cinco grandes ligas con el pago anticipado de bet365, con EV ≥ min_ev. Es
@@ -569,8 +569,8 @@ def explore_candidates(graded: pd.DataFrame, rules: Rules, taken: list | None = 
 
 def daily_plan(graded: pd.DataFrame, rules: Rules, bank: dict, allowed: tuple[str, ...]) -> pd.DataFrame:
     """Plan del día para la banca de `bank`: las ganadoras de `plan_candidates` con su importe (`stake_to_bet`) y
-    sin superar el dinero disponible. `stake_kelly` guarda el Kelly sin redondear, que la página reescala a la banca
-    real del navegador. En la nube `bank` es la banca nominal ({"actual": INITIAL_BANKROLL, "en_juego": 0})."""
+    sin superar el dinero disponible. `stake_kelly` guarda el Kelly sin redondear (la página lo da en % de la banca).
+    En la nube `bank` es la banca nominal ({"actual": INITIAL_BANKROLL, "en_juego": 0})."""
     plan = graded.loc[plan_candidates(graded, rules, allowed)].copy()
     plan["stake_kelly"] = plan["stake"]
     bets = [stake_to_bet(k, rules) for k in plan["stake_kelly"]]

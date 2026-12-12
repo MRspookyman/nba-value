@@ -1,5 +1,6 @@
 # Ejecución diaria en la nube: busca apuestas con valor, publica la página en docs/ (GitHub Pages) y guarda los
-# resultados y cuotas de cierre que usa el registro de apuestas del navegador. Nada se ejecuta en tu ordenador.
+# resultados y cuotas de cierre con los que se liquidan las apuestas de la app y se mide el CLV. Nada se ejecuta en
+# tu ordenador.
 # Único paso manual: Settings → Secrets and variables → Actions → New repository secret → ODDSPAPI_KEY.
 name: daily
 on:

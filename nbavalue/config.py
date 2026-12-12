@@ -31,7 +31,6 @@ class Config:
     min_stake: float
     max_picks: int
     max_exposure: float
-    validation_bets: int
     hours_ahead: float
     odds_cache_minutes: float
     early_payout_until: date | None  # oferta "+20 puntos" de bet365 en el ganador NBA, hasta esa fecha incluida
@@ -68,7 +67,6 @@ def load_config() -> Config:
         min_stake=float(env("MIN_STAKE", "0.10")),
         max_picks=int(env("MAX_PICKS_DAY", "10")),
         max_exposure=float(env("MAX_EXPOSURE", "1.0")),
-        validation_bets=int(env("VALIDATION_BETS", "50")),
         hours_ahead=float(env("HOURS_AHEAD", "36")),
         odds_cache_minutes=float(env("ODDS_CACHE_MINUTES", "15")),
         early_payout_until=date.fromisoformat(v) if (v := env("EARLY_PAYOUT_UNTIL", "").strip()) else None,
