@@ -91,7 +91,7 @@ El registro también lleva la cuenta de lo que habría ganado la app apostando t
 - **Liquidación:** 4 horas después del inicio, con `resultados.json` y las reglas de `nbavalue/bets.py` (prórroga, empate exacto, oferta +20 de la NBA y pago anticipado del fútbol). Sin resultado en 5 días queda «sin resultado» y no cuenta.
 - **Resumen** (`signals.bank`, en la página): banca (100 € + beneficio), beneficio, apostado, **yield = beneficio / apostado**, acierto (ganadas / ganadas y perdidas), cuota media, CLV medio con la cuota apostada, beneficio esperado (Σ stake × EV) y caída máxima (la mayor bajada de la banca desde su máximo); en total y por tipo (recomendadas y de prueba), con las 15 últimas apuestas.
 - Las señales con apuesta no se borran a los 120 días, para que los totales no cambien; la tabla «Qué funciona» mira solo las de los últimos 120 días.
-- El 12/12/2026 se apuntaron a mano las apuestas que habían propuesto ese día las versiones publicadas de la página (00:34–22:25 UTC), menos la prueba ORL @ PHI Menos de 204,5, que salió por un fallo ya arreglado.
+- Las apuestas de antes de que existiera la banca (del 11/12/2026 a las 16:08 UTC, cuando empezó el registro de señales, al 12/12 a las 22:25 UTC) se apuntaron a mano repasando las versiones publicadas de la página, como lo habría hecho cada ejecución, menos la prueba ORL @ PHI Menos de 204,5, que salió por un fallo ya arreglado.
 
 Con pocas apuestas el beneficio y el yield son sobre todo suerte: para saber si la app acierta, mira antes el CLV y compara el beneficio con el esperado.
 
