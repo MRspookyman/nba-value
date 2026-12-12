@@ -64,6 +64,7 @@ details>summary::-webkit-details-marker{display:none}
 .an li b{color:var(--text);font-weight:600}
 .an .list{padding-left:0;color:var(--text)}
 .an .list>li{margin:0}
+.an .levels{list-style:none;padding-left:0;color:var(--text)}.an .levels li{margin:8px 0}
 .meta.pos{color:var(--good)}
 .warnt{color:var(--warn)}
 .meta.neg{color:var(--bad)}
@@ -74,6 +75,7 @@ details>summary::-webkit-details-marker{display:none}
 .chip.caution{color:var(--warn)}.chip.neg{color:var(--bad)}
 .why1{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
 .chip.explore{background:rgba(125,211,252,.14);color:var(--focus)}
+.chip.fair{background:rgba(148,163,184,.16)}
 .card.win{box-shadow:inset 0 0 0 1.5px var(--good)}
 .card.explore{box-shadow:inset 0 0 0 1.5px var(--focus)}
 .list>li.opt.win{box-shadow:inset 3px 0 0 var(--good);padding-left:12px}
@@ -98,6 +100,10 @@ details>summary::-webkit-details-marker{display:none}
 .form{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--muted)}
 .res{display:inline-block;width:18px;text-align:center;border-radius:4px;font-style:normal;font-weight:700;font-size:12px;margin-right:4px}
 .res.g{background:rgba(74,222,128,.15);color:var(--good)}.res.p{background:rgba(248,113,113,.15);color:var(--bad)}
+.res.e{background:var(--raised);color:var(--muted)}
+.mx{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);gap:6px 12px;font-size:13px;margin:4px 0 8px}
+.mx span{text-align:right;white-space:nowrap}.mx span:nth-child(5n+1){text-align:left;white-space:normal}
+.mx .h{color:var(--muted);font-size:12px}.mx .me{color:var(--text);font-weight:700}
 .warn a{color:var(--text)}
 .bars{display:grid;gap:6px}
 .bar{display:grid;grid-template-columns:8.5em 1fr 4em;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
@@ -256,6 +262,8 @@ function applyResults(store, res) {
   return n;
 }
 /* grading:end */
+// Apuesta de fútbol: la guardada con su deporte o, en las antiguas, la que se liquida como resultado final de fútbol
+const isFutBet = b => b.deporte === 'futbol' || (!b.deporte && isFootball(parseInfo(b.liquidacion)));
 function loadStore() {
   try { const s = JSON.parse(localStorage.getItem(STORE_KEY)); return s && Array.isArray(s.apuestas) ? s : null; }
   catch { return null; }
@@ -294,7 +302,7 @@ function summarize(bets) {
           clv: clvs.length ? clvs.reduce((s, x) => s + x, 0) / clvs.length : null};
 }
 // Notas permitidas según la experiencia acumulada y avisos de revisión. La validación, la pausa por CLV y las revisiones
-// miran solo las ganadoras (lo que propone la app): las pruebas y las que eliges tú se miden aparte. La pausa por banca
+// miran solo las recomendadas (lo que propone la app): las pruebas y las que eliges tú se miden aparte. La pausa por banca
 // mira todo el dinero.
 const isPlanBet = b => (b.categoria || 'recomendada') === 'recomendada';
 function phaseOf(bets, bank, rules) {
@@ -304,7 +312,7 @@ function phaseOf(bets, bank, rules) {
     notas = [];
     fase = `Pausa: la banca (${eur(bank.actual)}) ha caído a la mitad de la inicial. Antes de seguir, mira en Mis apuestas qué tipo de apuesta está perdiendo`;
   } else if (n < v) {
-    fase = `Validación: ${n}/${v} ganadoras terminadas`;
+    fase = `Validación: ${n}/${v} recomendadas terminadas`;
     validacion = [n, v];
   } else if (s.clv != null && s.clv < 0) {
     notas = [];
@@ -313,7 +321,7 @@ function phaseOf(bets, bank, rules) {
   if (bank.caida >= 0.30)
     reviews.push(`La banca está un ${Math.round(bank.caida * 100)} % por debajo de su máximo (${eur(bank.maximo)}). Mira en «Tu criterio frente al de la app» qué tipo de apuesta está perdiendo.`);
   if (n && n % 50 === 0)
-    reviews.push(`Revisión de ${n} ganadoras: rentabilidad ${fmtPct(s.roi)}, frente al cierre ${s.clv == null ? '–' : fmtPct(s.clv)}. Compárala con el beneficio esperado (la línea discontinua del gráfico).`);
+    reviews.push(`Revisión de ${n} recomendadas: rentabilidad ${fmtPct(s.roi)}, frente al cierre ${s.clv == null ? '–' : fmtPct(s.clv)}. Compárala con el beneficio esperado (la línea discontinua del gráfico).`);
   if (n >= 30 && s.clv != null && s.clv < -0.02)
     reviews.push(`Tus cuotas quedan un ${(Math.abs(s.clv) * 100).toFixed(1).replace('.', ',')} % por debajo de la de cierre: apuesta antes, en cuanto sale el informe.`);
   if (n >= 50 && s.beneficio < s.beneficio_esperado - 3 * Math.max(1, bank.inicial * 0.1))
@@ -453,7 +461,7 @@ function render() {
     .map(([v, t, c]) => `<div><span>${t}</span><b class="${c}">${v}</b></div>`).join('');
   $('record').textContent = (st.length ? `${won} ganadas · ${lost} perdidas · ROI ${pctx(s.roi, 1)}` : 'Aún no hay apuestas terminadas')
     + (bank.en_juego ? ` · ${eur(bank.en_juego)} en juego` : '');
-  $('phase').textContent = ph.validacion ? `Validación de las ganadoras: ${ph.validacion[0]} de ${ph.validacion[1]}` : ph.fase;
+  $('phase').textContent = ph.validacion ? `Validación de las recomendadas: ${ph.validacion[0]} de ${ph.validacion[1]}` : ph.fase;
   $('notice').innerHTML = ph.revisiones.map(t => `<p class="warn">${ICON.aviso}${esc(t)}</p>`).join('');
   $('chart').innerHTML = chart(st);
   const pend = bets.filter(b => b.estado === 'pendiente').sort(bySettleOrder), hist = [...st].reverse();
@@ -464,8 +472,8 @@ function render() {
     || (pend.length ? '' : '<li class="meta" style="display:block">Aún no has guardado apuestas. En <a href="index.html">Hoy</a>, pulsa «Ya la he apostado» después de apostar.</li>');
   $('more').hidden = showAll || hist.length <= 10;
   $('more').textContent = `Ver todas (${hist.length})`;
-  // Validación: cómo van las ganadoras frente a las que eliges tú
-  const CATN = {recomendada: 'Ganadoras (las que propone la app)', explorar: 'Para explorar (prueba con el mínimo)',
+  // Validación: cómo van las recomendadas frente a las que eliges tú
+  const CATN = {recomendada: 'Recomendadas (las que propone la app)', explorar: 'De prueba (con el mínimo)',
                 mercado: 'Con algo de valor, sin validar', modelo: 'Solo el modelo', sin_valor: 'Sin valor según el mercado'};
   const TIPO = {ganador: 'Ganador con poca ventaja', principal: 'Línea principal de hándicap o puntos',
                 alternativa: 'Línea alternativa de hándicap o puntos', futbol: 'Fútbol: resultado final con el pago anticipado'};
@@ -475,6 +483,7 @@ function render() {
   $('breakBox').hidden = !st.length;
   $('breaks').innerHTML = !st.length ? '' : breakdown(withCat, b => CATN[b.categoria] || b.categoria, 'Por tipo')
     + (tests.length ? breakdown(tests, b => TIPO[b.tipo] || 'Sin tipo', 'Pruebas, por tipo') : '')
+    + (st.some(isFutBet) ? breakdown(st, b => isFutBet(b) ? 'Fútbol' : 'NBA', 'Por deporte') : '')
     + (st.some(b => b.semaforo) ? breakdown(st.filter(b => b.semaforo), b => LUZ[b.semaforo] || b.semaforo, 'Por semáforo') : '')
     + (st.length >= 5 ? breakdown(st, b => mktLabel(b.mercado), 'Por mercado') : '');
   if (document.activeElement !== $('banca')) $('banca').value = dec(store.banca_inicial);
