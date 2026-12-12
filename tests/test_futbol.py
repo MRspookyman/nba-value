@@ -382,6 +382,39 @@ def test_report_with_goals_has_the_offer_section(frame):
     assert "### Cuánto vale la oferta" in text and "| bet365 sin margen (solo la oferta) |" in text
     assert "### ¿Cuánto es de la oferta y cuánto del precio? (ventaja de 3 % o más)" in text
     assert "### Comprobación: quitando el margen con el método de potencia" in text
+    assert "## Qué dicen las otras casas" in text and "### ¿Qué casa acierta más?" in text
+
+
+def test_accuracy_compares_the_sources_on_the_same_matches():
+    # A da 50/25/25 (sin margen) y acierta con el 50 %; B da un tercio a todo. El tercer partido no tiene B: fuera.
+    df = pd.DataFrame({"FTR": ["H", "A", "D"],
+                       "AH": [2.0, 4.0, 3.0], "AD": [4.0, 4.0, 3.0], "AA": [4.0, 2.0, 3.0],
+                       "BH": [3.0, 3.0, None], "BD": [3.0, 3.0, 3.0], "BA": [3.0, 3.0, 3.0]})
+    a, b = futbol.accuracy(df, (("A", ("A",)), ("B", ("B",))))
+    assert a["partidos"] == b["partidos"] == 2
+    assert a["log_loss"] == pytest.approx(math.log(2)) and b["log_loss"] == pytest.approx(math.log(3))
+    assert a["brier"] == pytest.approx(0.375) and b["brier"] == pytest.approx(2 / 3)
+    assert b["dif"] == pytest.approx(math.log(3) - math.log(2)) and a["margen"] == pytest.approx(0)
+    assert futbol.accuracy(df.assign(FTR="?"), (("A", ("A",)),)) == []
+
+
+def test_other_bookmakers_groups():
+    agree = futbol._agree(pd.Series([0.05, 0.01, -0.01, -0.05, float("nan")]))
+    assert agree.tolist()[:4] == ["también ve 3 % o más", "ve 0–3 %", "ve −3–0 %", "no la ve (< −3 %)"]
+    assert pd.isna(agree.iloc[4])
+    best = futbol._best_price(pd.DataFrame({"cuota": [2.0] * 4, "cuota_max": [2.0, 2.04, 2.10, float("nan")]}))
+    assert best.tolist()[:3] == ["bet365 paga lo que más paga el mercado", "otra casa paga hasta un 3 % más",
+                                 "otra casa paga un 3 % más o más"]
+    assert pd.isna(best.iloc[3])
+
+
+def test_candidates_keep_the_market_maximum_and_average(tmp_path):
+    path = tmp_path / "2526_E0.csv"
+    path.write_text("Div,Date,HomeTeam,AwayTeam,FTR,B365H,B365D,B365A,MaxH,MaxD,MaxA,AvgH,AvgD,AvgA\n"
+                    "E0,16/08/2025,Arsenal,Leeds,H,2.3,3.4,3.1,2.4,3.6,3.3,2.2,3.4,3.1\n")
+    cand = futbol.candidates(futbol.load([path]))
+    home = cand[cand["resultado"] == "H"].iloc[0]
+    assert home["cuota_max"] == 2.4 and home["cuota_media"] == 2.2
 
 
 def test_team_context_uses_only_earlier_league_matches():

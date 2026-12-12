@@ -40,6 +40,8 @@ BOOK = ("B365",)
 REFS = {"betfair": ("BFE",), "pinnacle": ("PS", "P"), "media": ("Avg", "BbAv")}
 CLOSES = {"pinnacle": ("PSC", "PC"), "betfair": ("BFEC",), "bet365": ("B365C",)}
 REF_NAMES = {"betfair": "Betfair Exchange", "pinnacle": "Pinnacle", "media": "Media del mercado"}
+# Cuota máxima y media de unas 40 casas (Oddsportal; antes de 2019, Betbrain), sin quitar el margen
+MARKET = {"max": ("Max", "BbMx"), "media": ("Avg", "BbAv")}
 # Los mismos filtros que las ganadoras de la NBA
 MIN_ODDS, MAX_ODDS, MAX_GAP = 1.30, 5.0, 0.12
 BANDS = ((0.01, 0.03, "1–3 %"), (0.03, 0.05, "3–5 %"), (0.05, None, "5 % o más"), (0.03, None, "3 % o más"))
@@ -187,13 +189,15 @@ def with_context(cand: pd.DataFrame, ctx: pd.DataFrame) -> pd.DataFrame:
 
 def candidates(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por partido y resultado (1, X, 2): cuota de bet365, probabilidad sin margen de bet365 (p_casa), de
-    cada referencia (p_betfair, p_pinnacle, p_media) y de cada cierre (pc_pinnacle, pc_betfair, pc_bet365), si gana
-    y el beneficio por euro apostado. `pc_bolsa` es el cierre de Pinnacle o, si falta, el de Betfair. Las columnas
-    acabadas en `_pot` quitan el margen con el método de potencia. Si `df` trae la columna `goles`, añade
+    cada referencia (p_betfair, p_pinnacle, p_media) y de cada cierre (pc_pinnacle, pc_betfair, pc_bet365), la cuota
+    máxima y la media del mercado (cuota_max, cuota_media), si gana y el beneficio por euro apostado. `pc_bolsa` es
+    el cierre de Pinnacle o, si falta, el de Betfair. Las columnas acabadas en `_pot` quitan el margen con el método
+    de potencia. Si `df` trae la columna `goles`, añade
     `con_goles` y `alcanza` (el equipo se puso dos goles por delante en algún momento)."""
     if df.empty:
         return pd.DataFrame()
     book = _odds(df, BOOK)
+    raw = {f"cuota_{k}": _odds(df, v) for k, v in MARKET.items()}
     probs = {}
     for suffix, method in (("", "mult"), ("_pot", "pot")):
         probs[f"p_casa{suffix}"] = fair(book, method)
@@ -210,7 +214,7 @@ def candidates(df: pd.DataFrame) -> pd.DataFrame:
                              "fecha": df["fecha"].to_numpy(), "resultado": side, "cuota": book[side].to_numpy(),
                              "gana": df["FTR"].eq(side).to_numpy(), "con_goles": top["H"].notna().to_numpy(),
                              "alcanza": (top[side] >= 2).to_numpy() if side in top else False})
-        for col, p in probs.items():
+        for col, p in {**probs, **raw}.items():
             part[col] = p[side].to_numpy()
         parts.append(part[settled])
     out = pd.concat(parts, ignore_index=True)
@@ -551,6 +555,7 @@ def backtest_report(df: pd.DataFrame) -> str:
     if cand["con_goles"].any():
         L += _offer_section(cand)
         L += _context_section(cand, df)
+    L += _others_section(cand, df)
     return "\n".join(L).rstrip() + "\n"
 
 
@@ -751,6 +756,118 @@ def _context_section(cand: pd.DataFrame, df: pd.DataFrame) -> list[str]:
         L += ["", f"| {title} (1 y 2) | Partidos | Sale | Prob. de cierre | Residuo (IC 95 %) |",
               "|---|---|---|---|---|"]
         L += [_resid_row(str(k), part) for k, part in ha.groupby(key, sort=True, observed=True)]
+    return L
+
+
+# ------------------------------------------------------------------------------------------------ otras casas
+# Fuentes de la tabla de precisión: (nombre, prefijos antes del partido, prefijos de cierre)
+SOURCES = (("bet365", BOOK, CLOSES["bet365"]), ("Betfair Exchange", REFS["betfair"], CLOSES["betfair"]),
+           ("Pinnacle", REFS["pinnacle"], CLOSES["pinnacle"]), ("Media del mercado", REFS["media"], ("AvgC",)))
+
+
+def accuracy(df: pd.DataFrame, sources: tuple[tuple[str, tuple[str, ...]], ...]) -> list[dict]:
+    """Log loss, Brier y margen de las probabilidades sin margen de cada fuente, en los mismos partidos (los que
+    tienen las tres cuotas de todas). `dif`/`dif_ic`: log loss de la fuente menos el de la primera, con su IC 95 %
+    por partido (pareado). Menos log loss = mejor."""
+    odds = {name: _odds(df, pre) for name, pre in sources}
+    ok = df["FTR"].isin(SIDES)
+    for o in odds.values():
+        ok &= o.notna().all(axis=1)
+    if not ok.any():
+        return []
+    y = pd.DataFrame({s: df.loc[ok, "FTR"].eq(s).astype(float) for s in SIDES})
+    losses, out = {}, []
+    for name, o in odds.items():
+        q = fair(o[ok])
+        losses[name] = -np.log((q * y).sum(axis=1))
+        out.append({"fuente": name, "partidos": int(ok.sum()), "log_loss": float(losses[name].mean()),
+                    "brier": float(((q - y) ** 2).sum(axis=1).mean()),
+                    "margen": float((1 / o[ok]).sum(axis=1).mean() - 1)})
+    first = next(iter(losses.values()))
+    for row, loss in zip(out, losses.values()):
+        row["dif"], row["dif_ic"] = _mean_ci(loss - first)
+    return out
+
+
+def _num(x, d=4) -> str:
+    return f"{x:.{d}f}".replace(".", ",").replace("-", "−")
+
+
+def _agree(ev: pd.Series) -> pd.Series:
+    """¿Ve ventaja otra referencia? Por tramos de su ventaja (con la oferta)."""
+    labels = ["también ve 3 % o más", "ve 0–3 %", "ve −3–0 %", "no la ve (< −3 %)"]
+    cat = pd.cut(ev, [-np.inf, -0.03, 0, 0.03, np.inf], right=False, labels=labels[::-1])
+    return pd.Series(pd.Categorical(cat, labels), index=ev.index)
+
+
+def _best_price(c: pd.DataFrame) -> pd.Series:
+    """bet365 frente a la cuota máxima del mercado (la de la casa que más paga)."""
+    gap = c["cuota_max"] / c["cuota"] - 1
+    labels = ["bet365 paga lo que más paga el mercado", "otra casa paga hasta un 3 % más", "otra casa paga un 3 % más o más"]
+    vals = np.select([gap <= 0.0005, gap < 0.03], labels[:2], labels[2]).astype(object)
+    vals[gap.isna().to_numpy()] = None
+    return pd.Series(pd.Categorical(vals, labels), index=c.index)
+
+
+OTHER_GROUPS = (
+    ("bet365 y la cuota máxima del mercado", _best_price),
+    ("bet365 frente a la cuota media del mercado (cuota / media − 1)",
+     lambda c: _bins(c["cuota"] / c["cuota_media"] - 1, [-1, 0.03, 0.06, 0.10, 99],
+                     ["menos de 3 %", "3–6 %", "6–10 %", "10 % o más"])),
+    ("Dispersión del mercado (cuota máxima / cuota media − 1)",
+     lambda c: _bins(c["cuota_max"] / c["cuota_media"] - 1, [-1, 0.05, 0.10, 99],
+                     ["menos de 5 %", "5–10 %", "10 % o más"])),
+)
+
+
+def _others_section(cand: pd.DataFrame, df: pd.DataFrame) -> list[str]:
+    """Qué dicen las otras casas: qué fuente acierta más, y si la regla con la oferta mejora cuando la otra referencia
+    y la media del mercado también ven ventaja, cuando bet365 es la que más paga, cuando se aleja de la media y cuando
+    las casas no se ponen de acuerdo."""
+    L = ["", "## Qué dicen las otras casas", "",
+         "### ¿Qué casa acierta más?", "",
+         ("Probabilidades sin margen (método proporcional) en los mismos partidos: los que tienen las cuotas de "
+          "todas las fuentes. Log loss = −log(probabilidad que daba al resultado que salió); menos es mejor. "
+          "«Diferencia» = log loss de la fuente menos el de bet365, partido a partido (IC 95 %): negativa = acierta "
+          "más que bet365."), ""]
+    for title, idx in (("Antes del partido (la cuota a la que se apuesta)", 1), ("Cierre", 2)):
+        rows = accuracy(df, tuple((s[0], s[idx]) for s in SOURCES))
+        if not rows:
+            continue
+        L += [f"| {title} | Partidos | Margen medio | Log loss | Brier | Diferencia con bet365 (IC 95 %) |",
+              "|---|---|---|---|---|---|"]
+        for i, r in enumerate(rows):
+            dif = f"{_num(r['dif'])} ({_num(r['dif_ic'][0])} a {_num(r['dif_ic'][1])})" if i and r["dif_ic"] else "–"
+            L.append(f"| {r['fuente']} | {_n(r['partidos'])} | {_p(r['margen'])} | {_num(r['log_loss'])} "
+                     f"| {_num(r['brier'])} | {dif} |")
+        L.append("")
+    if not cand["con_goles"].any():
+        return L
+    offer = offer_fn(cand)
+    pool = cand[cand["con_goles"] & cand["resultado"].isin(["H", "A"])]
+    L += [("La regla con el pago anticipado (ventaja ≥ 3 %, 1 y 2), partida por lo que dicen las demás casas en el "
+           "mismo momento. La ventaja de la otra referencia y de la media también lleva la oferta. Solo grupos con 15 "
+           "apuestas o más.")]
+    for ref, other in (("betfair", "pinnacle"), ("pinnacle", "betfair")):
+        if not pool[f"p_{ref}"].notna().any():
+            continue
+        sig = signals(pool, ref, 0.03, extra=offer(pool, pool[f"p_{ref}"]))
+        if sig.empty:
+            continue
+        groups = []
+        for name, col in ((REF_NAMES[other], f"p_{other}"), ("la media del mercado (sin margen)", "p_media")):
+            if sig[col].notna().any():
+                ev = (sig[col] + offer(sig, sig[col])) * sig["cuota"] - 1
+                groups.append((f"Según {name}", _agree(ev.where(sig[col].notna()))))
+        groups += [(title, fn(sig)) for title, fn in OTHER_GROUPS]
+        L += ["", f"### {REF_NAMES[ref]} ve ventaja de 3 % o más: ¿qué dicen las demás?", "",
+              "| Todas " + HEAD, "|---|---|---|---|---|---|---|", _row(f"{_n(len(sig))} apuestas", metrics(sig, offer=offer)),
+              ""]
+        for title, key in groups:
+            rows = [_row(str(k), metrics(part, offer=offer)) for k, part in sig.groupby(key, sort=True, observed=True)
+                    if len(part) >= 15]
+            if rows:
+                L += [f"| {title} " + HEAD, "|---|---|---|---|---|---|---|", *rows, ""]
     return L
 
 
