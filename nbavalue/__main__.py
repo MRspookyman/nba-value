@@ -143,6 +143,17 @@ def _nba_window_note(fixtures: list[dict], slug: str, now: pd.Timestamp, hours: 
     return note + (f"; el siguiente, el {later[0].tz_convert(LOCAL_TZ):%d/%m a las %H:%M}" if later else "")
 
 
+def _nba_fixture_sample(fixtures: list[dict], n: int = 8) -> str:
+    """Muestra de lo que devuelve OddsPapi (estado, inicio y equipos), para el log cuando no entra ningún partido."""
+    states: dict = {}
+    for f in fixtures:
+        states[f.get("statusId")] = states.get(f.get("statusId"), 0) + 1
+    rows = sorted(fixtures, key=lambda f: str(f.get("startTime")))[:n]
+    lines = [f"    estado {f.get('statusId')!r} · {f.get('startTime')} · {f.get('participant1Name')} – "
+             f"{f.get('participant2Name')} · torneo {f.get('tournamentId')}" for f in rows]
+    return "\n".join([f"    estados (statusId: partidos): {states}"] + lines)
+
+
 def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
               now: pd.Timestamp) -> tuple[pd.DataFrame, list[dict], str | None, str | None, int]:
     """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), fichas de los partidos, casa, referencias y número de
@@ -196,6 +207,7 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
     ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
     if not ctxs:
         print(_nba_window_note(bet, bet_slug, now, args.hours))
+        print(_nba_fixture_sample(bet))
     df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
     cards = game_cards(ctxs, teams, tm, matchup, team_ctx)
 
