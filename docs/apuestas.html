@@ -418,7 +418,7 @@ function breakdown(st, keyOf, label) {
   for (const b of st) { const k = keyOf(b) || 'sin dato'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
   const rows = [...groups].map(([k, bs]) => [k, summarize(bs)]).sort((a, b) => b[1].apostado - a[1].apostado);
   return `<h2>${label}</h2><ul class="list">${rows.map(([k, s]) => `<li><div>${esc(k)}<p class="meta">${plural(s.liquidadas, 'apuesta', 'apuestas')} · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}</p></div>
-    <div class="r"><b class="${tone(s.beneficio)}">${signedEur(s.beneficio)}</b><p class="meta">ROI ${pctx(s.roi, 1)}</p></div></li>`).join('')}</ul>`;
+    <div class="r"><b class="${tone(s.beneficio)}">${signedEur(s.beneficio)}</b><p class="meta">yield ${pctx(s.roi, 1)}</p></div></li>`).join('')}</ul>`;
 }
 
 const withCatOf = bs => bs.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
@@ -459,7 +459,7 @@ function render() {
   $('kpis').innerHTML = [[eur(bank.actual), 'Banca', ''], [signedEur(s.beneficio), 'Beneficio', tone(s.beneficio)],
     [s.clv == null ? '–' : pctx(s.clv, 1), 'CLV medio', tone(s.clv || 0)]]
     .map(([v, t, c]) => `<div><span>${t}</span><b class="${c}">${v}</b></div>`).join('');
-  $('record').textContent = (st.length ? `${won} ganadas · ${lost} perdidas · ROI ${pctx(s.roi, 1)}` : 'Aún no hay apuestas terminadas')
+  $('record').textContent = (st.length ? `${won} ganadas · ${lost} perdidas · yield ${pctx(s.roi, 1)} (beneficio / apostado)` : 'Aún no hay apuestas terminadas')
     + (bank.en_juego ? ` · ${eur(bank.en_juego)} en juego` : '');
   $('phase').textContent = ph.validacion ? `Validación de las recomendadas: ${ph.validacion[0]} de ${ph.validacion[1]}` : ph.fase;
   $('notice').innerHTML = ph.revisiones.map(t => `<p class="warn">${ICON.aviso}${esc(t)}</p>`).join('');
