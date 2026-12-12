@@ -131,6 +131,18 @@ def cmd_account(cfg: Config, args) -> None:
               + (f" | props: {'sí' if api.has_player_props(real) else 'no'}" if real and books else ""))
 
 
+def _nba_window_note(fixtures: list[dict], slug: str, now: pd.Timestamp, hours: float) -> str:
+    """Qué partidos NBA tiene la casa cuando ninguno entra en el informe: build_contexts descarta sin aviso los ya
+    empezados y los que quedan fuera de las próximas `hours` horas."""
+    horizon = now + pd.Timedelta(hours=hours)
+    pending = sorted(pd.Timestamp(f["startTime"]) for f in fixtures if f.get("statusId", 0) == 0)
+    inside = sum(now <= t <= horizon for t in pending)
+    later = [t for t in pending if t > horizon]
+    note = (f"[aviso] {slug}: {len(fixtures)} partidos NBA en OddsPapi; {inside} por empezar en las próximas "
+            f"{hours:.0f} h, {len(fixtures) - len(pending)} empezados o terminados")
+    return note + (f"; el siguiente, el {later[0].tz_convert(LOCAL_TZ):%d/%m a las %H:%M}" if later else "")
+
+
 def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
               now: pd.Timestamp) -> tuple[pd.DataFrame, list[dict], str | None, str | None, int]:
     """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), fichas de los partidos, casa, referencias y número de
@@ -182,6 +194,8 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
     early = cfg.early_payout_until is not None and pd.Timestamp.now(tz=LOCAL_TZ).date() <= cfg.early_payout_until
     settings = ValueSettings(cfg.model_weight, cfg.kelly_fraction, cfg.initial_bankroll, sign, early)
     ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
+    if not ctxs:
+        print(_nba_window_note(bet, bet_slug, now, args.hours))
     df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
     cards = game_cards(ctxs, teams, tm, matchup, team_ctx)
 
