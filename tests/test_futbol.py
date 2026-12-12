@@ -382,3 +382,22 @@ def test_report_with_goals_has_the_offer_section(frame):
     assert "### Cuánto vale la oferta" in text and "| bet365 sin margen (solo la oferta) |" in text
     assert "### ¿Cuánto es de la oferta y cuánto del precio? (ventaja de 3 % o más)" in text
     assert "### Comprobación: quitando el margen con el método de potencia" in text
+
+
+def test_team_context_uses_only_earlier_league_matches():
+    days = pd.to_datetime(["2025-08-10", "2025-08-10", "2025-08-17", "2025-08-17", "2025-08-24", "2025-08-24",
+                           "2025-08-31", "2025-08-31"])
+    df = pd.DataFrame({"liga": "E0", "temporada": "2526", "fecha": days,
+                       "HomeTeam": ["A", "C", "B", "D", "A", "B", "C", "A"],
+                       "AwayTeam": ["B", "D", "A", "C", "D", "C", "A", "B"],
+                       "FTHG": [2, 0, 1, 1, 3, 0, 1, 0], "FTAG": [0, 0, 1, 2, 0, 1, 1, 0]})
+    ctx = futbol.team_context(df)
+    assert ctx.loc[0, ["jornada_H", "jornada_A"]].tolist() == [1, 1] and pd.isna(ctx.loc[0, "forma_H"])
+    assert ctx.loc[2, "descanso_H"] == 7 and ctx.loc[4, "jornada_H"] == 3
+    # A llega a la 4.ª jornada con 3 + 1 + 3 puntos: forma 7/3 y líder (empata con C a 7, con más diferencia de
+    # goles: puesto 0); B, con 0 + 1 + 0, es tercero de cuatro por diferencia de goles con D (puesto 2/3)
+    assert ctx.loc[6, "forma_A"] == pytest.approx(7 / 3) and ctx.loc[6, "puesto_A"] == 0
+    assert ctx.loc[7, "forma_A"] == pytest.approx(1 / 3) and ctx.loc[7, "puesto_A"] == pytest.approx(2 / 3)
+    cand = futbol.with_context(pd.DataFrame({"partido": [6, 6, 6], "resultado": ["H", "D", "A"]}), ctx)
+    assert cand.loc[2, "forma_sel"] == pytest.approx(7 / 3) and cand.loc[0, "forma_rival"] == pytest.approx(7 / 3)
+    assert pd.isna(cand.loc[1, "forma_sel"])

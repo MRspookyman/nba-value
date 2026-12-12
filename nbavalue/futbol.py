@@ -135,6 +135,56 @@ def leads(seq) -> tuple[float, float]:
     return top_h, top_a
 
 
+def team_context(df: pd.DataFrame) -> pd.DataFrame:
+    """Lo que se sabía de cada equipo antes del partido, con los partidos de liga anteriores de esa temporada:
+    forma (puntos por partido en sus 5 últimos; con menos de 3, NaN), puesto relativo en la tabla (0 = líder,
+    1 = último; con menos de 3 partidos, NaN), días desde su partido de liga anterior (no ve copas ni Europa) y
+    jornada. Columnas `<dato>_H` y `<dato>_A`, con el índice de `df`."""
+    cols = [f"{c}_{s}" for c in ("forma", "puesto", "descanso", "jornada") for s in ("H", "A")]
+    out = pd.DataFrame(np.nan, index=df.index, columns=cols)
+    need = {"HomeTeam", "AwayTeam", "FTHG", "FTAG", "fecha", "liga", "temporada"}
+    if df.empty or not need <= set(df.columns):
+        return out
+    goals = df[["FTHG", "FTAG"]].apply(pd.to_numeric, errors="coerce")
+    for _, part in df[df["fecha"].notna()].groupby(["liga", "temporada"]):
+        table: dict[str, list[float]] = {}  # equipo -> [puntos, diferencia, goles a favor, jugados]
+        hist: dict[str, list[tuple[pd.Timestamp, int]]] = {}  # equipo -> [(fecha, puntos)]
+        for day, rows in part.groupby("fecha", sort=True):
+            order = sorted(table, key=lambda t: (-table[t][0], -table[t][1], -table[t][2]))
+            pos = {t: i / max(1, len(order) - 1) for i, t in enumerate(order)}
+            for idx, home, away in zip(rows.index, rows["HomeTeam"], rows["AwayTeam"]):
+                for side, team in (("H", home), ("A", away)):
+                    h = hist.get(team, [])
+                    if len(h) >= 3:
+                        out.at[idx, f"forma_{side}"] = sum(p for _, p in h[-5:]) / len(h[-5:])
+                        out.at[idx, f"puesto_{side}"] = pos.get(team, np.nan)
+                    if h:
+                        out.at[idx, f"descanso_{side}"] = (day - h[-1][0]).days
+                    out.at[idx, f"jornada_{side}"] = len(h) + 1
+            for idx, home, away in zip(rows.index, rows["HomeTeam"], rows["AwayTeam"]):
+                hg, ag = goals.at[idx, "FTHG"], goals.at[idx, "FTAG"]
+                if pd.isna(hg) or pd.isna(ag):
+                    continue
+                for team, gf, ga in ((home, hg, ag), (away, ag, hg)):
+                    pts = 3 if gf > ga else 1 if gf == ga else 0
+                    row = table.setdefault(team, [0, 0, 0, 0])
+                    row[0], row[1], row[2], row[3] = row[0] + pts, row[1] + gf - ga, row[2] + gf, row[3] + 1
+                    hist.setdefault(team, []).append((day, pts))
+    return out
+
+
+def with_context(cand: pd.DataFrame, ctx: pd.DataFrame) -> pd.DataFrame:
+    """Añade a cada candidata (1 o 2) el contexto del equipo apostado (`_sel`) y del rival (`_rival`). En el empate,
+    NaN."""
+    out = cand.copy()
+    for col in ("forma", "puesto", "descanso", "jornada"):
+        h, a = ctx[f"{col}_H"].reindex(out["partido"]).to_numpy(), ctx[f"{col}_A"].reindex(out["partido"]).to_numpy()
+        home, away = out["resultado"].eq("H").to_numpy(), out["resultado"].eq("A").to_numpy()
+        out[f"{col}_sel"] = np.where(home, h, np.where(away, a, np.nan))
+        out[f"{col}_rival"] = np.where(home, a, np.where(away, h, np.nan))
+    return out
+
+
 def candidates(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por partido y resultado (1, X, 2): cuota de bet365, probabilidad sin margen de bet365 (p_casa), de
     cada referencia (p_betfair, p_pinnacle, p_media) y de cada cierre (pc_pinnacle, pc_betfair, pc_bet365), si gana
@@ -500,6 +550,7 @@ def backtest_report(df: pd.DataFrame) -> str:
         L += _parts(signals(cand, ref, 0.03))
     if cand["con_goles"].any():
         L += _offer_section(cand)
+        L += _context_section(cand, df)
     return "\n".join(L).rstrip() + "\n"
 
 
@@ -583,6 +634,123 @@ def _offer_section(cand: pd.DataFrame) -> list[str]:
     if best is not None:
         L += ["", f"### {best[0]} con la oferta, ventaja de 3 % o más, por partes", ""]
         L += _parts(best[1], offer)
+    return L
+
+
+# Grupos de contexto: (título, función candidatas → etiqueta por fila, orden de las etiquetas)
+def _bins(x: pd.Series, edges, labels) -> pd.Series:
+    """Tramos con las etiquetas en su orden (no alfabético); NaN fuera de los tramos."""
+    return pd.cut(x, edges, labels=labels, right=False)
+
+
+def _month_stage(fecha: pd.Series) -> pd.Series:
+    m = pd.to_datetime(fecha).dt.month
+    stage = np.select([m.isin([7, 8, 9]), m.isin([4, 5, 6])], ["inicio (jul–sep)", "final (abr–jun)"], "mitad (oct–mar)")
+    return pd.Series(pd.Categorical(stage, ["inicio (jul–sep)", "mitad (oct–mar)", "final (abr–jun)"]),
+                     index=fecha.index)
+
+
+CONTEXT_GROUPS = (
+    ("Local o visitante", lambda c: c["resultado"].map(SIDE_NAMES), None),
+    ("Cuota", lambda c: _bins(c["cuota"], [MIN_ODDS, 2.5, 3.5, 4.25, MAX_ODDS + 1e-9],
+                              ["1,30–2,50", "2,50–3,50", "3,50–4,25", "4,25–5"]), None),
+    ("Forma del apostado (puntos por partido, 5 últimos)",
+     lambda c: _bins(c["forma_sel"], [0, 1, 1.6, 3.01], ["mala (< 1)", "normal (1–1,6)", "buena (≥ 1,6)"]), None),
+    ("Forma del rival", lambda c: _bins(c["forma_rival"], [0, 1, 1.6, 3.01],
+                                        ["mala (< 1)", "normal (1–1,6)", "buena (≥ 1,6)"]), None),
+    ("Puesto del apostado", lambda c: _bins(c["puesto_sel"], [0, 0.25, 0.75, 1.01],
+                                            ["arriba (primer cuarto)", "en medio", "abajo (último cuarto)"]), None),
+    ("Puesto del rival", lambda c: _bins(c["puesto_rival"], [0, 0.25, 0.75, 1.01],
+                                         ["arriba (primer cuarto)", "en medio", "abajo (último cuarto)"]), None),
+    ("Descanso (días desde su partido de liga anterior, apostado − rival)",
+     lambda c: _bins(c["descanso_sel"] - c["descanso_rival"], [-99, -2, 3, 99],
+                     ["2+ días menos", "parecido", "3+ días más"]), None),
+    ("Momento de la temporada", lambda c: _month_stage(c["fecha"]), None),
+)
+
+
+def _group_rows(sig: pd.DataFrame, offer, min_n: int = 15) -> list[str]:
+    L = []
+    for title, fn, _ in CONTEXT_GROUPS:
+        key = fn(sig)
+        rows = [_row(str(k), metrics(part, offer=offer)) for k, part in sig.groupby(key, sort=True, observed=True)
+                if len(part) >= min_n]
+        if rows:
+            L += [f"| {title} " + HEAD, "|---|---|---|---|---|---|---|", *rows, ""]
+    return L
+
+
+def _resid(x: pd.DataFrame) -> tuple[int, float, tuple[float, float] | None]:
+    """Partidos, residuo medio (gana − probabilidad de cierre sin margen) e IC 95 %."""
+    r = x["gana"].astype(float) - x["pc_bolsa"]
+    m, ic = _mean_ci(r)
+    return int(r.notna().sum()), m, ic
+
+
+def _resid_row(name: str, x: pd.DataFrame) -> str:
+    n, m, ic = _resid(x)
+    if not n:
+        return f"| {name} | 0 | | | |"
+    real, close = x["gana"].mean(), x.loc[x["pc_bolsa"].notna(), "pc_bolsa"].mean()
+    return f"| {name} | {_n(n)} | {_p(real)} | {_p(close)} | {_pct(m)} ({_ci(ic)}) |"
+
+
+def _context_section(cand: pd.DataFrame, df: pd.DataFrame) -> list[str]:
+    """Qué decide si una apuesta de fútbol es buena: la regla con la oferta por liga y temporada y por contexto, y si
+    el cierre ya incluye el factor campo, la forma, la tabla y el descanso (el residuo frente al cierre)."""
+    cand = with_context(cand, team_context(df))
+    offer = offer_fn(cand)
+    pool = cand[cand["con_goles"] & cand["resultado"].isin(["H", "A"])]
+    L = ["", "## Qué decide si una apuesta de fútbol es buena", "",
+         "La regla con el pago anticipado (ventaja ≥ 3 %) partida por liga y temporada, y por el contexto del partido. "
+         "El contexto se calcula con los partidos de liga anteriores de la temporada: forma = puntos por partido en "
+         "los 5 últimos; puesto = posición en la tabla (cuarto de arriba, medio, cuarto de abajo); descanso = días "
+         "desde el partido de liga anterior (no ve copas ni Europa). Solo grupos con 15 apuestas o más."]
+    for ref in ("betfair", "pinnacle"):
+        if not pool[f"p_{ref}"].notna().any():
+            continue
+        sig = signals(pool, ref, 0.03, extra=offer(pool, pool[f"p_{ref}"]))
+        if sig.empty:
+            continue
+        L += ["", f"### {REF_NAMES[ref]}: liga × temporada (CLV frente al cierre, con la oferta)", "",
+              "| Liga | " + " | ".join(_season(s) for s in sorted(sig["temporada"].unique())) + " | Todas |",
+              "|---|" + "---|" * (sig["temporada"].nunique() + 1)]
+        for lg in [x for x in LEAGUES if x in set(sig["liga"])]:
+            part = sig[sig["liga"] == lg]
+            cells = []
+            for s in sorted(sig["temporada"].unique()):
+                m = metrics(part[part["temporada"] == s], offer=offer)
+                cells.append(f"{_pct(m['clv_bolsa'])} (n {m['apuestas']})" if m["apuestas"] else "–")
+            m = metrics(part, offer=offer)
+            cells.append(f"**{_pct(m['clv_bolsa'])}** ({_ci(m['clv_bolsa_ic'])}; n {m['apuestas']}; "
+                         f"rentab. {_pct(m['beneficio'])})")
+            L.append(f"| {LEAGUES[lg]} | " + " | ".join(cells) + " |")
+        L += ["", f"### {REF_NAMES[ref]}: por contexto del partido", ""]
+        L += _group_rows(sig, offer)
+
+    # ¿Lo incluye ya el cierre? Residuo medio (gana − probabilidad de cierre sin margen) de todos los 1, X y 2
+    base = cand[cand["pc_bolsa"].notna()]
+    if base.empty:
+        return L
+    L += ["", "### ¿El cierre ya incluye el factor campo, la forma, la tabla y el descanso?", "",
+          "Todos los partidos con cierre de Pinnacle o Betfair. «Residuo» = gana − probabilidad de cierre sin margen: "
+          "si es 0, el mercado ya lo descuenta y el factor no sirve para elegir apuestas; si es positivo, ese "
+          "resultado sale más de lo que dice el cierre.", "",
+          "| Grupo | Partidos | Sale | Prob. de cierre | Residuo (IC 95 %) |", "|---|---|---|---|---|"]
+    for side in SIDES:
+        L.append(_resid_row(f"Todos: {SIDE_NAMES[side]}", base[base["resultado"] == side]))
+    L += ["", "| Liga: local (1) y empate (X) | Partidos | Sale | Prob. de cierre | Residuo (IC 95 %) |",
+          "|---|---|---|---|---|"]
+    for lg in [x for x in LEAGUES if x in set(base["liga"])]:
+        for side in ("H", "D"):
+            L.append(_resid_row(f"{LEAGUES[lg]}: {SIDE_NAMES[side]}", base[(base["liga"] == lg)
+                                                                             & (base["resultado"] == side)]))
+    ha = base[base["resultado"].isin(["H", "A"])]
+    for title, fn, _ in CONTEXT_GROUPS[2:]:
+        key = fn(ha)
+        L += ["", f"| {title} (1 y 2) | Partidos | Sale | Prob. de cierre | Residuo (IC 95 %) |",
+              "|---|---|---|---|---|"]
+        L += [_resid_row(str(k), part) for k, part in ha.groupby(key, sort=True, observed=True)]
     return L
 
 
