@@ -33,6 +33,8 @@ from .value import GameContext, _settle_info, team_market_probs
 BOOK = "bet365.es"
 EXCHANGE = "betfair-ex"
 KINDS = ("moneyline", "spread", "total")
+# Otras casas para comparar (historial gratuito, hasta 2 por llamada junto a bet365): Pinnacle, la de referencia
+REF_BOOKS = ("pinnacle",)
 
 
 def _ts(s: str) -> float:
@@ -51,25 +53,43 @@ def _winner_outcome(markets: dict[str, dict]) -> str:
     return str(markets[mid]["outcomes"][0]["outcomeId"])
 
 
-def fetch(api: OddsPapi, markets: dict[str, dict], tournament_id: int, since: pd.Timestamp, out: Path,
-          log=print) -> int:
-    """Descarga los partidos terminados que falten en `out` (1 petición + historial gratis, ~11 s por partido)."""
+def _slim(hist: dict, keep: set[str]) -> dict:
+    """{marketId: {outcomeId: [(segundos, cuota, activa), ...]}} de los mercados de `keep`."""
+    return {mid: {oid: [(_ts(e["createdAt"]), e["price"], e["active"]) for e in o["players"].get("0", [])]
+                  for oid, o in m["outcomes"].items()}
+            for mid, m in hist.items() if mid in keep}
+
+
+def fetch(api: OddsPapi, markets: dict[str, dict], fixtures: list[dict], out: Path, log=print) -> int:
+    """Descarga gratis el historial de los partidos terminados que falten en `out`: bet365 y las otras casas
+    (REF_BOOKS) en una llamada y el ganador de Betfair en otra (~11 s por partido). A los ya descargados sin alguna
+    de las otras casas solo les añade esas."""
     out.mkdir(parents=True, exist_ok=True)
     keep, win_oid = _game_markets(markets), _winner_outcome(markets)
-    fixtures = sorted(api.finished_fixtures(tournament_id, since), key=lambda f: f["startTime"])
-    todo = [f for f in fixtures if not (out / f"{f['fixtureId']}.json").exists()]
-    for i, f in enumerate(todo, 1):
-        book = api.price_history(f["fixtureId"], BOOK)
-        exch = api.price_history(f["fixtureId"], EXCHANGE, win_oid)
-        slim = {BOOK: {mid: {oid: [(_ts(e["createdAt"]), e["price"], e["active"]) for e in o["players"].get("0", [])]
-                             for oid, o in m["outcomes"].items()}
-                       for mid, m in book.items() if mid in keep},
-                EXCHANGE: [(_ts(e["createdAt"]), e["price"], e["active"])
-                           for e in (((exch.get(next(iter(exch), "")) or {}).get("outcomes") or {}).get(win_oid) or {})
-                           .get("players", {}).get("0", [])]}
-        (out / f"{f['fixtureId']}.json").write_text(json.dumps({"fixture": f, "books": slim}))
-        log(f"  [{i}/{len(todo)}] {f['participant1Name']} - {f['participant2Name']} {f['startTime'][:10]}")
-    return len(todo)
+    done = 0
+    for f in sorted(fixtures, key=lambda f: f["startTime"]):
+        path = out / f"{f['fixtureId']}.json"
+        old = json.loads(path.read_text()) if path.exists() else None
+        missing = tuple(b for b in REF_BOOKS if old is None or b not in old["books"])
+        if old is not None and not missing:
+            continue
+        if old is None:
+            hist = api.price_histories(f["fixtureId"], (BOOK, *REF_BOOKS))
+            exch = api.price_history(f["fixtureId"], EXCHANGE, win_oid)
+            books = {BOOK: _slim(hist.get(BOOK) or {}, keep),
+                     EXCHANGE: [(_ts(e["createdAt"]), e["price"], e["active"])
+                                for e in (((exch.get(next(iter(exch), "")) or {}).get("outcomes") or {})
+                                          .get(win_oid) or {}).get("players", {}).get("0", [])]}
+        else:
+            hist, books, f = api.price_histories(f["fixtureId"], missing), old["books"], old["fixture"]
+        for b in REF_BOOKS:
+            if b in hist:
+                books[b] = _slim(hist[b], keep)
+        path.write_text(json.dumps({"fixture": f, "books": books}))
+        done += 1
+        log(f"  [{done}] {f['participant1Name']} - {f['participant2Name']} {f['startTime'][:10]}"
+            + ("" if old is None else f" (añadido: {', '.join(missing)})"))
+    return done
 
 
 def _price_at(hist: list, t: float) -> float | None:
@@ -123,6 +143,11 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
             if None in dec or None in close:
                 continue
             fair_dec, fair_close = devig(dec), devig(close)
+            pin = (books.get("pinnacle") or {}).get(mid) or {}
+            pin_dec = [_price_at(pin[o], t_dec) for o in oids] if sorted(pin) == oids else [None]
+            pin_close = [_price_at(pin[o], t_close) for o in oids] if sorted(pin) == oids else [None]
+            fair_pin = devig(pin_dec) if None not in pin_dec else None
+            fair_pin_close = devig(pin_close) if None not in pin_close else None
             for k, oid in enumerate(oids):
                 outcome = names[mid].get(oid, oid)
                 model = team_market_probs(spec, outcome, ctx, 1)
@@ -131,7 +156,9 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
                     continue
                 row = {"fixture": f["fixtureId"], "kind": spec.kind, "line": spec.line, "outcome": outcome,
                        "price": dec[k], "p_book": fair_dec[k], "p_close": fair_close[k],
-                       "p_model": model[0] / (1 - model[1]), "won": state[0] == WON}
+                       "p_model": model[0] / (1 - model[1]), "won": state[0] == WON,
+                       "price_pin": pin_dec[k] if fair_pin else None, "p_pin": fair_pin[k] if fair_pin else None,
+                       "p_pin_close": fair_pin_close[k] if fair_pin_close else None}
                 if spec.kind == "moneyline":  # Betfair: 1/cuota a favor del participant1 (sin libro de órdenes)
                     sign = 1 if outcome == "1" else -1
                     for col, price in (("p_ex", bf_dec), ("p_ex_close", bf_close)):
@@ -193,3 +220,77 @@ def strategies(rows: pd.DataFrame, weights=(0.0, 0.1, 0.2, 0.35, 1.0), min_evs=(
 
 def _roi(b: pd.DataFrame) -> float:
     return float(np.where(b["won"], b["price"] - 1, -1).mean())
+
+
+# ----------------------------------------------------------------------- otras casas
+def _ci(x: pd.Series) -> str:
+    """Media e IC 95 % (normal) en %, con coma decimal."""
+    x = pd.Series(x, dtype=float).dropna()
+    if x.empty:
+        return "–"
+    m = x.mean()
+    half = 1.96 * x.std(ddof=1) / math.sqrt(len(x)) if len(x) > 1 else float("nan")
+    fmt = lambda v: f"{v * 100:+.1f} %".replace(".", ",").replace("-", "−")
+    return fmt(m) + ("" if math.isnan(half) else f" ({fmt(m - half)} a {fmt(m + half)})")
+
+
+def _rule_row(name: str, b: pd.DataFrame, closes: tuple[str, ...]) -> str:
+    if b.empty:
+        return f"| {name} | 0 |" + " |" * (3 + len(closes))
+    clv = " | ".join(_ci(b[c] * b["price"] - 1) for c in closes)
+    odds = f"{b['price'].mean():.2f}".replace(".", ",")
+    return (f"| {name} | {len(b)} | {odds} | {b['won'].mean() * 100:.0f} % | {clv} "
+            f"| {_ci(np.where(b['won'], b['price'] - 1, -1))} |")
+
+
+def _agree_label(ev: pd.Series, thr: float) -> pd.Series:
+    pct = f"{thr * 100:.0f} %"
+    return pd.Series(np.select([ev.isna(), ev >= thr, ev >= 0],
+                               ["sin precio de Pinnacle", f"Pinnacle también ve {pct} o más", f"Pinnacle ve 0–{pct}"],
+                               "Pinnacle no ve ventaja"), index=ev.index)
+
+
+def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str:
+    """Markdown: ¿acierta más Pinnacle que bet365 y Betfair?, y la regla de Betfair (ganador) partida por lo que dice
+    Pinnacle en el mismo momento; también la regla con Pinnacle de referencia en todos los mercados."""
+    games = rows["fixture"].nunique()
+    with_pin = rows.loc[rows["p_pin"].notna(), "fixture"].nunique() if "p_pin" in rows else 0
+    L = ["## NBA: qué dicen las otras casas (historial gratuito de OddsPapi)", "",
+         (f"{games} partidos terminados; {with_pin} con cuotas de Pinnacle. Decisión {hours:g} h antes del inicio; "
+          "cierre = última cuota antes del inicio. Probabilidades sin margen (método proporcional)."), ""]
+    if not with_pin:
+        return "\n".join(L + ["Sin cuotas de Pinnacle en el historial descargado."]) + "\n"
+    L += ["### ¿Qué casa acierta más? (línea principal, log loss: menos es mejor)", "",
+          "Mismas selecciones para todas las fuentes de cada fila.", "",
+          "| Mercado | Momento | Selecciones | bet365 | Pinnacle | Betfair |", "|---|---|---|---|---|---|"]
+    main = main_lines(rows)
+    for kind, g in main.groupby("kind"):
+        for label, cols in (("decisión", ("p_book", "p_pin", "p_ex")), ("cierre", ("p_close", "p_pin_close",
+                                                                                      "p_ex_close"))):
+            use = [c for c in cols if c in g and (kind == "moneyline" or not c.startswith("p_ex"))]
+            h = g.dropna(subset=use)
+            if len(h) < 20:
+                continue
+            cells = [f"{log_loss(h[c], h['won']):.4f}".replace(".", ",") if c in use else "–" for c in cols]
+            L.append(f"| {kind} | {label} | {len(h)} | " + " | ".join(cells) + " |")
+    ml = rows[(rows["kind"] == "moneyline")]
+    if "p_ex" in ml:
+        h = ml[ml["p_ex"].notna() & ml["p_ex_close"].notna() & ((ml["p_ex"] - ml["p_book"]).abs() < 0.12)]
+        b = h[h["p_ex"] * h["price"] - 1 >= min_ev]
+        closes = ("p_ex_close", "p_pin_close", "p_close")
+        head = ("| Apuestas | Cuota media | Acierto | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 "
+                "| Rentabilidad |")
+        L += ["", f"### Regla de Betfair en el ganador (bet365 paga {min_ev * 100:.0f} % o más): ¿qué dice Pinnacle?",
+              "", ("IC 95 % entre paréntesis. «Pinnacle también ve…»: la ventaja de la misma cuota de bet365 con "
+                   "Pinnacle sin margen en el mismo momento."), "",
+              "| Grupo " + head, "|---|---|---|---|---|---|---|---|", _rule_row("Todas", b, closes)]
+        for k, part in b.groupby(_agree_label(b["p_pin"] * b["price"] - 1, min_ev)):
+            L.append(_rule_row(str(k), part, closes))
+    pin = rows[rows["p_pin"].notna() & rows["p_pin_close"].notna() & ((rows["p_pin"] - rows["p_book"]).abs() < 0.12)]
+    closes = ("p_pin_close", "p_close")
+    L += ["", f"### Pinnacle de referencia (bet365 paga {min_ev * 100:.0f} % o más que Pinnacle sin margen)", "",
+          "| Mercado | Apuestas | Cuota media | Acierto | CLV cierre Pinnacle | CLV cierre bet365 | Rentabilidad |",
+          "|---|---|---|---|---|---|---|", _rule_row("Todo bet365, sin elegir", pin, closes)]
+    for kind, g in pin.groupby("kind"):
+        L.append(_rule_row(kind, g[g["p_pin"] * g["price"] - 1 >= min_ev], closes))
+    return "\n".join(L) + "\n"

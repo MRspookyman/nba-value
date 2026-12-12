@@ -536,9 +536,13 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     markets = api.markets()
     hist = cfg.data_dir / "historical"
     if not args.no_fetch:
-        since = pd.Timestamp(args.since) if args.since else tlogs["GAME_DATE"].min()
-        print("Descargando historial de cuotas (gratis, ~11 s por partido nuevo)...")
-        print(f"Partidos nuevos: {backtest_cuotas.fetch(api, markets, cfg.tournament_id, since, hist)}")
+        if args.solo_cache:  # los partidos terminados de la caché del informe diario: no gasta peticiones
+            fixtures = api.cached_finished()
+        else:
+            since = pd.Timestamp(args.since) if args.since else tlogs["GAME_DATE"].min()
+            fixtures = api.finished_fixtures(cfg.tournament_id, since)
+        print(f"Descargando historial de cuotas (gratis, ~11 s por partido nuevo) de {len(fixtures)} partidos...")
+        print(f"Partidos nuevos o completados: {backtest_cuotas.fetch(api, markets, fixtures, hist)}")
     rows = backtest_cuotas.build_rows(hist, tlogs, teams, markets, args.decision_hours)
     if rows.empty:
         sys.exit("No hay partidos con historial de cuotas para el backtest")
@@ -548,6 +552,10 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     print("\nEV al cierre (CLV) de apostar en bet365 cuando la probabilidad da EV ≥ umbral. "
           "Fila '—' = apostar todo (lo que cuesta el margen):")
     print(backtest_cuotas.strategies(rows).round(3).to_string(index=False))
+    text = backtest_cuotas.others_report(rows, args.decision_hours)
+    Path("reports").mkdir(exist_ok=True)
+    Path("reports/cuotas_otras_casas.md").write_text(text, encoding="utf-8")
+    print("\n" + text)
 
 
 def cmd_futbol(cfg: Config, args) -> None:
@@ -606,11 +614,14 @@ def main() -> None:
     bt.add_argument("--export", help="Solo descarga y guarda la temporada en CSV en esta carpeta")
 
     bo = sub.add_parser("backtest-cuotas",
-                        help="Backtest con cuotas históricas de bet365 y Betfair: precisión y EV al cierre (1 petición)")
+                        help="Backtest con cuotas históricas de bet365, Betfair y Pinnacle: precisión y EV al cierre "
+                             "(1 petición; ninguna con --solo-cache)")
     bo.add_argument("--since", help="Fecha inicial AAAA-MM-DD (por defecto, inicio de temporada)")
     bo.add_argument("--decision-hours", type=float, default=7.0,
                     help="Horas antes del inicio a las que se decide la apuesta (informe de las 18:00 ≈ 7)")
     bo.add_argument("--no-fetch", action="store_true", help="Usa solo el historial ya descargado")
+    bo.add_argument("--solo-cache", action="store_true",
+                    help="Solo los partidos terminados que ya están en la caché (no gasta la petición de /fixtures)")
     bo.add_argument("--refresh", action="store_true", help="Vuelve a descargar estadísticas NBA")
 
     fb = sub.add_parser("futbol", help="Estudio: la regla de Betfair frente a bet365 en las ligas de fútbol")

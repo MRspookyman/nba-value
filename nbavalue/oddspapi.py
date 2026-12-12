@@ -7,6 +7,7 @@ Coste por ejecución de `report`: 1 petición por casa (bet365 + referencia) gra
 
 from __future__ import annotations
 
+import json
 import time
 
 import pandas as pd
@@ -179,6 +180,26 @@ class OddsPapi:
             params["outcomeId"] = outcome_id
         data = self._get("historical-odds", billable=False, **params) or {}
         return ((data.get("bookmakers") or {}).get(bookmaker) or {}).get("markets") or {}
+
+    def price_histories(self, fixture_id: str, bookmakers: tuple[str, ...]) -> dict[str, dict]:
+        """Historial de hasta 3 casas (no bolsas) de un partido terminado en una sola llamada gratuita:
+        {casa: mercados}."""
+        data = self._get("historical-odds", billable=False, fixtureId=fixture_id,
+                         bookmakers=",".join(bookmakers[:3])) or {}
+        books = data.get("bookmakers") or {}
+        return {b: (books.get(b) or {}).get("markets") or {} for b in bookmakers[:3]}
+
+    def cached_finished(self) -> list[dict]:
+        """Partidos terminados que ya están en la caché (los de la ventana de liquidación del informe diario), sin
+        gastar peticiones; sin repetir."""
+        rows = self.store.db.execute("SELECT payload FROM cache WHERE key LIKE 'oddspapi:finished:%'").fetchall()
+        seen: dict[str, dict] = {}
+        for (payload,) in rows:
+            data = json.loads(payload)
+            for f in (data if isinstance(data, list) else []):
+                if isinstance(f, dict) and f.get("fixtureId"):
+                    seen.setdefault(str(f["fixtureId"]), f)
+        return list(seen.values())
 
 
 _NOT_NBA = ("wnba", "g-league", "g league", "gleague", "summer", "women", "ncaa", "college")

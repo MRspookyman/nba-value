@@ -1,0 +1,83 @@
+import json
+
+import numpy as np
+import pandas as pd
+
+from nbavalue import backtest_cuotas as bc
+from nbavalue.oddspapi import OddsPapi
+from nbavalue.store import Store
+
+
+def _e(price, ts="2026-12-01T00:00:00Z"):
+    return {"createdAt": ts, "price": price, "active": True}
+
+
+class FakeApi:
+    def __init__(self):
+        self.calls = []
+
+    def price_histories(self, fid, books):
+        self.calls.append(("casas", fid, books))
+        mk = {"101": {"outcomes": {"1": {"players": {"0": [_e(1.9)]}}, "2": {"players": {"0": [_e(2.0)]}}}},
+              "999": {"outcomes": {"1": {"players": {"0": [_e(3.0)]}}}}}
+        return {b: mk for b in books}
+
+    def price_history(self, fid, book, oid=None):
+        self.calls.append(("bolsa", fid, book, oid))
+        return {"101": {"outcomes": {"1": {"players": {"0": [_e(1.95)]}}}}}
+
+
+FIX = {"fixtureId": "f1", "startTime": "2026-12-02T01:00:00Z", "participant1Name": "A", "participant2Name": "B"}
+
+
+def test_fetch_gets_bet365_and_pinnacle_in_one_call_and_completes_old_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(bc, "_game_markets", lambda markets: {"101"})
+    monkeypatch.setattr(bc, "_winner_outcome", lambda markets: "1")
+    api = FakeApi()
+    assert bc.fetch(api, {}, [FIX], tmp_path, log=lambda *a: None) == 1
+    assert api.calls == [("casas", "f1", ("bet365.es", "pinnacle")), ("bolsa", "f1", "betfair-ex", "1")]
+    books = json.loads((tmp_path / "f1.json").read_text())["books"]
+    assert set(books["pinnacle"]) == {"101"} and books["betfair-ex"][0][1] == 1.95
+    # Ya descargado y completo: nada. Descargado sin Pinnacle: solo Pinnacle, y conserva el resto.
+    api.calls.clear()
+    assert bc.fetch(api, {}, [FIX], tmp_path, log=lambda *a: None) == 0 and api.calls == []
+    old = {"fixture": FIX, "books": {"bet365.es": {"101": {}}, "betfair-ex": [[1.0, 2.0, True]]}}
+    (tmp_path / "f1.json").write_text(json.dumps(old))
+    assert bc.fetch(api, {}, [FIX], tmp_path, log=lambda *a: None) == 1
+    assert api.calls == [("casas", "f1", ("pinnacle",))]
+    books = json.loads((tmp_path / "f1.json").read_text())["books"]
+    assert books["bet365.es"] == {"101": {}} and books["betfair-ex"] == [[1.0, 2.0, True]] and "101" in books["pinnacle"]
+
+
+def test_cached_finished_reads_every_window_without_repeating(tmp_path):
+    store = Store(tmp_path / "s.sqlite")
+    store.cache_put("oddspapi:finished:132:2026-11-20", [{"fixtureId": "a"}, {"fixtureId": "b"}])
+    store.cache_put("oddspapi:finished:132:2026-11-21", [{"fixtureId": "b"}, {"fixtureId": "c"}, {"x": 1}])
+    store.cache_put("oddspapi:markets", [{"fixtureId": "z"}])
+    api = OddsPapi("k", store, 240)
+    assert sorted(f["fixtureId"] for f in api.cached_finished()) == ["a", "b", "c"]
+
+
+def _rows(n=40, seed=1):
+    rng = np.random.default_rng(seed)
+    out = []
+    for i in range(n):
+        p = rng.uniform(0.3, 0.7)
+        won = rng.random() < p
+        for outcome, q, w in (("1", p, won), ("2", 1 - p, not won)):
+            price = 1 / q * (1.06 if i % 4 == 0 else 0.97)  # uno de cada cuatro, bet365 paga un 6 % de más
+            out.append({"fixture": f"f{i}", "kind": "moneyline", "line": 0.0, "outcome": outcome, "price": price,
+                        "p_book": q, "p_close": q, "p_model": q, "won": w, "p_ex": q, "p_ex_close": q,
+                        "price_pin": 1 / q, "p_pin": q if i % 8 == 0 else q - 0.05, "p_pin_close": q})
+    return pd.DataFrame(out)
+
+
+def test_others_report_splits_the_betfair_rule_by_what_pinnacle_says():
+    text = bc.others_report(_rows(), 7)
+    assert "## NBA: qué dicen las otras casas" in text and "40 partidos terminados; 40 con cuotas de Pinnacle" in text
+    assert "| moneyline | decisión | 80 |" in text and "| moneyline | cierre | 80 |" in text
+    assert "| Todas | 20 |" in text  # las 10 apuestas con ventaja tienen dos lados: 20 selecciones
+    assert "| Pinnacle también ve 3 % o más | 10 |" in text and "| Pinnacle no ve ventaja | 10 |" in text
+    assert "### Pinnacle de referencia" in text
+    empty = bc.others_report(_rows().assign(p_pin=None, p_pin_close=None), 7)
+    assert "Sin cuotas de Pinnacle" in empty

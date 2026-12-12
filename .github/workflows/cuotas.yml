@@ -1,0 +1,54 @@
+# Estudio NBA con el historial gratuito de cuotas de OddsPapi (bet365, Betfair y Pinnacle) de los partidos
+# terminados que ya están en la caché del informe diario (sus últimas 3 semanas): qué casa acierta más y si la regla
+# de Betfair mejora cuando Pinnacle también ve ventaja. No gasta peticiones: MONTHLY_REQUEST_BUDGET=0 corta cualquier
+# llamada de pago. Lee la caché del informe diario sin modificarla; el historial descargado se guarda en su propia
+# caché y cada ejecución solo añade los partidos nuevos. Se lanza a mano o al cambiar el código del estudio.
+name: cuotas
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "nbavalue/backtest_cuotas.py"
+      - ".github/workflows/cuotas.yml"
+permissions:
+  contents: read
+jobs:
+  cuotas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -q -r requirements.txt
+      - name: Caché del informe diario (solo lectura)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: daily-${{ github.run_id }}
+          restore-keys: daily-
+      - name: Historial ya descargado
+        uses: actions/cache/restore@v4
+        with:
+          path: data/historical
+          key: cuotas-${{ github.run_id }}
+          restore-keys: cuotas-
+      - name: Estudio
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          MONTHLY_REQUEST_BUDGET: "0"
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -m nbavalue backtest-cuotas --solo-cache
+          cat reports/cuotas_otras_casas.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Guardar el historial aunque falle el estudio
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/historical
+          key: cuotas-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cuotas
+          path: reports/cuotas_otras_casas.md
