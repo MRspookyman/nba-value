@@ -26,13 +26,13 @@ SHARP_REFS = ("betfair-ex",)
 VERDICTS = ("ganadora", "explorar", "sin_validar", "poca_ventaja", "descartada", "solo_modelo", "sin_valor")
 MODEL_MIN_EDGE = 0.05  # «solo_modelo»: el modelo ve al menos un 5 % (el mercado no)
 
-# «Para explorar»: la misma lógica de las ganadoras (Betfair sin margen frente a bet365, con sus filtros de cuota y
+# De prueba («explorar»): la misma lógica de las ganadoras (Betfair sin margen frente a bet365, con sus filtros de cuota y
 # discrepancia) donde aún no hay pruebas: el Ganador con menos ventaja que el mínimo y el hándicap y el total del
 # partido. Se apuesta el mínimo; el CLV de cada tipo (registro de señales y Mis apuestas) decide si pasa a ganadora.
 EXPLORE_MIN_EV = 0.01  # Ganador: de +1 % hasta el mínimo de las ganadoras
 EXPLORE_KINDS = ("spread", "total")  # hándicap y puntos totales del partido, con EV ≥ min_ev
-# Fútbol (futbol_diario): el 1X2 de las cinco grandes ligas con el pago anticipado de bet365, con EV ≥ min_ev. El
-# backtest le da CLV positivo, pero toda la ventaja es la oferta y aún no hay apuestas reales: va a «Para explorar».
+# Fútbol (futbol_diario): el 1X2 de las cinco grandes ligas con el pago anticipado de bet365, con EV ≥ min_ev. Es
+# ganadora donde cumple `football_rule` (liga «fuerte» y cuota ≥ FOOTBALL_MIN_ODDS); si no, de prueba.
 FOOTBALL = "futbol"
 EXPLORE_TYPES = ("ganador", "principal", "alternativa", FOOTBALL)  # por orden de preferencia
 MAX_EXPLORE = 4  # apuestas de prueba de la NBA al día como mucho

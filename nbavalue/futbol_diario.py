@@ -5,8 +5,9 @@ sin margen, más lo que añade el pago anticipado (bet365 da por ganada la apues
 delante, aunque luego no gane), ve al menos un 3 % de ventaja, con los filtros de las ganadoras de la NBA (cuota de
 1,30 a 5; Betfair y bet365 sin margen a menos de 12 puntos). En el backtest (8 ligas, 2024-25 a 2026-27) batió al
 cierre un +3,9 % de media en 700 apuestas (intervalo del 95 %: +3,2 % a +4,6 %); sin la oferta, −4,0 %: toda la
-ventaja es la oferta. Por eso entra como apuesta de prueba («Para explorar», con el mínimo) y el registro de señales
-mide su CLV.
+ventaja es la oferta. Por liga (`selection.football_rule`): recomendada en la Premier League, LaLiga, la Bundesliga y
+la Ligue 1 con cuota de 2,50 o más; de prueba (con el mínimo) en la Serie A y por debajo de 2,50. El registro de
+señales mide su CLV.
 
 - `refresh`: cuotas 1X2 de bet365 y de Betfair, como mucho una vez al día (UTC) y solo si ESPN (gratis) dice que hay
   partidos en las próximas horas y quedan peticiones para la NBA el resto del mes. Se guardan en docs/futbol.json,

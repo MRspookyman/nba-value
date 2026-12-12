@@ -425,9 +425,9 @@ def _print_plan(plan: pd.DataFrame, bankroll: float) -> None:
 
 def _print_explore(picks: pd.DataFrame, min_stake: float) -> None:
     if picks.empty:
-        print("\nPara explorar: ninguna apuesta de prueba hoy.")
+        print("\nDe prueba: ninguna apuesta de prueba hoy.")
         return
-    print(f"\nPARA EXPLORAR (apuestas de prueba, {min_stake:.2f} € cada una): {len(picks)}")
+    print(f"\nDE PRUEBA ({min_stake:.2f} € cada una): {len(picks)}")
     for r in picks.itertuples():
         print(f"  [{r.explorar_tipo}] {r.id}  {r.partido} · {r.seleccion} ({r.mercado}) @ {r.cuota:.2f}"
               f"  Betfair {r.ev_mercado:+.1%}")
