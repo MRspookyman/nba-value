@@ -417,6 +417,12 @@ def test_candidates_keep_the_market_maximum_and_average(tmp_path):
     assert home["cuota_max"] == 2.4 and home["cuota_media"] == 2.2
 
 
+def test_candidates_have_the_betfair_margin_of_the_match(frame):
+    cand = futbol.candidates(frame)
+    first = cand[cand["partido"] == 0]
+    assert first["margen_betfair"].tolist() == pytest.approx([1 / 2.08 + 1 / 3.60 + 1 / 3.90 - 1] * 3)
+
+
 def test_team_context_uses_only_earlier_league_matches():
     days = pd.to_datetime(["2025-08-10", "2025-08-10", "2025-08-17", "2025-08-17", "2025-08-24", "2025-08-24",
                            "2025-08-31", "2025-08-31"])
