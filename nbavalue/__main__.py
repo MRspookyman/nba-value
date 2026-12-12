@@ -15,7 +15,7 @@ import requests
 from . import cloud, futbol, futbol_diario, nba_data, signals
 from .config import Config, load_config
 from .context import TeamContext
-from .html_report import write_app_files, write_bets_page, write_html
+from .html_report import write_app_files, write_bets_page, write_html, write_signals
 from .injuries import build_injuries, fetch_injuries
 from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
 from .matchup import MatchupStats
@@ -472,7 +472,7 @@ def cmd_daily(cfg: Config, args) -> None:
     log_path = site / signals.FILE
     try:
         log = signals.load(log_path)
-        closed = signals.settle(log, res.get("cierre") or {}, pd.Timestamp.now(tz="UTC"))
+        closed = signals.settle(log, res.get("cierre") or {}, pd.Timestamp.now(tz="UTC"), res.get("partidos") or {})
         summary = signals.summary(log, rules)
     except Exception as exc:  # noqa: BLE001 - el registro es para medir: sin él, el informe sale igual
         print(f"[aviso] registro de señales: {exc}")
@@ -488,7 +488,13 @@ def cmd_daily(cfg: Config, args) -> None:
             now = pd.Timestamp.now(tz="UTC")
             new = signals.record(log, df, now, rules)
             signals.save(log_path, log, now)
+            write_signals(site / "index.html", signals.summary(log, rules))  # con las apuestas de este informe
             print(f"Registro de señales: {new} nuevas, {closed} con CLV, {len(log['senales'])} en total -> {log_path}")
+            b = signals.bank(log)
+            t, y = b["total"], b["total"]["yield"]
+            print(f"La app con {signals.BANK:.0f} €: banca {b['banca']:.2f} €, {t['liquidadas']} liquidadas "
+                  f"({t['ganadas']} ganadas), {t['pendientes']} pendientes ({t['en_juego']:.2f} € en juego), "
+                  f"yield {'–' if y is None else format(y, '+.1%')}")
         except Exception as exc:  # noqa: BLE001
             print(f"[aviso] registro de señales: {exc}")
     (site / ".nojekyll").touch()

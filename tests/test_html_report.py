@@ -13,7 +13,13 @@ import pytest
 
 from nbavalue.__main__ import RUN_TIMES_UTC
 from nbavalue.bets import grade
-from nbavalue.html_report import _LEDGER_JS, candidates, write_bets_page, write_html
+from nbavalue.html_report import (
+    _LEDGER_JS,
+    candidates,
+    write_bets_page,
+    write_html,
+    write_signals,
+)
 
 STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25, "validation_bets": 50,
          "peso_modelo": 0.35, "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12,
@@ -275,6 +281,20 @@ console.log(JSON.stringify({{a: [a.pausa, a.liquidadas, a.validacion], b: [b.pau
 """)
     assert got["a"] == [False, 0, [0, 50]]
     assert got["b"] == [True, 50]
+
+
+def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
+    """La ejecución diaria apunta las señales después de escribir la página y luego le pone el resumen nuevo (con «La
+    app con 100 €»): solo cambia ese bloque, aunque un texto lleve «</script>»."""
+    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])
+    page = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, {"total": 1})
+    before = page.read_text(encoding="utf-8")
+    assert '<section id="appbank"' in before and "function appBank()" in before
+    summary = {"total": 2, "banca": {"banca": 101.5, "ultimas": [{"partido": "A </script><b>B"}]}}
+    after = write_signals(page, summary).read_text(encoding="utf-8")
+    assert _embedded(after, "signals") == summary
+    block = r'<script id="signals" type="application/json">.*?</script>'
+    assert re.sub(block, "", after, flags=re.DOTALL) == re.sub(block, "", before, flags=re.DOTALL)
 
 
 def test_page_scripts_parse(tmp_path):

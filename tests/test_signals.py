@@ -104,6 +104,104 @@ def test_settle_measures_clv_against_the_closing_price_without_margin():
     assert "f4|m1|a" not in by and "clv" not in by["f5|m1|a"]
 
 
+def _ml(team, home=10, away=20, outcome="1", **kw):
+    return json.dumps({"kind": "moneyline", "period": "game", "ot": True, "line": 0.0, "outcome": outcome,
+                       "home": home, "away": away, "team": team, **kw})
+
+
+def test_the_app_bets_what_the_page_proposes_with_a_stake_on_100_euros():
+    df = pd.DataFrame([
+        row("w", en_plan=True, liquidacion=_ml(10), game_id="g1"),                  # +4 % a 2,60: medio Kelly
+        row("t", kind="total", main=True, veredicto="explorar", en_explorar=True, game_id="g1",
+            liquidacion=json.dumps({"kind": "total", "period": "game", "ot": True, "line": 215.5,
+                                    "outcome": "Over", "home": 10, "away": 20})),     # de prueba: el mínimo
+        row("n", game_id="g1", liquidacion=_ml(20, outcome="2")),                     # no la propone: nada
+    ])
+    log = {"senales": []}
+    assert signals.record(log, df, NOW, RULES) == 3
+    by = {e["clave"].split("|")[1]: e for e in log["senales"]}
+    w, t = by["m-w"]["apuesta"], by["m-t"]["apuesta"]
+    # Kelly completo (0,40 × 1,60 − 0,60) / 1,60 = 2,5 % de la banca; la mitad, 1,25 € de cada 100
+    assert (w["categoria"], w["stake"], w["cuota"], w["ev"], w["estado"]) == ("recomendada", 1.25, 2.6, 0.04,
+                                                                             "pendiente")
+    assert (t["categoria"], t["stake"], t["game_id"]) == ("explorar", 0.10, "g1")
+    assert w["propuesta"] == "2026-12-11T17:20:00Z" and json.loads(w["liquidacion"])["team"] == 10
+    assert "apuesta" not in by["m-n"]
+    # Más tarde: la de prueba pasa a recomendada (se apunta de nuevo, con su cuota) y la recomendada solo sale de
+    # prueba (se queda como estaba)
+    later = NOW + pd.Timedelta(hours=5)
+    signals.record(log, pd.DataFrame([
+        row("w", en_explorar=True, cuota=2.70, liquidacion=_ml(10), game_id="g1"),
+        row("t", kind="total", main=True, en_plan=True, cuota=2.0, p_ref=0.53, p_casa=0.50, game_id="g1",
+            liquidacion=by["m-t"]["apuesta"]["liquidacion"]),
+    ]), later, RULES)
+    w, t = by["m-w"]["apuesta"], by["m-t"]["apuesta"]
+    assert (w["categoria"], w["cuota"], w["propuesta"]) == ("recomendada", 2.6, "2026-12-11T17:20:00Z")
+    assert (t["categoria"], t["cuota"], t["propuesta"]) == ("recomendada", 2.0, "2026-12-11T22:20:00Z")
+    assert t["stake"] == round(0.5 * (0.53 * 1.0 - 0.47) / 1.0 * 100, 2)              # 3 € de cada 100
+
+
+def _bet(cat, cuota, stake, liq, game, ev=0.04, estado="pendiente"):
+    return {"categoria": cat, "cuota": cuota, "stake": stake, "ev": ev, "liquidacion": liq, "game_id": game,
+            "propuesta": "2026-12-10T17:20:00Z", "estado": estado}
+
+
+def test_the_app_bets_are_settled_with_the_results_and_summarized():
+    fut = json.dumps({"kind": "1x2", "deporte": "futbol", "period": "game", "ot": False, "line": 0.0, "outcome": "2",
+                      "home": 44, "away": 34, "team": 34, "early2": True})
+    over = json.dumps({"kind": "total", "period": "game", "ot": True, "line": 215.5, "outcome": "Over",
+                       "home": 10, "away": 20})
+    log = {"senales": [
+        _entry("g1|m1|a", inicio="2026-12-10T00:00:00Z", p_cierre=0.42,
+               apuesta=_bet("recomendada", 2.6, 1.25, _ml(10), "g1")),                      # gana: +2,00
+        _entry("g1|m2|o", inicio="2026-12-10T00:00:01Z", apuesta=_bet("explorar", 2.0, 0.10, over, "g1", ev=0.05)),
+        _entry("g2|m1|a", inicio="2026-12-10T03:00:00Z",                                     # pierde, pero +22
+               apuesta=_bet("recomendada", 3.0, 0.80, _ml(30, home=30, away=40, early20=True), "g2", ev=0.03)),
+        _entry("f9|m1|2", inicio="2026-12-10T20:00:00Z",                                     # 1-1, pero +2
+               apuesta=_bet("recomendada", 3.8, 0.70, fut, "fut:f9", ev=0.031)),
+        _entry("g3|m1|a", inicio="2026-12-12T15:00:00Z", apuesta=_bet("recomendada", 2.5, 0.50, _ml(10), "g3")),
+        _entry("g4|m1|a", inicio="2026-12-01T00:00:00Z", apuesta=_bet("recomendada", 2.5, 0.50, _ml(10), "g4")),
+    ]}
+    partidos = {
+        "g1": {"inicio_utc": "2026-12-10T00:00:00+00:00", "pts": {"10": 110, "20": 100},
+               "quarters": {"10": [25, 25, 30, 30], "20": [25, 25, 25, 25]}, "overtime": {"10": 0, "20": 0},
+               "max_lead": {"10": 15, "20": 3}},
+        "g2": {"inicio_utc": "2026-12-10T03:00:00+00:00", "pts": {"30": 100, "40": 105},
+               "quarters": {"30": [30, 30, 20, 20], "40": [20, 20, 30, 35]}, "overtime": {"30": 0, "40": 0},
+               "max_lead": {"30": 22, "40": 6}},
+        "fut:f9": {"inicio_utc": "2026-12-10T20:00:00+00:00", "deporte": "futbol", "pts": {"44": 1, "34": 1},
+                   "max_lead": {"44": 0, "34": 2}},
+    }
+    signals.settle(log, {}, pd.Timestamp("2026-12-12T17:20:00Z"), partidos)
+    b = [e["apuesta"] for e in log["senales"]]
+    assert [x["estado"] for x in b] == ["ganada", "perdida", "ganada", "ganada", "pendiente", "sin_resultado"]
+    assert [x.get("beneficio") for x in b] == [2.0, -0.10, 1.6, 1.96, None, None]
+    assert "oferta +20" in b[2]["detalle"] and "pago anticipado" in b[3]["detalle"]
+
+    bank = signals.bank(log)
+    t = bank["total"]
+    assert bank["banca"] == 105.46 and bank["banca_inicial"] == 100.0
+    assert (t["apuestas"], t["liquidadas"], t["ganadas"], t["perdidas"], t["pendientes"]) == (6, 4, 3, 1, 1)
+    assert (t["apostado"], t["beneficio"], t["en_juego"]) == (2.85, 5.46, 0.5)
+    assert t["yield"] == round(5.46 / 2.85, 4) and t["acierto"] == 0.75 and t["cuota_media"] == 2.85
+    assert t["clv"] == round(0.42 * 2.6 - 1, 4) and t["esperado"] == 0.1
+    assert t["caida"] == round(0.10 / 102.0, 4)                         # +2,00 y luego −0,10
+    assert bank["recomendada"]["liquidadas"] == 3 and bank["explorar"]["yield"] == -1.0
+    assert len(bank["ultimas"]) == 6 and bank["ultimas"][0]["inicio"] == "2026-12-12T15:00:00Z"  # reciente, primero
+    assert bank["desde"] == "2026-12-10T17:20:00Z"
+
+
+def test_old_signals_with_an_app_bet_are_kept_but_the_table_looks_at_the_last_months():
+    old = _entry("f4|m1|a", inicio="2026-07-01T00:30:00Z", clv=0.30, p_cierre=0.5,
+                 apuesta=_bet("recomendada", 2.6, 1.25, _ml(10), "g9", estado="ganada") | {"beneficio": 2.0})
+    log = {"generado": "2026-12-12T17:20:00Z", "senales": [old, _entry("f5|m1|a", clv=0.02)]}
+    signals.settle(log, {}, pd.Timestamp("2026-12-12T17:20:00Z"), {})
+    assert [e["clave"] for e in log["senales"]] == ["f4|m1|a", "f5|m1|a"]        # la apuesta no se borra
+    s = signals.summary(log, RULES)
+    assert s["total"] == 1 and s["tipos"][0]["clv"] == 0.02                    # la tabla, solo lo reciente
+    assert s["banca"]["banca"] == 102.0                                          # la banca, todo
+
+
 def test_summary_groups_by_type_and_band_and_counts_each_game_once():
     log = {"senales": [
         # Ganador desde el 3 %: tres partidos
@@ -161,8 +259,10 @@ def test_save_writes_one_signal_per_line_and_loads_back(tmp_path):
     back = signals.load(path)
     assert back["generado"] == "2026-12-11T17:20:00Z"
     assert [e["clave"] for e in back["senales"]] == ["a|m|o", "b|m|o"]   # por hora de inicio
-    assert signals.summary(signals.load(tmp_path / "otro.json"), RULES) == {"desde": None, "tipos": [],
-                                                                             "pendientes": 0, "total": 0}
+    empty = signals.summary(signals.load(tmp_path / "otro.json"), RULES)
+    assert {k: empty[k] for k in ("desde", "tipos", "pendientes", "total")} == {"desde": None, "tipos": [],
+                                                                                "pendientes": 0, "total": 0}
+    assert empty["banca"]["banca"] == 100.0 and empty["banca"]["total"]["apuestas"] == 0
 
 
 def test_daily_run_measures_last_night_before_the_report_and_logs_today(tmp_path, monkeypatch):

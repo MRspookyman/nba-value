@@ -23,7 +23,7 @@ El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las
 
 1. actualiza `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, también los goles del fútbol; ver abajo) y, con esas cuotas de cierre, el CLV de las señales de los partidos ya jugados (`senales.json`, ver «Registro de señales»);
 2. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair (las del fútbol, una vez al día: ver «Fútbol en el informe diario»), y genera el informe con el plan del día y las apuestas de prueba;
-3. escribe en `docs/` la página del día (`index.html`) y la de tus apuestas (`apuestas.html`), y apunta en `senales.json` las señales de hoy;
+3. escribe en `docs/` la página del día (`index.html`) y la de tus apuestas (`apuestas.html`), y apunta en `senales.json` las señales de hoy y las apuestas de «La app con 100 €» (la página sale ya con ellas);
 4. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
 
 - **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:17 los partidos de esa noche empiezan en 1,5–5,5 h.
@@ -69,6 +69,7 @@ La página está pensada para el móvil y tiene dos pestañas abajo:
     - al guardar, una cuota más de un 5 % por encima de la del informe: suele ser una noticia que Betfair ya ha descontado.
   - Cualquiera se puede guardar con «Ya la he apostado».
   - **Qué funciona** (en «Cómo se decide»): el CLV de cada tipo de señal según el registro de señales.
+  - **La app con 100 €:** cada recomendada y cada prueba dice su stake con una banca de 100 €, y una tarjeta lleva la banca, el beneficio, el yield, el acierto, la cuota media, el CLV y la caída máxima de todo lo que ha propuesto la app (ver abajo).
 - **Mis apuestas:** banca, beneficio y CLV; pendientes, historial y **tu criterio frente al de la app** (resultado de lo que apostaste según su tipo: recomendadas, de prueba —también por tipo de prueba—, con algo de valor sin validar, solo del modelo o sin valor; y por deporte), más la copia de seguridad.
 
 ## Registro de señales (`docs/senales.json`)
@@ -82,6 +83,18 @@ Para saber qué funciona no hace falta apostarlo todo: basta con apuntar cada se
 
 El resumen sale en la página («Qué funciona»). El tramo «Ganador desde `MIN_EV`» es la regla de las ganadoras: el registro la sigue validando con todas sus señales, no solo con las que apuestas. El archivo lleva una señal por línea para que los cambios se lean bien en git; no tiene datos personales.
 
+### La app con 100 € de banca
+
+El registro también lleva la cuenta de lo que habría ganado la app apostando todo lo que propone, como un tipster:
+
+- **Apuesta:** la primera vez que la página propone una cuota, como recomendada o de prueba, se apunta en su señal (`apuesta`) con la cuota de ese momento y un stake sobre una banca fija de 100 € (`signals.BANK`): las recomendadas, Kelly fraccionado (`KELLY_FRACTION`, medio Kelly) como en la página; las de prueba, el mínimo (`MIN_STAKE`). Si una prueba pasa luego a recomendada antes del partido, se apunta de nuevo como recomendada; al revés, no. El stake es sobre los 100 € iniciales, no sobre la banca del momento, para que cada apuesta pese lo mismo.
+- **Liquidación:** 4 horas después del inicio, con `resultados.json` y las reglas de `nbavalue/bets.py` (prórroga, empate exacto, oferta +20 de la NBA y pago anticipado del fútbol). Sin resultado en 5 días queda «sin resultado» y no cuenta.
+- **Resumen** (`signals.bank`, en la página): banca (100 € + beneficio), beneficio, apostado, **yield = beneficio / apostado**, acierto (ganadas / ganadas y perdidas), cuota media, CLV medio con la cuota apostada, beneficio esperado (Σ stake × EV) y caída máxima (la mayor bajada de la banca desde su máximo); en total y por tipo (recomendadas y de prueba), con las 15 últimas apuestas.
+- Las señales con apuesta no se borran a los 120 días, para que los totales no cambien; la tabla «Qué funciona» mira solo las de los últimos 120 días.
+- El 12/12/2026 se apuntaron a mano las apuestas que habían propuesto ese día las versiones publicadas de la página (00:34–22:25 UTC), menos la prueba ORL @ PHI Menos de 204,5, que salió por un fallo ya arreglado.
+
+Con pocas apuestas el beneficio y el yield son sobre todo suerte: para saber si la app acierta, mira antes el CLV y compara el beneficio con el esperado.
+
 ## Registro de apuestas (en tu navegador)
 
 - **Guardar:** después de apostar, pulsa «Ya la he apostado»: se rellena con la cuota del informe y el importe del plan (cámbialos si bet365 te dio otra cosa; si la cuota ya no deja ventaja suficiente, la página lo avisa).
@@ -93,7 +106,7 @@ El resumen sale en la página («Qué funciona»). El tramo «Ganador desde `MIN
   - fútbol, resultado final: el 1 o el 2 ganan si el equipo gana o, con el pago anticipado, si llegó a ir dos goles por delante (los goles salen de ESPN); el empate, solo con empate.
   Los mercados que no se saben liquidar (props, cuartos, primera canasta) se marcan a mano en la propia página cuando el partido ya ha podido acabar (2 h 30 min después del inicio); también las automáticas si el resultado tarda más de 4 horas. Marcar o borrar se puede deshacer en el aviso que aparece abajo, y una apuesta borrada no vuelve al importar una copia antigua.
 - **CLV:** `resultados.json` trae la cuota de cierre de bet365 (último precio activo antes del inicio) de los dos lados de cada mercado de ganador, hándicap y total de partido completo, y de los tres resultados del 1X2 del fútbol. La página les quita el margen y calcula **CLV = probabilidad de cierre sin margen × tu cuota − 1**, más la oferta +20 si la tenía. Comparar las cuotas tal cual (tu cuota / cierre − 1) inflaría el CLV con todo el margen de bet365, unos 4–6 puntos. Sin el otro lado del mercado, el CLV de esa apuesta queda en blanco.
-- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y ROI; desglose por tipo (recomendadas frente al resto), por deporte si hay de fútbol y, con 5 o más apuestas terminadas, por mercado.
+- **Panel:** banca, beneficio y CLV medio, ganadas/perdidas y yield (beneficio / apostado); desglose por tipo (recomendadas frente al resto), por deporte si hay de fútbol y, con 5 o más apuestas terminadas, por mercado.
 - `resultados.json` guarda los últimos **21 días**: abre la página al menos una vez cada tres semanas para que se liquiden las apuestas pendientes.
 
 ## Ejecución en local (opcional)

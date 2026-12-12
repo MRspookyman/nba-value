@@ -244,6 +244,7 @@ _TEMPLATE = _HEAD + r"""
 <div id="notice"></div>
 <section id="plan" aria-label="Apuestas recomendadas"></section>
 <section id="explore" aria-label="Apuestas de prueba"></section>
+<section id="appbank" aria-label="La app con 100 € de banca"></section>
 <p id="status" class="sr" role="status"></p>
 <section id="all" aria-label="Todas las cuotas, por partido"></section>
 <details class="more" id="method"><summary>Cómo se decide: recomendada, de prueba, aceptable o no apostar</summary><div class="an" id="methodBody"></div></details>
@@ -529,7 +530,7 @@ function track(r) {
     && (cat !== 'explorar' || !b.tipo || b.tipo === r.explorar_tipo));
   if (!mine.length) return `Aún no tienes apuestas terminadas de este tipo (${CATN[cat] || cat}${cat === 'explorar' && TIPO[r.explorar_tipo] ? ': ' + lower(TIPO[r.explorar_tipo]) : ''}).`;
   const s = summarize(mine), w = mine.filter(b => b.estado === 'ganada').length, n = mine.filter(b => b.estado !== 'devuelta').length;
-  return `Tus apuestas ${CATN[cat] || cat}: ${w} de ${n} ganadas · ROI ${pctx(s.roi, 1)} · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}.`;
+  return `Tus apuestas ${CATN[cat] || cat}: ${w} de ${n} ganadas · yield ${pctx(s.roi, 1)} · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}.`;
 }
 function analysis(r, withGame) {
   const c = cardOf(r), ICN = {ok: ICON.ok, no: ICON.no, warn: ICON.aviso};
@@ -628,9 +629,49 @@ function pickCard(r) {
       <div><span>Apuesta</span><b>${eur(stake)}</b></div>
       <div><span>Si gana</span><b class="pos">+${eur(stake * (r.cuota - 1))}</b></div></div>
     <p class="meta" style="margin:-4px 0 12px">Apuesta solo si ${esc(BOOK)} sigue pagando ${dec(minOdds(r))} o más${isFut(r) && r.p_extra ? ' y el partido muestra «Pago anticipado»' : ''}.</p>
+    <p class="meta" style="margin:-8px 0 12px">${stake100(r)}</p>
     <div class="act">${action(r)}</div>
     <div class="links"><details class="why" data-k="w-${esc(r.id)}"><summary class="link">Cómo se ha analizado</summary>${analysis(r, true)}</details>${openLink(r)}</div>
   </article>`;
+}
+// Stake sobre una banca de 100 € (la de «La app con 100 €»): las recomendadas (en_plan), Kelly fraccionado; las de prueba, el mínimo
+const BANK100 = 100, B100 = '100\u00a0€';
+function stake100(r) {
+  if (!r.en_plan) return `Stake con ${B100} de banca: ${eur(planInfo.min_stake)}, el mínimo (las de prueba no usan Kelly).`;
+  const s = stakeFor(r, BANK100)[0];
+  return s == null ? '' : `Stake con ${B100} de banca: ${eur(s)} (${pctx(s / BANK100, 1)}).`;
+}
+// «La app con 100 €»: las apuestas que ha propuesto la app, apuntadas con su stake sobre 100 € y liquidadas solas (signals.bank)
+function appBank() {
+  const B = (signals || {}).banca;
+  const how = `Cada apuesta que propone la app se apunta al salir en el informe, con la cuota de ese momento y su stake sobre ${B100}: las recomendadas, ${planInfo.kelly === 0.5 ? 'medio Kelly' : `Kelly × ${dec(planInfo.kelly)}`} (como la app hace con tu banca); las de prueba, el mínimo (${eur(planInfo.min_stake)}). Se liquida sola con el resultado. Yield = beneficio / apostado.`;
+  const head = `<h2>La app con ${B100} de banca</h2>`;
+  if (!B || !B.total || !B.total.apuestas)
+    return head + `<div class="card"><p class="meta">Empieza con las apuestas de hoy: aquí irán la banca, el beneficio, el yield y el acierto de todo lo que propone la app. ${how}</p></div>`;
+  const T = B.total, n = T.liquidadas, pc = x => x == null ? '–' : sgnp(x, 1);
+  const kpis = [[eur(B.banca), 'Banca', tone(B.banca - B.banca_inicial)], [signedEur(T.beneficio), 'Beneficio', tone(T.beneficio)],
+    [pc(T.yield), 'Yield', tone(T.yield || 0)]].map(([v, t, c]) => `<div><span>${t}</span><b class="${c}">${v}</b></div>`).join('');
+  const line = n ? `${n} terminada${n === 1 ? '' : 's'}: ${T.ganadas} ganada${T.ganadas === 1 ? '' : 's'} · ${T.perdidas} perdida${T.perdidas === 1 ? '' : 's'}${T.devueltas ? ` · ${T.devueltas} anulada${T.devueltas === 1 ? '' : 's'}` : ''}`
+    + (T.acierto == null ? '' : ` · acierto ${pctx(T.acierto)}`) + (T.cuota_media ? ` · cuota media ${dec(T.cuota_media)}` : '')
+    + ` · apostado ${eur(T.apostado)}` + (T.clv == null ? '' : ` · CLV ${pc(T.clv)}`) + ` · caída máx. ${pctx(T.caida, 1)}`
+    : 'Aún no ha terminado ninguna.';
+  const open = T.pendientes ? ` ${T.pendientes} pendiente${T.pendientes === 1 ? '' : 's'} (${eur(T.en_juego)} en juego).` : '';
+  const CAT = [['recomendada', 'Recomendadas'], ['explorar', 'De prueba']];
+  const cats = CAT.filter(([k]) => B[k] && B[k].apuestas).map(([k, t]) => {
+    const c = B[k];
+    return `<li><div>${t}<p class="meta">${c.liquidadas} terminada${c.liquidadas === 1 ? '' : 's'} de ${c.apuestas} · apostado ${eur(c.apostado)}${c.acierto == null ? '' : ` · acierto ${pctx(c.acierto)}`}${c.clv == null ? '' : ` · CLV ${pc(c.clv)}`}</p></div>
+      <div class="r"><b class="${tone(c.beneficio)}">${signedEur(c.beneficio)}</b><p class="meta">yield ${pc(c.yield)}</p></div></li>`;
+  }).join('');
+  const RES = {ganada: 'Ganada', perdida: 'Perdida', devuelta: 'Anulada', pendiente: 'Pendiente', sin_resultado: 'Sin resultado'};
+  const last = (B.ultimas || []).map(b => `<li><div>${esc(selLabel(b.seleccion))}<p class="meta">${esc(b.partido || '')} · ${esc(when(b.inicio))} · ${b.categoria === 'explorar' ? 'de prueba' : 'recomendada'}</p></div>
+      <div class="r"><b class="${tone(b.beneficio || 0)}">${b.beneficio == null ? eur(b.stake) : signedEur(b.beneficio)}</b><p class="meta">${b.beneficio == null ? `a ${dec(b.cuota)} · ${RES[b.estado] || esc(b.estado)}` : `${eur(b.stake)} a ${dec(b.cuota)}`}</p></div></li>`).join('');
+  const since = B.desde ? `Desde el ${esc(new Date(B.desde).toLocaleDateString('es-ES', {day: 'numeric', month: 'long'}))}. ` : '';
+  const exp = T.liquidadas ? ` Beneficio esperado con la ventaja de cada apuesta: ${signedEur(T.esperado)}; lo que se separe de él es suerte, que con pocas apuestas manda.` : '';
+  return head + `<div class="card"><div class="stats" style="margin:0">${kpis}</div>
+    <p class="meta" style="margin-top:12px">${line}.${open}</p>
+    <details class="why" data-k="appbank"><summary class="link">Por tipo y últimas apuestas</summary>
+      <ul class="list">${cats}</ul>${last ? `<h4>Últimas apuestas</h4><ul class="list">${last}</ul>` : ''}
+      <p class="meta" style="margin-top:8px">${since}${how}${exp}</p></details></div>`;
 }
 // Qué haría la app con esta cuota
 function stakeNote(r) {
@@ -822,6 +863,7 @@ function render() {
       : `<div class="card"><h3>Hoy no hay apuesta recomendada</h3><p class="meta">${why}</p><p class="meta">Próxima revisión ${nextRun()}. Abajo tienes todas las cuotas con su análisis.</p></div>`);
   }
   $('explore').innerHTML = exploreSection();
+  $('appbank').innerHTML = appBank();
   const gs = games(), futGame = g => g[1].length > 0 && isFut(g[1][0]);
   const nba = gs.filter(g => !futGame(g)), fut = gs.filter(futGame);
   $('all').innerHTML = (nba.length ? `<h2>Todas las cuotas${fut.length ? ' de la NBA' : ''}</h2><p class="meta">Por partido: el Ganador y la línea principal de hándicap y de puntos, y las líneas alternativas donde alguien ve valor. Cada una lleva su veredicto; toca para ver el análisis.</p>${nba.map(gameBox).join('')}`
@@ -955,6 +997,17 @@ def write_html(df: pd.DataFrame, path: Path, meta: str, book: str, cards: list[d
             .replace("__SIGNALS__", _json(signals or {}))
             .replace("__DATA__", data))
     path.write_text(html, encoding="utf-8")
+    return path
+
+
+def write_signals(path: Path, signals: dict) -> Path:
+    """Pone en la página «Hoy» ya escrita otro resumen del registro de señales: la ejecución diaria lo hace después de
+    apuntar las de este informe, para que la tabla «Qué funciona» y «La app con 100 €» salgan con ellas."""
+    html = path.read_text(encoding="utf-8")
+    tag = '<script id="signals" type="application/json">'
+    i = html.index(tag) + len(tag)
+    j = html.index("</script>", i)  # _json escribe «<\/»: el JSON no puede cerrar el script
+    path.write_text(html[:i] + _json(signals) + html[j:], encoding="utf-8")
     return path
 
 
@@ -1189,7 +1242,7 @@ function breakdown(st, keyOf, label) {
   for (const b of st) { const k = keyOf(b) || 'sin dato'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
   const rows = [...groups].map(([k, bs]) => [k, summarize(bs)]).sort((a, b) => b[1].apostado - a[1].apostado);
   return `<h2>${label}</h2><ul class="list">${rows.map(([k, s]) => `<li><div>${esc(k)}<p class="meta">${plural(s.liquidadas, 'apuesta', 'apuestas')} · CLV ${s.clv == null ? '–' : pctx(s.clv, 1)}</p></div>
-    <div class="r"><b class="${tone(s.beneficio)}">${signedEur(s.beneficio)}</b><p class="meta">ROI ${pctx(s.roi, 1)}</p></div></li>`).join('')}</ul>`;
+    <div class="r"><b class="${tone(s.beneficio)}">${signedEur(s.beneficio)}</b><p class="meta">yield ${pctx(s.roi, 1)}</p></div></li>`).join('')}</ul>`;
 }
 
 const withCatOf = bs => bs.map(b => ({...b, categoria: b.categoria || 'recomendada'}));
@@ -1230,7 +1283,7 @@ function render() {
   $('kpis').innerHTML = [[eur(bank.actual), 'Banca', ''], [signedEur(s.beneficio), 'Beneficio', tone(s.beneficio)],
     [s.clv == null ? '–' : pctx(s.clv, 1), 'CLV medio', tone(s.clv || 0)]]
     .map(([v, t, c]) => `<div><span>${t}</span><b class="${c}">${v}</b></div>`).join('');
-  $('record').textContent = (st.length ? `${won} ganadas · ${lost} perdidas · ROI ${pctx(s.roi, 1)}` : 'Aún no hay apuestas terminadas')
+  $('record').textContent = (st.length ? `${won} ganadas · ${lost} perdidas · yield ${pctx(s.roi, 1)} (beneficio / apostado)` : 'Aún no hay apuestas terminadas')
     + (bank.en_juego ? ` · ${eur(bank.en_juego)} en juego` : '');
   $('phase').textContent = ph.validacion ? `Validación de las recomendadas: ${ph.validacion[0]} de ${ph.validacion[1]}` : ph.fase;
   $('notice').innerHTML = ph.revisiones.map(t => `<p class="warn">${ICON.aviso}${esc(t)}</p>`).join('');

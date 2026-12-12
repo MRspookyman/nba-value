@@ -12,6 +12,12 @@ apostar; si se vuelve a ver, se apunta la última cuota aparte. El resumen agrup
 (desde el mínimo de las ganadoras o por debajo) y cuenta cada partido y mercado una vez, porque las líneas de un
 mismo partido (Más de 220,5, de 222,5...) ganan o pierden juntas.
 
+«La app con 100 €» (`bank`): cada apuesta que propone la página (las recomendadas del plan y las de prueba) se apunta
+en su señal (`apuesta`) con la cuota del momento y el stake sobre una banca de BANK €: las recomendadas, Kelly
+fraccionado como la página; las de prueba, el mínimo. Cuando llega el resultado (resultados.json) se liquida, y el
+resumen da la banca, el beneficio, el yield (beneficio / apostado), el acierto, la cuota media, el CLV y la caída
+máxima. Las señales con apuesta no se borran nunca (son unas pocas al día): así los totales no cambian.
+
 {"generado": ISO UTC, "senales": [{...}, ...]}  # una señal por línea: los diffs de git se leen bien
 """
 
@@ -24,7 +30,16 @@ from pathlib import Path
 
 import pandas as pd
 
-from .selection import EXPLORE_MIN_EV, Rules, _info, bf_margin, signal_type
+from .bets import LOST, VOID, WON, grade
+from .probability import kelly
+from .selection import (
+    EXPLORE_MIN_EV,
+    Rules,
+    _info,
+    bf_margin,
+    signal_type,
+    stake_to_bet,
+)
 
 FILE = "senales.json"
 KEEP_DAYS = 120          # se borran las señales de partidos de hace más de 4 meses
@@ -37,6 +52,9 @@ _NAMES = {"ganador": "Ganador del partido", "principal": "Línea principal de h�
           "alternativa": "Líneas alternativas de hándicap y puntos",
           "futbol": "Fútbol: resultado final con el pago anticipado"}
 _NOTES = {("ganador", "alta"): "la regla de las ganadoras", ("futbol", "alta"): "la regla del fútbol"}
+BANK = 100.0             # «la app con 100 €»: banca de referencia de las apuestas que propone la página
+PENDING, NO_RESULT = "pendiente", "sin_resultado"
+LAST_BETS = 15           # apuestas que enseña la página
 
 
 def load(path: Path) -> dict:
@@ -50,6 +68,7 @@ def save(path: Path, log: dict, now: pd.Timestamp) -> Path:
     body = ",\n".join(json.dumps(e, ensure_ascii=False, separators=(",", ":"), sort_keys=True) for e in items)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'{{"generado":"{_iso(now)}","senales":[\n{body}\n]}}\n', encoding="utf-8")
+    log["generado"] = _iso(now)
     return path
 
 
@@ -86,6 +105,7 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
             e["vistas"] = e.get("vistas", 1) + 1
             e["cuota_ult"], e["ev_ult"], e["visto_ult"] = _num(r["cuota"], 3), round(ev, 4), _iso(now)
             e["propuesta"] = e.get("propuesta", False) or chosen
+            _propose(e, r, ev, now, rules)
             continue
         e = {"clave": key, "partido": r.get("partido"), "seleccion": r.get("seleccion"), "mercado": r.get("mercado"),
              "kind": _info(r).get("kind"), "tipo": tipo, "veredicto": r.get("veredicto"), "propuesta": chosen,
@@ -99,10 +119,41 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
             e["bf_margen"] = round(m, 4)
         if (v := _num(r.get("bf_dinero"), 2)) > 0:
             e["bf_dinero"] = v
+        _propose(e, r, ev, now, rules)
         log["senales"].append(e)
         by_key[key] = e
         new += 1
     return new
+
+
+def _bet(r: pd.Series, ev: float, now: pd.Timestamp, rules: Rules) -> dict | None:
+    """La apuesta de «la app con BANK €» si la página propone la fila: las recomendadas (`en_plan`) con Kelly
+    fraccionado sobre BANK, como la página (el mínimo de la casa si el Kelly completo llega); las de prueba
+    (`en_explorar`), el mínimo. None si no la propone, si no se sabe liquidar o si Kelly no da importe."""
+    plan, explore = bool(r.get("en_plan")), bool(r.get("en_explorar"))
+    info, game = r.get("liquidacion"), r.get("game_id")
+    if not (plan or explore) or not isinstance(info, str) or not info or game is None or pd.isna(game):
+        return None
+    if plan:
+        p = _num(r.get("p"), 6) + _num(r.get("p_extra"), 6)
+        stake = stake_to_bet(rules.kelly_fraction * kelly(p, _num(r.get("p_push"), 6), float(r["cuota"])) * BANK,
+                             rules)[0]
+    else:
+        stake = rules.min_stake
+    if stake is None:
+        return None
+    return {"categoria": "recomendada" if plan else "explorar", "cuota": _num(r["cuota"], 3), "stake": stake,
+            "ev": round(ev, 4), "liquidacion": info, "game_id": str(game), "propuesta": _iso(now), "estado": PENDING}
+
+
+def _propose(e: dict, r: pd.Series, ev: float, now: pd.Timestamp, rules: Rules) -> None:
+    """Apunta la apuesta de la app la primera vez que la página la propone, con la cuota de ese momento. Si era de
+    prueba y luego pasa a recomendada, se apunta de nuevo como recomendada; al revés, no."""
+    old = e.get("apuesta")
+    if old and (old["categoria"] == "recomendada" or not r.get("en_plan") or old["estado"] != PENDING):
+        return
+    if (b := _bet(r, ev, now, rules)) is not None:
+        e["apuesta"] = b
 
 
 def closing_index(cierre: dict) -> dict[tuple[str, str], dict[str, float]]:
@@ -132,16 +183,19 @@ def clv(entry: dict, p_close: float) -> float:
     return (p_close * (1 - push) + extra) * entry["cuota"] + push - 1
 
 
-def settle(log: dict, cierre: dict, now: pd.Timestamp) -> int:
+def settle(log: dict, cierre: dict, now: pd.Timestamp, partidos: dict | None = None) -> int:
     """Pone el CLV a las señales de partidos terminados con cuota de cierre; las que no la tienen en GIVE_UP quedan
-    marcadas sin cierre. Borra las de hace más de KEEP_DAYS. Devuelve cuántas ha cerrado."""
+    marcadas sin cierre. Liquida con `partidos` (resultados.json) las apuestas de la app. Borra las señales de hace
+    más de KEEP_DAYS, salvo las que tienen apuesta. Devuelve cuántas ha cerrado."""
     index, done = closing_index(cierre), 0
     keep = []
     for e in log["senales"]:
         start = pd.Timestamp(e["inicio"])
-        if now - start > pd.Timedelta(days=KEEP_DAYS):
+        if now - start > pd.Timedelta(days=KEEP_DAYS) and not e.get("apuesta"):
             continue
         keep.append(e)
+        if partidos is not None and e.get("apuesta"):
+            _settle_bet(e["apuesta"], start, partidos, now)
         if "clv" in e or e.get("sin_cierre") or now < start + SETTLE_AFTER:
             continue
         p = closing_prob(index, e["clave"])
@@ -154,6 +208,86 @@ def settle(log: dict, cierre: dict, now: pd.Timestamp) -> int:
     return done
 
 
+def _result_game(g: dict) -> dict:
+    """La entrada de resultados.json como la espera `bets.grade`: en la NBA, los ids de equipo como enteros."""
+    if g.get("deporte") == "futbol":
+        return g
+    out = {"quarters": None, "overtime": {}, **g}
+    for k in ("pts", "quarters", "overtime", "max_lead"):
+        if isinstance(out.get(k), dict):
+            out[k] = {int(t): v for t, v in out[k].items()}
+    return out
+
+
+def _settle_bet(b: dict, start: pd.Timestamp, partidos: dict, now: pd.Timestamp) -> bool:
+    """Liquida una apuesta pendiente de la app con el resultado (reglas de bet365, con la oferta +20 y el pago
+    anticipado); si en GIVE_UP no hay resultado, queda «sin resultado» y no cuenta. True si ha cambiado."""
+    if b.get("estado") != PENDING or now < start + SETTLE_AFTER:
+        return False
+    game = partidos.get(b["game_id"])
+    try:
+        res = grade(json.loads(b["liquidacion"]), _result_game(game)) if game else None
+    except (KeyError, TypeError, ValueError):
+        res = None
+    if res is None:
+        if now - start > GIVE_UP:
+            b["estado"] = NO_RESULT
+            return True
+        return False
+    b["estado"], b["detalle"] = res
+    b["beneficio"] = (round(b["stake"] * (b["cuota"] - 1), 2) if res[0] == WON
+                      else -b["stake"] if res[0] == LOST else 0.0)
+    return True
+
+
+def _bet_clv(e: dict) -> float | None:
+    """CLV de la apuesta de la app: su cuota con la probabilidad de cierre de la señal."""
+    return clv({**e, "cuota": e["apuesta"]["cuota"]}, e["p_cierre"]) if "p_cierre" in e else None
+
+
+def _stats(items: list[tuple[dict, dict]]) -> dict:
+    """Totales de una lista de (señal, apuesta) ordenada por inicio: yield = beneficio / apostado; caída = la mayor
+    bajada de la banca (BANK + beneficio acumulado) desde su máximo."""
+    done = [(e, b) for e, b in items if b["estado"] in (WON, LOST, VOID)]
+    staked = sum(b["stake"] for _, b in done)
+    profit = sum(b["beneficio"] for _, b in done)
+    won = sum(b["estado"] == WON for _, b in done)
+    lost = sum(b["estado"] == LOST for _, b in done)
+    clvs = [c for e, _ in done if (c := _bet_clv(e)) is not None]
+    cur = peak = BANK
+    drop = 0.0
+    for _, b in done:
+        cur += b["beneficio"]
+        peak = max(peak, cur)
+        drop = max(drop, (peak - cur) / peak)
+    return {"apuestas": len(items), "liquidadas": len(done), "ganadas": won, "perdidas": lost,
+            "devueltas": len(done) - won - lost, "pendientes": sum(b["estado"] == PENDING for _, b in items),
+            "en_juego": round(sum(b["stake"] for _, b in items if b["estado"] == PENDING), 2),
+            "apostado": round(staked, 2), "beneficio": round(profit, 2),
+            "yield": round(profit / staked, 4) if staked else None,
+            "acierto": round(won / (won + lost), 4) if won + lost else None,
+            "cuota_media": round(sum(b["cuota"] for _, b in done) / len(done), 2) if done else None,
+            "clv": round(sum(clvs) / len(clvs), 4) if clvs else None,
+            "esperado": round(sum(b["stake"] * b["ev"] for _, b in done), 2), "caida": round(drop, 4)}
+
+
+def bank(log: dict) -> dict:
+    """«La app con BANK €»: las apuestas que propuso la página, con su stake sobre BANK, liquidadas con el resultado.
+    Banca, totales (`_stats`) en conjunto y por categoría (recomendada, explorar) y las últimas LAST_BETS."""
+    items = sorted(((e, e["apuesta"]) for e in log["senales"] if e.get("apuesta")),
+                   key=lambda x: (x[0]["inicio"], x[0]["clave"]))
+    total = _stats(items)
+    last = [{"partido": e.get("partido"), "seleccion": e.get("seleccion"), "mercado": e.get("mercado"),
+             "inicio": e["inicio"], "categoria": b["categoria"], "cuota": b["cuota"], "stake": b["stake"],
+             "estado": b["estado"], "beneficio": b.get("beneficio"), "detalle": b.get("detalle"),
+             "clv": None if (c := _bet_clv(e)) is None else round(c, 4)}
+            for e, b in reversed(items[-LAST_BETS:])]
+    return {"banca_inicial": BANK, "banca": round(BANK + total["beneficio"], 2),
+            "desde": min((b["propuesta"] for _, b in items), default=None), "total": total,
+            "recomendada": _stats([x for x in items if x[1]["categoria"] == "recomendada"]),
+            "explorar": _stats([x for x in items if x[1]["categoria"] == "explorar"]), "ultimas": last}
+
+
 def _pct(x: float) -> str:
     return f"{x * 100:.0f} %"
 
@@ -163,7 +297,8 @@ def summary(log: dict, rules: Rules) -> dict:
     sus líneas), CLV medio, intervalo del 95 % (aproximación normal) y estado: «funciona» (n ≥ GRADUATE_N y el
     intervalo por encima de 0), «no_funciona» (n ≥ VERDICT_N y por debajo de 0) o «midiendo»."""
     groups: dict[tuple[str, str], dict[tuple[str, str], list[float]]] = defaultdict(lambda: defaultdict(list))
-    for e in log["senales"]:
+    recent = _recent(log)
+    for e in recent:
         if "clv" in e:
             band = "alta" if e["ev"] >= rules.min_ev else "baja"
             groups[(e["tipo"], band)][(e["clave"].split("|")[0], e.get("kind") or "")].append(e["clv"])
@@ -188,7 +323,16 @@ def summary(log: dict, rules: Rules) -> dict:
                          "nota": _NOTES.get((tipo, band), ""),
                          "n": n, "senales": sum(len(v) for v in clusters.values()), "clv": round(mean, 4), "ic": ic,
                          "estado": state})
-    pending = sum(1 for e in log["senales"] if "clv" not in e and not e.get("sin_cierre"))
-    first = min((e["visto"] for e in log["senales"]), default=None)
-    return {"desde": first, "tipos": rows, "pendientes": pending, "total": len(log["senales"])}
+    pending = sum(1 for e in recent if "clv" not in e and not e.get("sin_cierre"))
+    first = min((e["visto"] for e in recent), default=None)
+    return {"desde": first, "tipos": rows, "pendientes": pending, "total": len(recent), "banca": bank(log)}
+
+
+def _recent(log: dict) -> list[dict]:
+    """Las señales de los últimos KEEP_DAYS antes de la última grabación: las que tienen apuesta se guardan siempre,
+    pero la tabla «Qué funciona» mira el mismo periodo para todas."""
+    if not log.get("generado"):
+        return list(log["senales"])
+    cutoff = pd.Timestamp(log["generado"]) - pd.Timedelta(days=KEEP_DAYS)
+    return [e for e in log["senales"] if pd.Timestamp(e["inicio"]) >= cutoff]
 

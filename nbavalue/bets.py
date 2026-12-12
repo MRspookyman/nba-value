@@ -89,7 +89,15 @@ def grade(info: dict, game: dict) -> tuple[str, str] | None:
         mine, theirs = pts[info["team"]], pts[away if info["team"] == home else home]
         if mine == theirs:
             return (VOID if kind == "moneyline" else LOST), detail
-        return (WON if mine > theirs else LOST), detail
+        if mine > theirs:
+            return WON, detail
+        if not info.get("early20"):
+            return LOST, detail
+        # Oferta +20 de bet365: perdió, pero se cobra si llegó a ir 20 arriba (como la página)
+        lead = (game.get("max_lead") or {}).get(info["team"])
+        if lead is None:
+            return None
+        return (WON, f"{detail} · oferta +20 (llegó a +{lead})") if lead >= 20 else (LOST, detail)
     if kind == "spread":
         mine, theirs = pts[info["team"]], pts[away if info["team"] == home else home]
         return _cmp(mine - theirs + info["line"], 0, True), detail
