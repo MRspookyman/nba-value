@@ -263,19 +263,19 @@ A diferencia de `backtest`, que usa las líneas de cierre de ESPN, este compara 
 - **Precisión** (log loss, menor es mejor) de bet365 sin margen, Betfair, el modelo y sus mezclas.
 - **EV al cierre** de cada regla de apuesta: $EV = p_{cierre}\cdot cuota - 1$, es decir, el CLV. Predice el beneficio real con mucho menos ruido que el propio beneficio: en 98.000 partidos de fútbol, el beneficio sube uno a uno con el CLV ([Sackfield, 2026](http://open-familyoffice.com/research/closing-line-value/index.html)).
 
-Resultado con 183 partidos (8 nov – 8 dic 2026), línea principal de cada partido (modelo de equipos sin lesiones):
+Resultado con los partidos del 20 oct al 12 dic 2026 (ejecución del 13/12), línea principal de cada partido 7 h antes del inicio; n = selecciones (modelo de equipos sin lesiones):
 
-| Mercado | n | bet365 | Betfair | Modelo | Mezcla w=0,1 | Mezcla w=0,35 (antes) |
-|---|---|---|---|---|---|---|
-| Ganador | 304 | 0,6127 | **0,6096** | 0,6282 | 0,6125 | 0,6137 |
-| Hándicap | 164 | **0,6922** | – | 0,7325 | 0,6944 | 0,7016 |
-| Total | 338 | **0,6931** | – | 0,7171 | 0,6939 | 0,6974 |
+| Mercado | n | bet365 | Modelo | Mezcla w=0,1 | Mezcla w=0,35 |
+|---|---|---|---|---|---|
+| Ganador | 536 | **0,6031** | 0,6381 | 0,6044 | 0,6098 |
+| Hándicap | 316 | **0,6934** | 0,7373 | 0,6954 | 0,7026 |
+| Total | 570 | **0,6935** | 0,7141 | 0,6940 | 0,6968 |
 
-- **Modelo frente a mercado:** el modelo es peor que bet365 sin margen en los tres mercados. En totales y hándicaps la diferencia es significativa (intervalo bootstrap del 95 % por encima de 0).
-- **Peso del modelo:** subir su peso empeora la mezcla; el óptimo está entre 0 y 0,1, como en `backtest`. Por eso `MODEL_WEIGHT` pasa de 0,35 a 0,1.
-- **Referencia:** Betfair es más preciso que bet365 en el mismo instante, con una diferencia pequeña pero significativa.
-- **Apostar con el modelo contra bet365:** todas las reglas pierden al cierre, entre un −2,5 % y un −9,5 %. En totales y hándicaps lo hacen peor que apostar al azar (−6,7 % y −6,9 %). Por eso `modelo+casa` no pasa de C.
-- **Apostar cuando Betfair ve valor en bet365** (peso del modelo 0–0,1): es la única regla con EV al cierre positivo, de +0,4 % a +13 %. Es lo que exige ahora la nota A/B, aunque con solo 6–19 apuestas la muestra es todavía pequeña.
+- **Modelo frente a mercado:** el modelo es peor que bet365 sin margen en los tres mercados.
+- **Peso del modelo:** subir su peso empeora la mezcla en los tres mercados; el óptimo es 0. Por eso `MODEL_WEIGHT=0`.
+- **Referencia:** Betfair es más preciso que bet365 en el mismo instante, con una diferencia pequeña pero significativa: en el Ganador, 7 h antes, log loss 0,5996 frente a 0,6030 (520 selecciones; diferencia −0,0034, IC −0,0063 a −0,0005).
+- **Apostar con el modelo contra bet365:** todas las reglas pierden al cierre, entre un −0,9 % y un −9,6 %. En totales y hándicaps quedan como apostar todo sin elegir (−6,7 % y −6,9 %), o peor. Por eso `modelo+casa` no pasa de C.
+- **Apostar cuando Betfair ve valor en bet365** (sin modelo): es la única regla con EV al cierre claramente positivo. 7 h antes, +13,3 % en 8 apuestas, y +15,5 % en 5 con ventaja ≥ 3 %; media hora antes, +8,7 % en 29, y +13,7 % en 17 con ≥ 3 %. Con un 10 % de modelo cae a −1,4 % (41 apuestas). Es la base de las recomendadas, aunque la muestra sigue siendo pequeña; la tabla por hora de decisión está en [ESTUDIO.md](ESTUDIO.md).
 
 Qué dice la literatura y cómo se aplica:
 
