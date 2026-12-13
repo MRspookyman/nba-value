@@ -94,3 +94,15 @@ def test_the_confidence_interval_counts_lines_of_the_same_game_once():
     assert one_game.startswith("+7,0 %") and independent.startswith("+7,0 %")
     assert width(one_game) > width(independent)  # dos partidos, no cuatro apuestas independientes
     assert bc._ci([0.05, 0.07], groups=["a", "a"]) == "+6,0 %"  # un solo partido: sin intervalo
+
+
+def test_hours_report_measures_the_betfair_rule_at_each_decision_time():
+    rows = _rows()
+    early = rows.assign(p_ex=rows["p_ex"] * 0.9)       # 12 h antes Betfair aún no ve que bet365 paga de más
+    text = bc.hours_report({12: early, 7: rows, 0.5: pd.DataFrame()})
+    assert "### Regla de Betfair en el ganador según la hora de decisión" in text and "40 partidos." in text
+    assert "| 12 | > 0 % | 0 | 0 |" in text
+    assert "| 7 | > 0 % | 20 | 10 |" in text and "| 7 | ≥ 3 % | 20 | 10 |" in text   # 1 de cada 4 paga un 6 % de más
+    assert "| 0,5 | > 0 % | 0 | 0 |" in text                                       # hora sin historial
+    lines = [ln for ln in text.splitlines() if ln.startswith("| ")]
+    assert len({ln.count("|") for ln in lines}) == 1                               # todas las filas, 10 columnas

@@ -289,8 +289,105 @@ def test_daily_run_measures_last_night_before_the_report_and_logs_today(tmp_path
         return pd.DataFrame([row("w", inicio_utc=tomorrow, en_plan=True)])
 
     monkeypatch.setattr(cli, "cmd_report", report)
+    checked = []
+    monkeypatch.setattr(cli, "_pinnacle", lambda cfg, log: checked.append([e.get("clv") for e in log["senales"]]))
     cli.cmd_daily(cfg, None)
+    assert checked == [[pytest.approx(0.04)]]                                 # Pinnacle, después del cierre
     assert seen["summary"]["tipos"][0]["clv"] == pytest.approx(0.04)          # el cierre, antes del informe
     log = signals.load(tmp_path / "docs" / signals.FILE)
     assert [e["clave"] for e in log["senales"]] == ["f0|m1|a", "f1|m-w|o-w"]
     assert (tmp_path / "docs" / "index.html").exists() and (tmp_path / "docs" / "apuestas.html").exists()
+
+
+# ---------------------------------------------------------------- Pinnacle a posteriori
+def _h(price, ts, active=True):
+    return {"createdAt": ts, "price": price, "active": active}
+
+
+class PinApi:
+    """Historial de Pinnacle de mentira: f1 tiene el ganador (m1) y el 1X2 (m3), pero no la línea alternativa m2."""
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def price_history(self, fid, book, outcome_id=None):
+        self.calls.append((fid, book))
+        if self.fail:
+            raise signals.requests.ConnectionError("sin red")
+        if fid != "f1":
+            return {}
+        two = {"a": {"players": {"0": [_h(2.30, "2026-12-11T12:00:00Z"), _h(2.50, "2026-12-11T20:00:00Z"),
+                                      _h(2.40, "2026-12-12T00:20:00Z"), _h(2.10, "2026-12-12T00:29:00Z", False)]}},
+               "b": {"players": {"0": [_h(1.65, "2026-12-11T12:00:00Z"), _h(1.55, "2026-12-11T20:00:00Z"),
+                                      _h(1.60, "2026-12-12T00:20:00Z")]}}}
+        three = {"1": {"players": {"0": [_h(3.0, "2026-12-11T09:00:00Z"), _h(3.6, "2026-12-11T12:00:00Z")]}},
+                 "X": {"players": {"0": [_h(3.4, "2026-12-11T09:00:00Z")]}},
+                 "2": {"players": {"0": [_h(2.5, "2026-12-11T09:00:00Z")]}}}
+        late = {**three, "2": {"players": {"0": [_h(2.5, "2026-12-12T03:00:00Z")]}}}   # el 2, solo tras el inicio
+        return {"m1": {"outcomes": two}, "m3": {"outcomes": three}, "m4": {"outcomes": late}}
+
+
+def test_pinnacle_checks_each_finished_signal_when_it_was_seen_and_at_the_close():
+    after = pd.Timestamp("2026-12-12T17:20:00Z")
+    log = {"senales": [
+        _entry("f1|m1|a"),                                          # vista a las 17:20 del 11
+        _entry("f1|m2|o", tipo="alternativa", kind="total"),        # Pinnacle no da esa línea
+        _entry("f1|m3|1", tipo="futbol", kind="1x2", cuota=3.2, p_extra=0.02, cuotas_de="2026-12-11T09:30:00Z"),
+        _entry("f1|m4|1", tipo="futbol", kind="1x2", cuota=3.2),     # sin uno de los tres: no se puede quitar el margen
+        _entry("f2|m1|a"),                                          # sin historial todavía: se reintenta
+        _entry("f3|m1|a", inicio="2026-12-12T15:00:00Z"),           # aún no ha terminado: ni se pide
+    ]}
+    api = PinApi()
+    assert signals.pinnacle(log, api, after, out=lambda _: None) == 2
+    assert api.calls == [("f1", "pinnacle"), ("f2", "pinnacle")]
+    by = {e["clave"]: e for e in log["senales"]}
+    seen = (1 / 2.30) / (1 / 2.30 + 1 / 1.65)                       # la última antes de las 17:20 del 11
+    close = (1 / 2.40) / (1 / 2.40 + 1 / 1.60)                      # la última activa antes del inicio
+    assert by["f1|m1|a"]["p_pin"] == pytest.approx(seen, abs=1e-4)
+    assert by["f1|m1|a"]["ev_pin"] == pytest.approx(seen * 2.60 - 1, abs=1e-4)
+    assert by["f1|m1|a"]["clv_pin"] == pytest.approx(close * 2.60 - 1, abs=1e-4)
+    assert by["f1|m2|o"]["sin_pin"] is True
+    p1 = (1 / 3.0) / (1 / 3.0 + 1 / 3.4 + 1 / 2.5)                  # a la hora de sus cuotas (9:30), no a la de la señal
+    assert by["f1|m3|1"]["ev_pin"] == pytest.approx((p1 + 0.02) * 3.2 - 1, abs=1e-4)   # con el pago anticipado
+    assert by["f1|m4|1"]["sin_pin"] is True
+    assert "p_pin" not in by["f2|m1|a"] and not by["f2|m1|a"].get("sin_pin")
+    assert "p_pin" not in by["f3|m1|a"]
+
+    api.calls.clear()
+    assert signals.pinnacle(log, api, after, out=lambda _: None) == 0
+    assert api.calls == [("f2", "pinnacle")]                        # lo ya comprobado no se vuelve a pedir
+    signals.pinnacle(log, api, after + signals.GIVE_UP, out=lambda _: None)
+    assert by["f2|m1|a"]["sin_pin"] is True                         # sin historial en 5 días: ya no llegará
+
+
+def test_pinnacle_stops_on_network_errors_and_tries_again_later():
+    log = {"senales": [_entry("f1|m1|a"), _entry("f2|m1|a")]}
+    msgs: list[str] = []
+    api = PinApi(fail=True)
+    assert signals.pinnacle(log, api, pd.Timestamp("2026-12-12T17:20:00Z"), out=msgs.append) == 0
+    assert len(api.calls) == 1 and "se reintentará" in msgs[0]
+    assert not any("p_pin" in e or e.get("sin_pin") for e in log["senales"])
+
+
+def test_pinnacle_summary_splits_the_clv_by_what_pinnacle_said():
+    log = {"senales": [
+        _entry("f1|m1|a", clv=0.05, ev_pin=0.04, clv_pin=0.06, p_pin=0.4),
+        _entry("f2|m1|a", clv=-0.01, ev_pin=-0.02, clv_pin=-0.03, p_pin=0.4),
+        _entry("f3|m1|a", clv=0.02, ev_pin=0.01, clv_pin=0.00, p_pin=0.4),
+        _entry("f4|m1|a", sin_pin=True),
+        _entry("f5|m1|a"),                                          # por comprobar
+    ]}
+    ps = signals.pinnacle_summary(log, RULES)
+    assert ps["comprobadas"] == 3 and ps["sin_pin"] == 1 and ps["pendientes"] == 1
+    (row,) = ps["tipos"]
+    assert row["clave"] == "ganador|alta" and row["n"] == 3 and row["clv_pin"] == pytest.approx(0.01)
+    assert row["confirma"] == {"n": 2, "clv_pin": pytest.approx(0.03), "clv": pytest.approx(0.035)}
+    assert row["no_confirma"] == {"n": 1, "clv_pin": pytest.approx(-0.03), "clv": pytest.approx(-0.01)}
+    assert signals.summary(log, RULES)["pinnacle"] == ps
+
+
+def test_record_keeps_when_the_football_odds_were_taken():
+    log = {"senales": []}
+    tomorrow = (NOW + pd.Timedelta(days=1)).isoformat()
+    df = pd.DataFrame([row("w", inicio_utc=tomorrow, cuotas_de="2026-12-11T09:30:00Z")])
+    signals.record(log, df, NOW, RULES)
+    assert log["senales"][0]["cuotas_de"] == "2026-12-11T09:30:00Z"

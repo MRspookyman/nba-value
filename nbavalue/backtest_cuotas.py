@@ -35,6 +35,8 @@ EXCHANGE = "betfair-ex"
 KINDS = ("moneyline", "spread", "total")
 # Otras casas para comparar (historial gratuito, hasta 2 por llamada junto a bet365): Pinnacle, la de referencia
 REF_BOOKS = ("pinnacle",)
+# Horas antes del inicio a las que se mide la regla de Betfair en el ganador (ESTUDIO.md, «según la hora de decisión»)
+HOURS = (12, 7, 4, 2, 1, 0.5)
 
 
 def _ts(s: str) -> float:
@@ -326,3 +328,28 @@ def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str
     for kind, g in pin.groupby("kind"):
         L.append(_rule_row(kind, g[g["p_pin"] * g["price"] - 1 >= min_ev], closes))
     return "\n".join(L) + "\n"
+
+
+def hours_report(by_hour: dict[float, pd.DataFrame], min_ev: float = 0.03) -> str:
+    """Markdown: la regla de Betfair en el ganador según las horas antes del inicio a las que se decide (`by_hour`:
+    las filas de `build_rows` de cada hora). Dos umbrales: la regla original (Betfair sin margen × cuota de bet365 > 1)
+    y la del plan (≥ `min_ev`), sin la oferta +20. CLV frente al cierre de Betfair, Pinnacle y bet365."""
+    closes = ("p_ex_close", "p_pin_close", "p_close")
+    games = max((r["fixture"].nunique() for r in by_hour.values() if not r.empty), default=0)
+    L = ["", "### Regla de Betfair en el ganador según la hora de decisión", "",
+         (f"{games} partidos. Se apuesta en bet365 si Betfair sin margen × su cuota − 1 pasa del umbral, con Betfair y "
+          "bet365 sin margen a menos de 12 puntos; sin la oferta +20. IC 95 % por partido entre paréntesis."), "",
+         ("| Horas antes | Ventaja | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair "
+          "| CLV cierre Pinnacle | CLV cierre bet365 | Rentabilidad |"), "|---|---|---|---|---|---|---|---|---|---|"]
+    for hours, rows in by_hour.items():
+        ml = rows[rows["kind"] == "moneyline"] if "kind" in rows else rows
+        if "p_ex" in ml:
+            ml = ml[ml["p_ex"].notna() & ml["p_ex_close"].notna() & ((ml["p_ex"] - ml["p_book"]).abs() < 0.12)]
+            ev = ml["p_ex"] * ml["price"] - 1
+        else:
+            ev = pd.Series(dtype=float)
+        h = f"{hours:g}".replace(".", ",")
+        for label, pick in (("> 0 %", ev > 0), (f"≥ {min_ev * 100:.0f} %", ev >= min_ev)):
+            L.append(_rule_row(f"{h} | {label}", ml[pick] if len(ev) else ml.iloc[0:0], closes))
+    return "\n".join(L) + "\n"
+

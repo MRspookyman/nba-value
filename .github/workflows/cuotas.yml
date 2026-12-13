@@ -3,9 +3,16 @@
 # de Betfair mejora cuando Pinnacle también ve ventaja. No gasta peticiones: MONTHLY_REQUEST_BUDGET=0 corta cualquier
 # llamada de pago. Lee la caché del informe diario sin modificarla; el historial descargado se guarda en su propia
 # caché y cada ejecución solo añade los partidos nuevos. Se lanza a mano o al cambiar el código del estudio.
+# A mano, con «desde» (AAAA-MM-DD), pide a OddsPapi la lista de partidos terminados desde ese día: 1 petición, y el
+# historial de los que falten (gratis, unos 11 s por partido). Así la muestra no se queda en las 3 semanas de la caché.
 name: cuotas
 on:
   workflow_dispatch:
+    inputs:
+      desde:
+        description: "Fecha inicial AAAA-MM-DD (1 petición de OddsPapi). Vacío: solo la caché del informe diario, gratis"
+        required: false
+        default: ""
   push:
     branches: [main]  # una sola copia: el historial gratuito admite una llamada cada 5 s por clave
     paths:
@@ -40,10 +47,16 @@ jobs:
       - name: Estudio
         env:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
-          MONTHLY_REQUEST_BUDGET: "0"
+          # Sin «desde», 0: corta cualquier llamada de pago. Con «desde», la lista de partidos terminados (1 petición)
+          MONTHLY_REQUEST_BUDGET: ${{ inputs.desde && '240' || '0' }}
+          DESDE: ${{ inputs.desde }}
           PYTHONIOENCODING: utf-8
         run: |
-          python -m nbavalue backtest-cuotas --solo-cache
+          if [ -n "$DESDE" ]; then
+            python -m nbavalue backtest-cuotas --since "$DESDE"
+          else
+            python -m nbavalue backtest-cuotas --solo-cache
+          fi
           cat reports/cuotas_otras_casas.md >> "$GITHUB_STEP_SUMMARY"
       - name: Guardar el historial aunque falle el estudio
         uses: actions/cache/save@v4

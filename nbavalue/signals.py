@@ -18,6 +18,12 @@ fraccionado como la página; las de prueba, el mínimo. Cuando llega el resultad
 resumen da la banca, el beneficio, el yield (beneficio / apostado), el acierto, la cuota media, el CLV y la caída
 máxima. Las señales con apuesta no se borran nunca (son unas pocas al día): así los totales no cambian.
 
+Pinnacle a posteriori (`pinnacle`): con el historial gratuito de OddsPapi, cada señal de un partido terminado guarda la
+probabilidad sin margen de Pinnacle, la casa de referencia, cuando se vieron las cuotas (`p_pin`; con ella, la
+ventaja de la cuota de la señal, `ev_pin`) y al cierre (`p_pin_cierre` y `clv_pin`). En el estudio del fútbol, cuando
+Pinnacle también veía ventaja el CLV era mayor (+5,0 % frente a +1,0 %); así se sabe si pasa lo mismo en real antes de
+gastar peticiones en pedir Pinnacle en directo. `pinnacle_summary` lo resume por tipo.
+
 {"generado": ISO UTC, "senales": [{...}, ...]}  # una señal por línea: los diffs de git se leen bien
 """
 
@@ -29,8 +35,10 @@ from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 from .bets import LOST, VOID, WON, grade
+from .oddspapi import OddsPapiError
 from .probability import kelly
 from .selection import (
     EXPLORE_MIN_EV,
@@ -55,6 +63,8 @@ _NOTES = {("ganador", "alta"): "la regla de las ganadoras", ("futbol", "alta"): 
 BANK = 100.0             # «la app con 100 €»: banca de referencia de las apuestas que propone la página
 PENDING, NO_RESULT = "pendiente", "sin_resultado"
 LAST_BETS = 15           # apuestas que enseña la página
+PIN = "pinnacle"         # la casa de referencia del estudio: su historial es gratis
+MAX_PIN_PER_RUN = 30     # partidos por ejecución: /historical-odds tarda unos 5 s por llamada
 
 
 def load(path: Path) -> dict:
@@ -114,6 +124,8 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
         for col in ("p_push", "p_extra"):
             if (v := _num(r.get(col))) > 0:
                 e[col] = v
+        if isinstance(r.get("cuotas_de"), str) and r["cuotas_de"]:  # fútbol: las cuotas pueden ser de antes
+            e["cuotas_de"] = _iso(r["cuotas_de"])
         # Dinero en Betfair cuando salió la señal, para medir más adelante si el CLV depende de él
         if (m := bf_margin(r)) is not None:
             e["bf_margen"] = round(m, 4)
@@ -206,6 +218,87 @@ def settle(log: dict, cierre: dict, now: pd.Timestamp, partidos: dict | None = N
             e["sin_cierre"] = True
     log["senales"] = keep
     return done
+
+
+def _pin_prob(history: dict, mid: str, oid: str, t: pd.Timestamp) -> float | None:
+    """Probabilidad sin margen (multiplicativa, como el cierre) de `oid` en el mercado `mid` del historial de Pinnacle,
+    con la última cuota activa de cada resultado publicada hasta `t`; None si falta la de algún resultado del mercado
+    (en el 1X2 hacen falta los tres)."""
+    outcomes = (history.get(mid) or {}).get("outcomes") or {}
+    prices = {}
+    for o, oc in outcomes.items():
+        before = [h for h in (oc.get("players") or {}).get("0") or []
+                  if h.get("active") and float(h.get("price") or 0) > 1 and pd.Timestamp(h["createdAt"]) <= t]
+        if before:
+            prices[str(o)] = float(max(before, key=lambda h: pd.Timestamp(h["createdAt"]))["price"])
+    if oid not in prices or len(prices) < max(2, len(outcomes)):
+        return None
+    return (1 / prices[oid]) / sum(1 / v for v in prices.values())
+
+
+def pinnacle(log: dict, api, now: pd.Timestamp, out=print) -> int:
+    """Comprueba con el historial gratuito de Pinnacle las señales de partidos terminados que aún no lo están: `p_pin`
+    y `ev_pin` cuando se vieron las cuotas (`cuotas_de` en el fútbol, si no `visto`), y `p_pin_cierre` y `clv_pin` al
+    cierre. Si Pinnacle tiene el partido pero no esa línea, `sin_pin`; si no tiene nada del partido, se reintenta hasta
+    GIVE_UP. Una llamada por partido, lo más reciente primero, como mucho MAX_PIN_PER_RUN. Devuelve cuántas ha
+    comprobado."""
+    todo: dict[str, list[dict]] = defaultdict(list)
+    for e in log["senales"]:
+        if "p_pin" not in e and not e.get("sin_pin") and now >= pd.Timestamp(e["inicio"]) + SETTLE_AFTER:
+            todo[e["clave"].split("|")[0]].append(e)
+    done = 0
+    for fid in sorted(todo, key=lambda f: max(e["inicio"] for e in todo[f]), reverse=True)[:MAX_PIN_PER_RUN]:
+        try:
+            history = api.price_history(fid, PIN)
+        except (OddsPapiError, requests.RequestException) as exc:
+            out(f"[aviso] Pinnacle: historial de {fid} no disponible ({exc}); se reintentará en la próxima ejecución")
+            break
+        for e in todo[fid]:
+            _, mid, oid = e["clave"].split("|")
+            start = pd.Timestamp(e["inicio"])
+            p_seen = _pin_prob(history, mid, oid, pd.Timestamp(e.get("cuotas_de") or e["visto"]))
+            p_close = _pin_prob(history, mid, oid, start)
+            if p_seen is None or p_close is None:
+                if history or now - start > GIVE_UP:
+                    e["sin_pin"] = True
+                continue
+            e["p_pin"], e["p_pin_cierre"] = round(p_seen, 4), round(p_close, 4)
+            e["ev_pin"], e["clv_pin"] = round(clv(e, p_seen), 4), round(clv(e, p_close), 4)
+            done += 1
+    return done
+
+
+def _mean_by_game(items: list[dict], key: str) -> tuple[int, float | None]:
+    """Partidos y mercados distintos y la media de `key` contando cada uno una vez (la media de sus líneas)."""
+    groups: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for e in items:
+        groups[(e["clave"].split("|")[0], e.get("kind") or "")].append(e[key])
+    xs = [sum(v) / len(v) for v in groups.values()]
+    return len(xs), (round(sum(xs) / len(xs), 4) if xs else None)
+
+
+def pinnacle_summary(log: dict, rules: Rules) -> dict:
+    """Las señales comprobadas con Pinnacle, por tipo y tramo como `summary`: CLV medio frente al cierre de Pinnacle y,
+    partidas según Pinnacle también viera ventaja en la cuota de la señal (`ev_pin` ≥ 0) o no, el CLV de cada grupo
+    frente al cierre de bet365 (`clv`) y al de Pinnacle. n = partidos y mercados distintos."""
+    recent = [e for e in _recent(log) if "clv_pin" in e]
+    rows = []
+    for tipo in TYPES:
+        for band in ("alta", "baja"):
+            items = [e for e in recent if e["tipo"] == tipo and (e["ev"] >= rules.min_ev) == (band == "alta")]
+            if not items:
+                continue
+            n, mean = _mean_by_game(items, "clv_pin")
+            row = {"clave": f"{tipo}|{band}", "nombre": _NAMES[tipo], "n": n, "senales": len(items), "clv_pin": mean}
+            for name, part in (("confirma", [e for e in items if e["ev_pin"] >= 0]),
+                               ("no_confirma", [e for e in items if e["ev_pin"] < 0])):
+                with_close = [e for e in part if "clv" in e]
+                row[name] = {"n": _mean_by_game(part, "clv_pin")[0], "clv_pin": _mean_by_game(part, "clv_pin")[1],
+                             "clv": _mean_by_game(with_close, "clv")[1]}
+            rows.append(row)
+    pending = sum(1 for e in _recent(log) if "p_pin" not in e and not e.get("sin_pin"))
+    return {"tipos": rows, "comprobadas": len(recent), "sin_pin": sum(1 for e in _recent(log) if e.get("sin_pin")),
+            "pendientes": pending}
 
 
 def _result_game(g: dict) -> dict:
@@ -325,7 +418,8 @@ def summary(log: dict, rules: Rules) -> dict:
                          "estado": state})
     pending = sum(1 for e in recent if "clv" not in e and not e.get("sin_cierre"))
     first = min((e["visto"] for e in recent), default=None)
-    return {"desde": first, "tipos": rows, "pendientes": pending, "total": len(recent), "banca": bank(log)}
+    return {"desde": first, "tipos": rows, "pendientes": pending, "total": len(recent), "banca": bank(log),
+            "pinnacle": pinnacle_summary(log, rules)}
 
 
 def _recent(log: dict) -> list[dict]:

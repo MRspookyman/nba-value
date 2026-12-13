@@ -478,6 +478,21 @@ def cmd_show(cfg: Config, args) -> None:
     webbrowser.open(reports[-1].resolve().as_uri())
 
 
+def _pinnacle(cfg: Config, log: dict) -> int:
+    """Comprueba con el historial gratuito de Pinnacle las señales de los partidos terminados (`signals.pinnacle`);
+    sin clave de OddsPapi, nada. Devuelve cuántas ha comprobado."""
+    if not cfg.oddspapi_key:
+        return 0
+    api = OddsPapi(cfg.oddspapi_key, Store(cfg.data_dir / "nbavalue.sqlite"), cfg.monthly_budget)
+    n = signals.pinnacle(log, api, pd.Timestamp.now(tz="UTC"))
+    ps = signals.pinnacle_summary(log, _rules(cfg))
+    yes = sum(t["confirma"]["n"] for t in ps["tipos"])
+    print(f"Pinnacle a posteriori: {n} señales comprobadas ahora; {ps['comprobadas']} en total ({yes} partidos y "
+          f"mercados en los que Pinnacle también veía ventaja), {ps['sin_pin']} sin precio de Pinnacle, "
+          f"{ps['pendientes']} por comprobar")
+    return n
+
+
 def cmd_daily(cfg: Config, args) -> None:
     """Ejecución diaria en GitHub Actions: informe, registro de apuestas y resultados en docs/ (GitHub Pages).
     El commit de docs/ lo hace el workflow (.github/workflows/daily.yml)."""
@@ -492,10 +507,15 @@ def cmd_daily(cfg: Config, args) -> None:
     try:
         log = signals.load(log_path)
         closed = signals.settle(log, res.get("cierre") or {}, pd.Timestamp.now(tz="UTC"), res.get("partidos") or {})
-        summary = signals.summary(log, rules)
     except Exception as exc:  # noqa: BLE001 - el registro es para medir: sin él, el informe sale igual
         print(f"[aviso] registro de señales: {exc}")
-        log, closed, summary = None, 0, {}
+        log, closed = None, 0
+    if log is not None:
+        try:
+            _pinnacle(cfg, log)
+        except Exception as exc:  # noqa: BLE001 - la comprobación con Pinnacle es solo para medir
+            print(f"[aviso] Pinnacle: {exc}")
+    summary = signals.summary(log, rules) if log is not None else {}
     report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, source=None,
                                      no_ref=False, refresh_odds=False, refresh=True, no_open=True)
     df = cmd_report(cfg, report_args, signals_summary=summary)
@@ -577,6 +597,9 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
           "Fila '—' = apostar todo (lo que cuesta el margen):")
     print(backtest_cuotas.strategies(rows).round(3).to_string(index=False))
     text = backtest_cuotas.others_report(rows, args.decision_hours)
+    by_hour = {h: rows if h == args.decision_hours else backtest_cuotas.build_rows(hist, tlogs, teams, markets, h)
+               for h in backtest_cuotas.HOURS}
+    text += backtest_cuotas.hours_report(by_hour)
     Path("reports").mkdir(exist_ok=True)
     Path("reports/cuotas_otras_casas.md").write_text(text, encoding="utf-8")
     print("\n" + text)
