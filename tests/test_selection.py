@@ -19,30 +19,36 @@ Q1 = json.dumps({"kind": "moneyline", "period": "q1"})
 
 
 def pick(**kw):
+    """Una cuota del Ganador valorada con Betfair. Como en la app, la probabilidad y el EV salen de la referencia (más
+    la oferta +20 si se da `p_extra`), salvo que se den."""
     base = {"id": "aaa", "partido": "NYK @ CHA", "mercado": "Winner (incl. overtime)", "seleccion": "Charlotte Hornets",
-            "cuota": 2.60, "p": 0.42, "p_modelo": 0.50, "p_ref": 0.40, "EV": 0.09, "fuente": "modelo+ref",
-            "casa_ref": "betfair-ex", "aviso": "", "liquidacion": WINNER, "stake": 0.5}
-    return pd.Series({**base, **kw})
+            "cuota": 2.60, "p_ref": 0.40, "fuente": "ref", "casa_ref": "betfair-ex", "aviso": "", "liquidacion": WINNER,
+            "stake": 0.5}
+    row = {**base, **kw}
+    pr = row["p_ref"]
+    row.setdefault("p", 0.40 if pr is None else pr)
+    row.setdefault("EV", 0.04 if pr is None else (pr + row.get("p_extra", 0.0)) * row["cuota"] - 1)
+    return pd.Series(row)
 
 
 def test_sharp_backed_pick_gets_a_with_reasons():
     score, grade, pros, cons = assess(pick(), RULES)
     assert grade == "A" and score >= 60
-    assert any("betfair-ex" in p for p in pros) and any("ya ve valor" in p for p in pros)
+    assert any("betfair-ex" in p for p in pros) and any("ve valor en la cuota" in p for p in pros)
 
 
 @pytest.mark.parametrize("kw, reason", [
-    ({"fuente": "modelo", "p_ref": None}, "Solo modelo"),
-    ({"EV": 0.01}, "por debajo del mínimo"),
+    ({"fuente": "casa", "p_ref": None}, "Sin precio de mercado de referencia"),
+    ({"p_ref": 0.39}, "por debajo del mínimo"),
     ({"cuota": 9.0}, "demasiada varianza"),
-    ({"p_modelo": 0.70, "p_ref": 0.40}, "discrepan 30 puntos"),
+    ({"cuota": 1.2, "p_ref": 0.9}, "muy poco margen de error"),
 ])
 def test_eliminatory_conditions_discard_with_reason(kw, reason):
     _, grade, _, cons = assess(pick(**kw), RULES)
     assert grade == "X" and any(reason in c for c in cons)
 
 
-def test_doubts_and_model_only_value_lower_the_grade():
+def test_doubts_and_no_market_value_lower_the_score():
     a = assess(pick(), RULES)[0]
     hurt = assess(pick(aviso="Duda: OG Anunoby (Day-To-Day)"), RULES)
     no_sharp = assess(pick(p_ref=0.36), RULES)  # 1/2.60 = 38 %: el sharp no ve valor
@@ -50,25 +56,16 @@ def test_doubts_and_model_only_value_lower_the_grade():
     assert no_sharp[0] < a and any("solo da EV" in c for c in no_sharp[3])
 
 
-@pytest.mark.parametrize("kw", [
-    {"p_ref": 0.36},                                          # el valor lo pone solo el modelo
-    {"fuente": "modelo+casa", "casa_ref": "bet365.es"},       # sin mercado sharp
-])
-def test_value_without_sharp_backing_never_reaches_the_plan(kw):
-    score, grade, _, cons = assess(pick(EV=0.15, **kw), RULES)
-    assert grade == "C" and any("Como mucho nota C" in c for c in cons)
-
-
 def test_sharp_value_with_push_counts_the_refund():
     # Línea entera: 45 % de ganar sin push y 10 % de push; a 2.30 el sharp ve EV = 0.45·0.9·2.30 + 0.10 − 1 > 0
     _, _, pros, _ = assess(pick(p_ref=0.45, p_push=0.10, cuota=2.30), RULES)
-    assert any("ya ve valor" in p for p in pros)
+    assert any("ve valor en la cuota" in p for p in pros)
 
 
 def test_plan_skips_correlated_and_tiny_stakes_and_caps_exposure():
     rows = pd.DataFrame([
         pick(id="t1", stake=3.0),                                              # ganador NYK@CHA
-        pick(id="t2", mercado="Winner", EV=0.08, stake=2.0),                   # misma familia: correlada
+        pick(id="t2", mercado="Winner", EV=0.035, stake=2.0),                  # misma familia: correlada
         pick(id="s1", partido="BOS @ MIA", stake=4.0),
         pick(id="p1", partido="DEN @ GS", stake=0.05),                         # ni el Kelly completo llega al mínimo
         pick(id="o1", partido="OKC @ PHX", stake=6.0),
@@ -95,11 +92,11 @@ def test_reference_far_from_bet365_is_discarded():
 
 
 def test_early_payout_value_counts_towards_the_reference_minimum():
-    # Ganador a 3.00 con Betfair 33.8 %: EV +1.4 % sin la oferta (nota C), +6.4 % con ella (1.65 % de ir +20 y perder)
-    base = dict(cuota=3.0, p=0.338, p_ref=0.338, p_modelo=None, EV=0.064)
-    without = assess(pick(**base), RULES)
-    with_offer = assess(pick(p_extra=0.0165, **base), RULES)
-    assert without[1] == "C" and with_offer[1] in ("A", "B")
+    # Ganador a 3.00 con Betfair 33.8 %: EV +1.4 % sin la oferta (por debajo del mínimo), +6.4 % con ella (1.65 % de
+    # ir +20 y perder)
+    without = assess(pick(cuota=3.0, p_ref=0.338), RULES)
+    with_offer = assess(pick(cuota=3.0, p_ref=0.338, p_extra=0.0165), RULES)
+    assert without[1] == "X" and with_offer[1] in ("A", "B")
     assert any("Oferta +20" in p for p in with_offer[2])
 
 
@@ -119,9 +116,8 @@ def test_only_the_full_game_winner_can_be_a_or_b(liq):
     ({"cuota": 7.0, "p_ref": 0.16, "p": 0.16}, "descartada"),  # cuota fuera de rango
     ({"p_ref": 0.39}, "explorar"),                             # Ganador +1,4 %: menos del mínimo, de prueba
     ({"p_ref": 0.387}, "poca_ventaja"),                        # +0,6 %: ni para probar
-    ({"p_ref": 0.36, "p_modelo": 0.50}, "solo_modelo"),        # el mercado −6 %, el modelo +30 %
-    ({"p_ref": 0.36, "p_modelo": 0.37}, "sin_valor"),
-    ({"fuente": "modelo", "p_ref": None, "p_modelo": 0.37}, "sin_valor"),
+    ({"p_ref": 0.36}, "sin_valor"),                            # −6,4 %
+    ({"fuente": "casa", "p_ref": None}, "sin_valor"),           # sin precio de referencia
 ])
 def test_verdict(kw, expected):
     row = pick(**kw)
@@ -147,7 +143,7 @@ def test_grade_frame_adds_verdict_reason_and_market_ev():
     ({"p_ref": 0.38}, "aceptable"),                             # −1,2 %: aún dentro de FAIR_EV
     ({"p_ref": 0.37}, "no_apostar"),                            # −3,8 %: bet365 cobra demasiado
     ({"p_ref": 0.385, "casa_ref": "kalshi"}, "no_apostar"),     # sin Betfair no se sabe
-    ({"p_ref": 0.385, "fuente": "modelo"}, "no_apostar"),
+    ({"p_ref": 0.385, "fuente": "casa"}, "no_apostar"),
     ({"p_ref": 0.385, "liquidacion": PROP}, "no_apostar"),      # prop: Betfair casi sin dinero
     ({"p_ref": 0.385, "liquidacion": Q1}, "no_apostar"),        # cuarto: igual
     ({"p_ref": 0.385, "p_casa": 0.20}, "no_apostar"),           # a 18 puntos de bet365: error o noticia
@@ -178,7 +174,7 @@ def test_little_money_in_betfair_keeps_a_pick_out_of_the_recommended_and_accepta
 def test_little_money_in_betfair_also_keeps_an_nba_total_out_of_the_test_bets():
     # La línea principal de un total con ventaja según Betfair es una prueba... salvo que Betfair tenga poco dinero
     # (2,20 / 1,63: margen 6,8 %). Entonces, «No apostar», como en el Ganador; el registro de señales la apunta igual.
-    kw = {"liquidacion": TOTAL, "seleccion": "Under 204.5", "cuota": 2.3, "p_ref": 0.46, "p_casa": 0.45, "p_modelo": None}
+    kw = {"liquidacion": TOTAL, "seleccion": "Under 204.5", "cuota": 2.3, "p_ref": 0.46, "p_casa": 0.45}
     liquid = pick(id="l", partido="ORL @ PHI", market_id=10, cuota_ref=2.16, cuota_ref_otra=1.86, **kw)  # margen 0,1 %
     thin = pick(id="t", partido="ATL @ POR", market_id=10, cuota_ref=2.20, cuota_ref_otra=1.63, **kw)
     g = grade_frame(pd.DataFrame([liquid, thin]), RULES)
@@ -191,7 +187,7 @@ def test_little_money_in_betfair_also_keeps_an_nba_total_out_of_the_test_bets():
 
 
 def test_only_the_main_line_of_a_total_can_be_acceptable():
-    total = {"liquidacion": TOTAL, "p_ref": 0.48, "cuota": 2.08, "p_modelo": None}  # −0,2 %: justa
+    total = {"liquidacion": TOTAL, "p_ref": 0.48, "cuota": 2.08}  # −0,2 %: justa
     assert level(pick(**total, linea_principal=True), "sin_valor", RULES)[0] == "aceptable"
     assert level(pick(**total, linea_principal=False), "sin_valor", RULES)[0] == "no_apostar"
     g = grade_frame(pd.DataFrame([pick(), pick(id="b", p_ref=0.37)]), RULES)
@@ -201,10 +197,8 @@ def test_only_the_main_line_of_a_total_can_be_acceptable():
 
 def test_exploration_tells_the_main_line_from_the_alternatives():
     # Dos líneas de total del mismo partido: la principal es la más cercana al 50 % en bet365 sin margen
-    main = pick(id="m", liquidacion=TOTAL, market_id=10, p_casa=0.49, seleccion="Over 220.5", cuota=2.1, p_ref=0.50,
-                p_modelo=None)
-    alt = pick(id="x", liquidacion=TOTAL, market_id=12, p_casa=0.30, seleccion="Over 230.5", cuota=3.5, p_ref=0.31,
-               p_modelo=None)
+    main = pick(id="m", liquidacion=TOTAL, market_id=10, p_casa=0.49, seleccion="Over 220.5", cuota=2.1, p_ref=0.50)
+    alt = pick(id="x", liquidacion=TOTAL, market_id=12, p_casa=0.30, seleccion="Over 230.5", cuota=3.5, p_ref=0.31)
     g = grade_frame(pd.DataFrame([main, alt]), RULES)
     assert list(g["linea_principal"]) == [True, False]
     assert list(g["explorar_tipo"]) == ["principal", "alternativa"]
@@ -213,7 +207,6 @@ def test_exploration_tells_the_main_line_from_the_alternatives():
 @pytest.mark.parametrize("kw", [
     {"p_casa": 0.25},                          # Betfair y bet365 sin margen a 15 puntos
     {"cuota": 7.0, "p_ref": 0.16, "p": 0.16},  # cuota fuera de rango
-    {"p_modelo": 0.70},                        # el modelo a 30 puntos del mercado
     {"casa_ref": "kalshi"},                    # sin precio de Betfair
 ])
 def test_exploration_keeps_the_safety_filters(kw):
@@ -223,11 +216,11 @@ def test_exploration_keeps_the_safety_filters(kw):
 def test_exploration_picks_skip_the_winners_family_and_respect_the_limits():
     rows = [
         pick(id="w"),                                                                          # ganadora: CHA
-        pick(id="s", liquidacion=SIDE, seleccion="Charlotte Hornets +3.5", p_modelo=None),   # mismo lado: no
-        pick(id="t", liquidacion=TOTAL, seleccion="Over 220.5", p_modelo=None),              # otra familia: sí
-        pick(id="g2", partido="DEN @ GS", p_ref=0.39),                                       # Ganador +1,4 %
-        pick(id="t2", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Under 230.5", p_modelo=None),
-        pick(id="t3", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Over 232.5", p_modelo=None, p_ref=0.45),
+        pick(id="s", liquidacion=SIDE, seleccion="Charlotte Hornets +3.5"),   # mismo lado: no
+        pick(id="t", liquidacion=TOTAL, seleccion="Over 220.5"),              # otra familia: sí
+        pick(id="g2", partido="DEN @ GS", p_ref=0.39),                        # Ganador +1,4 %
+        pick(id="t2", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Under 230.5"),
+        pick(id="t3", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Over 232.5", p_ref=0.45),
     ]
     g = grade_frame(pd.DataFrame(rows, index=[r["id"] for r in rows]), RULES)
     assert g.loc["w", "veredicto"] == "ganadora"

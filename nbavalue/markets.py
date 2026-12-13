@@ -1,17 +1,29 @@
-"""Traduce el catálogo de mercados de OddsPapi (/v4/markets) a especificaciones que el modelo sabe valorar."""
+"""Traduce el catálogo de mercados de OddsPapi (/v4/markets) a especificaciones que la app sabe liquidar."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
-from .player_model import STAT_COLUMNS
-
+# Columnas de los game logs que suma cada estadística de jugador de OddsPapi (para liquidar sus props).
+STAT_COLUMNS: dict[str, list[str]] = {
+    "points": ["PTS"],
+    "rebounds": ["REB"],
+    "assists": ["AST"],
+    "3pointers": ["FG3M"],
+    "steals": ["STL"],
+    "blocks": ["BLK"],
+    "turnovers": ["TOV"],
+    "ptsassreb": ["PTS", "REB", "AST"],
+    "ptsreb": ["PTS", "REB"],
+    "ptsass": ["PTS", "AST"],
+    "assreb": ["AST", "REB"],
+    "stlblo": ["STL", "BLK"],
+}
+DOUBLE_CATS = ["PTS", "REB", "AST", "STL", "BLK"]  # categorías del doble-doble y el triple-doble
 _ORDINALS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4}
 _ORD_RE = re.compile(r"\b(first|1st|second|2nd|third|3rd|fourth|4th)\b")
 _STAT_ALIASES = {"3pointer": "3pointers"}
-# Fracción de los 48 minutos que cubre cada periodo.
-PERIOD_FRACTION = {"game": 1.0, "h1": 0.5, "h2": 0.5, "q1": 0.25, "q2": 0.25, "q3": 0.25, "q4": 0.25}
 
 
 @dataclass(frozen=True)
@@ -35,11 +47,11 @@ def _period(market: dict) -> tuple[str, bool] | None:
         return f"h{_ORDINALS[m.group(1)]}", overtime
     if per in ("result", "fulltime"):
         return "game", overtime
-    return None  # periodo no reconocido: solo se valorará con la casa de referencia
+    return None  # periodo no reconocido: no se valora
 
 
 def classify(market: dict) -> MarketSpec | None:
-    """None = el modelo no lo valora (se usa solo la probabilidad de la casa de referencia, si existe)."""
+    """None = mercado que la app no valora."""
     mtype = market.get("marketType", "")
     period = _period(market)
     if period is None:

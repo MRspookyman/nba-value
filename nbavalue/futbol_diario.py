@@ -379,7 +379,7 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
             out.append({
                 "inicio": start.tz_convert(LOCAL_TZ).strftime("%d/%m %H:%M"),
                 "partido": f"{f['local']} – {f['visitante']}",
-                "mercado": MARKET_NAME, "seleccion": names[side], "cuota": price, "p_modelo": None, "p_ref": p,
+                "mercado": MARKET_NAME, "seleccion": names[side], "cuota": price, "p_ref": p,
                 "p": p, "p_push": 0.0, "p_extra": p_paid - p, "cuota_justa": 1 / p_paid,
                 "EV": expected_value(p_paid, 0.0, price),
                 "stake": round(bankroll * kelly_fraction * kelly(p_paid, 0.0, price), 2), "fuente": "ref",

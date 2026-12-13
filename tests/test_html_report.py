@@ -18,7 +18,7 @@ from nbavalue.bets import grade
 from nbavalue.html_report import candidates, write_app_files, write_html, write_signals
 
 STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25,
-         "peso_modelo": 0.35, "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12,
+         "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12,
          "generado": "2026-12-10T16:30:00+00:00", "hasta_utc": "2026-12-12T04:30:00+00:00",
          "revisiones_utc": ["17:17", "22:17", "10:17 0,6"], "actualizar": None}
 C4_FIELDS = {"id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "cuota", "cuota_otra", "cuota_ref",
@@ -33,8 +33,8 @@ def _pick(pid, nota, stake_plan, kind="moneyline", outcome="1", team=HOME):
             "team": team}
     return {"id": pid, "inicio": "10/12 01:30", "inicio_utc": "2026-12-10T00:30:00+00:00", "partido": "BOS @ NYK",
             "mercado": "Winner (incl. overtime)", "seleccion": "Knicks", "cuota": 1.9, "cuota_justa": 1.7,
-            "p": 0.55, "p_modelo": 0.56, "p_ref": 0.54, "p_push": 0.0, "p_extra": 0.01, "EV": 0.064, "stake": 2.1,
-            "stake_plan": stake_plan, "fuente": "modelo+ref", "casa_ref": "pinnacle", "aviso": "", "contexto": "",
+            "p": 0.55, "p_ref": 0.55, "p_push": 0.0, "p_extra": 0.01, "EV": 0.064, "stake": 2.1,
+            "stake_plan": stake_plan, "fuente": "ref", "casa_ref": "pinnacle", "aviso": "", "contexto": "",
             "link": "", "nota": nota, "score": 70, "a_favor": "EV alto", "en_contra": "",
             "liquidacion": json.dumps(info), "fixture_id": "id100", "market_id": "111", "outcome_id": "112",
             "game_id": "401700001"}
@@ -62,7 +62,7 @@ def test_report_embeds_every_main_line_with_its_verdict_and_state(tmp_path):
         _line("ddd444", "Over 220.5", "201", 0.49),                 # línea principal: salen los dos lados
         _line("ddd445", "Under 220.5", "201", 0.51),
     ])
-    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE).read_text(
+    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", STATE).read_text(
         encoding="utf-8")
     rows = {r["id"]: r for r in _embedded(html, "data")}
     assert set(rows) == {"aaa111", "bbb222", "ddd444", "ddd445"}
@@ -81,16 +81,15 @@ def test_candidates_keep_main_lines_and_only_the_valuable_alternatives():
         _line("alt1", "Under 230.5", "301", 0.40, "sin_validar", ev_mercado=0.05),  # Betfair ve valor
         _line("alt2", "Under 232.5", "302", 0.38, "sin_validar", ev_mercado=0.04),  # mismo lado: se queda alt1
         _line("alt3", "Over 216.5", "303", 0.62, "poca_ventaja", ev_mercado=0.01),
-        _line("mod", "Over 112.5", "304", 0.60, "solo_modelo", p_modelo=0.66, p_ref=0.58,
+        _line("tt", "Over 112.5", "304", 0.60, "sin_validar", ev_mercado=0.03,
               mercado="Over Under Team 1 (incl. overtime)"),                    # otro mercado: también sale
-        _line("mod2", "Over 218.5", "308", 0.60, "solo_modelo", p_modelo=0.66, p_ref=0.58),  # lado de alt3: fuera
-        _line("far", "Over 212.5", "305", 0.66, "solo_modelo", p_modelo=0.90, p_ref=0.66),  # modelo a 24 puntos
+        _line("alt4", "Over 218.5", "308", 0.60, "poca_ventaja", ev_mercado=0.005),  # lado de alt3, menos: fuera
         _line("bad", "Under 212.5", "305", 0.34),                                  # alternativa sin valor
         _line("q1", "Over 55.5", "306", 0.45, "sin_validar", period="q1", ev_mercado=0.06),  # cuarto: fuera
         _line("long", "Under 240.5", "307", 0.12, "sin_validar", ev_mercado=0.08),  # cuota 7,9: fuera de rango
     ])
     got = candidates(df).set_index("id")["categoria"].to_dict()
-    assert got == {"main_o": "sin_valor", "main_u": "sin_valor", "alt1": "mercado", "alt3": "mercado", "mod": "modelo"}
+    assert got == {"main_o": "sin_valor", "main_u": "sin_valor", "alt1": "mercado", "alt3": "mercado", "tt": "mercado"}
 
 
 def test_candidates_keep_the_explore_picks_and_put_explore_lines_first():
@@ -182,7 +181,7 @@ def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
     """La ejecución diaria apunta las señales después de escribir la página y luego le pone el resumen nuevo: solo
     cambia ese bloque, aunque un texto lleve «</script>»."""
     df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])
-    page = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, {"total": 1})
+    page = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", STATE, {"total": 1})
     before = page.read_text(encoding="utf-8")
     assert _embedded(before, "signals") == {"total": 1}
     summary = {"total": 2, "banca": {"banca": 101.5, "ultimas": [{"partido": "A </script><b>B"}]}}
@@ -227,7 +226,7 @@ def _render(html: str, now: str, tmp_path: Path) -> dict[str, str]:
 
 
 def _page(df: pd.DataFrame, tmp_path: Path, state: dict = STATE) -> str:
-    return write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], state).read_text(
+    return write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", state).read_text(
         encoding="utf-8")
 
 
@@ -384,7 +383,7 @@ def test_the_page_starts_simple_and_keeps_nothing_of_the_user(tmp_path):
     for gone in ("localStorage", "Ya la he apostado", "Mis apuestas", "apuestas.html", 'id="filters"', "Aceptable",
                  "Por qué", "appbank", "Cómo va la app"):
         assert gone not in ui
-    assert {"data", "cards", "planinfo", "signals"} <= set(re.findall(r'<script id="(\w+)"', html))
+    assert {"data", "planinfo", "signals"} <= set(re.findall(r'<script id="(\w+)"', html)) and 'id="cards"' not in html
 
 
 def test_app_files_send_the_old_bets_page_to_the_main_page(tmp_path):
@@ -406,7 +405,7 @@ def test_page_scripts_parse(tmp_path):
     summary = {"desde": "2026-12-11T17:20:00Z", "pendientes": 3, "total": 9,
                "tipos": [{"clave": "ganador|alta", "nombre": "Ganador", "n": 4, "senales": 4, "clv": 0.03,
                           "ic": [-0.01, 0.07], "estado": "midiendo"}]}
-    pages = [write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", [], STATE, summary)]
+    pages = [write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", STATE, summary)]
     assert _embedded(pages[0].read_text(encoding="utf-8"), "signals") == summary
     for page in pages:
         scripts = re.findall(r"<script>(.*?)</script>", page.read_text(encoding="utf-8"), re.S)

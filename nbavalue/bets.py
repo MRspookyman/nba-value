@@ -6,7 +6,7 @@ Liquida las apuestas de la banca de la app (signals.bank) con docs/resultados.js
 
 from __future__ import annotations
 
-from .player_model import DOUBLE_CATS, STAT_COLUMNS
+from .markets import DOUBLE_CATS, STAT_COLUMNS
 
 WON, LOST, VOID = "ganada", "perdida", "devuelta"
 

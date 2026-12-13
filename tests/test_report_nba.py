@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from nbavalue.__main__ import (
     NBA_ODDS_WITHIN,
@@ -131,12 +132,10 @@ def test_next_nba_start_is_the_first_game_still_to_play():
 def test_no_nba_odds_when_the_first_game_is_more_than_8_hours_away(monkeypatch, capsys):
     from types import SimpleNamespace
 
-    import pytest
-
     import nbavalue.__main__ as main
 
     sched = SCHED.assign(start_utc=pd.to_datetime(["2026-12-13T18:00:00Z", "2026-12-14T00:30:00Z"], utc=True))
-    monkeypatch.setattr(main, "_models", lambda cfg, refresh: (sched, TEAMS, None, None, None, None, None))
+    monkeypatch.setattr(main, "_nba", lambda cfg, refresh: (sched, TEAMS, None, None))
 
     class NoApi:
         def __getattr__(self, name):
@@ -145,7 +144,7 @@ def test_no_nba_odds_when_the_first_game_is_more_than_8_hours_away(monkeypatch, 
     args = SimpleNamespace(refresh=False, refresh_odds=False)
     morning = pd.Timestamp("2026-12-13T09:59:00Z")                      # el primero, dentro de 8 h 1 min
     df, *rest = main._nba_odds(_cfg(), args, NoApi(), None, morning)
-    assert df.empty and rest == [[], None, None, 0]                     # ni una petición
+    assert df.empty and rest == [None, None, 0]                         # ni una petición
     first = sched["start_utc"].iloc[0].tz_convert(LOCAL_TZ)              # en la hora del sistema (Madrid en la nube)
     assert f"NBA: el primer partido empieza el {first:%d/%m a las %H:%M}, dentro de más de 8 h" in capsys.readouterr().out
     assert sched["start_utc"].iloc[0] - morning > NBA_ODDS_WITHIN
@@ -154,3 +153,75 @@ def test_no_nba_odds_when_the_first_game_is_more_than_8_hours_away(monkeypatch, 
         main._nba_odds(_cfg(), args, NoApi(), None, morning + pd.Timedelta(minutes=2))
     with pytest.raises(AssertionError, match="OddsPapi.markets"):       # a mano con --refresh-odds, siempre
         main._nba_odds(_cfg(), SimpleNamespace(refresh=False, refresh_odds=True), NoApi(), None, morning)
+
+
+# ---------------------------------------------------------------- de las cuotas a la página, sin red
+def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probability(monkeypatch, tmp_path):
+    """`report` entero con OddsPapi y ESPN falsos: la probabilidad es la de Betfair sin margen, el Ganador con
+    ventaja entra en el plan y la página sale escrita."""
+    import argparse
+    import json
+    import re
+
+    import nbavalue.__main__ as main
+    from nbavalue.config import load_config
+
+    for key, value in {"DATA_DIR": str(tmp_path / "data"), "REPORTS_DIR": str(tmp_path / "reports"), "FUTBOL": "0",
+                       "EARLY_PAYOUT_UNTIL": "", "REF_BOOKMAKER": "betfair-ex", "MIN_EV": "0.03"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(tmp_path)
+    start = pd.Timestamp.now(tz="UTC").floor("min") + pd.Timedelta(hours=3)
+    sched = pd.DataFrame({"game_id": ["401"], "start_utc": [start], "status": [1], "home_id": [2], "away_id": [24],
+                          "home_tri": ["BOS"], "away_tri": ["SA"], "date_et": [start.tz_localize(None).normalize()]})
+    plogs = pd.DataFrame(columns=["PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "GAME_ID", "GAME_DATE", "MIN"])
+    monkeypatch.setattr(main, "_nba", lambda cfg, refresh: (sched, TEAMS, plogs, pd.Timestamp("2026-12-13")))
+    monkeypatch.setattr(main, "fetch_injuries", lambda store: ([], None))
+
+    def market(mid, mtype, handicap, outcomes):
+        return {"marketId": mid, "marketName": f"{mtype} (incl. overtime)", "marketType": mtype, "period": "result",
+                "handicap": handicap, "playerProp": False,
+                "outcomes": [{"outcomeId": o, "outcomeName": n} for o, n in outcomes]}
+
+    catalog = {str(m["marketId"]): m for m in (market(111, "moneyline", 0, [(111, "1"), (112, "2")]),
+                                                 market(600, "totals", 224.5, [(600, "Over"), (601, "Under")]))}
+
+    def fixture(slug, prices):
+        mk = {mid: {"marketActive": True, "outcomes": {oid: {"players": {"0": {"active": True, "price": p}}}
+                                                       for oid, p in outs.items()}}
+              for mid, outs in prices.items()}
+        return {"fixtureId": "fx", "participant1Id": 10, "participant2Id": 9, "statusId": 0,
+                "startTime": start.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                "bookmakerOdds": {slug: {"bookmakerIsActive": True, "fixturePath": "https://bet365", "markets": mk}}}
+
+    odds = {"bet365.es": [fixture("bet365.es", {"111": {"111": 2.60, "112": 1.50}, "600": {"600": 1.90, "601": 1.90}})],
+            "betfair-ex": [fixture("betfair-ex", {"111": {"111": 2.40, "112": 1.70}})]}
+
+    class Api:
+        def __init__(self, *args):
+            pass
+
+        markets = staticmethod(lambda: catalog)
+        participants = staticmethod(lambda refresh=False: {"10": "Boston Celtics", "9": "San Antonio Spurs"})
+        resolve_bookmaker = staticmethod(lambda wanted: wanted if wanted in odds else None)
+        odds_by_tournament = staticmethod(lambda tid, slug, cache_min: odds[slug] if tid == 132 else [])
+        usage = staticmethod(lambda: (100, 250))
+        has_player_props = staticmethod(lambda slug: False)
+        subscription = staticmethod(lambda: {})
+
+    monkeypatch.setattr(main, "OddsPapi", Api)
+    cfg = load_config()
+    args = argparse.Namespace(hours=36, min_ev=None, top=15, all=False, no_ref=False, refresh_odds=False,
+                              refresh=False, no_open=True)
+    df = main.cmd_report(cfg, args, signals_summary={})
+
+    fair = (1 / 2.40) / (1 / 2.40 + 1 / 1.70)
+    bos = df[df["seleccion"] == "Boston Celtics"].iloc[0]
+    assert set(df["fuente"]) == {"ref"} and "p_modelo" not in df
+    assert bos["p"] == pytest.approx(fair) and bos["EV"] == pytest.approx(fair * 2.60 - 1)
+    assert bos["veredicto"] == "ganadora" and bos["en_plan"] and bos["nivel"] == "recomendada"
+    assert len(df) == 2  # el total no tiene precio de Betfair: no se valora
+    html = (tmp_path / "reports" / "index.html").read_text(encoding="utf-8")
+    rows = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S)[1])
+    assert [r["seleccion"] for r in rows if r["en_plan"]] == ["Boston Celtics"]
+    assert "peso_modelo" not in json.loads(re.search(r'<script id="planinfo" type="application/json">(.*?)</script>',
+                                                      html, re.S)[1])

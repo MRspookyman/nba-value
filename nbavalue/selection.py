@@ -23,8 +23,7 @@ SHARP_REFS = ("betfair-ex",)
 # Veredicto que ve el usuario en la página. «ganadora» = cumple la regla validada: deja beneficio a la larga
 # según la evidencia disponible, no que vaya a ganar esa noche. «explorar» = apuesta de prueba con el importe
 # mínimo para medir un tipo de apuesta que aún no tiene pruebas (ver EXPLORE_*).
-VERDICTS = ("ganadora", "explorar", "sin_validar", "poca_ventaja", "descartada", "solo_modelo", "sin_valor")
-MODEL_MIN_EDGE = 0.05  # «solo_modelo»: el modelo ve al menos un 5 % (el mercado no)
+VERDICTS = ("ganadora", "explorar", "sin_validar", "poca_ventaja", "descartada", "sin_valor")
 
 # De prueba («explorar»): la misma lógica de las ganadoras (Betfair sin margen frente a bet365, con sus filtros de cuota y
 # discrepancia) donde aún no hay pruebas: el Ganador con menos ventaja que el mínimo y el hándicap y el total del
@@ -78,7 +77,7 @@ class Rules:
     max_picks: int
     max_exposure: float  # fracción de la banca que puede estar en juego a la vez
     min_odds: float = 1.30
-    max_gap: float = 0.12  # discrepancia máxima tolerable entre modelo y mercado (puntos de probabilidad)
+    max_gap: float = 0.12  # discrepancia máxima tolerable entre Betfair y bet365 sin margen (puntos de probabilidad)
     max_per_game: int = 2
 
 
@@ -184,14 +183,14 @@ def sharp_reference(row: pd.Series) -> bool:
     """La probabilidad de mercado viene de Betfair Exchange (no de Kalshi/Polymarket ni de la propia bet365)."""
     check = row.get("ref_fiable") if isinstance(row.get("ref_fiable"), str) and row.get("ref_fiable") else "sharp"
     ref = str(row.get("casa_ref") or "")
-    return (row.get("fuente") in ("modelo+ref", "ref") and check == "sharp"
+    return (row.get("fuente") == "ref" and check == "sharp"
             and (not ref or ref.split("+", 1)[0] in SHARP_REFS) and pd.notna(row.get("p_ref")))
 
 
 def market_ev(row: pd.Series) -> float | None:
-    """EV con la probabilidad de la referencia sin el modelo (más la oferta +20 si aplica)."""
+    """EV con la probabilidad de la referencia (más la oferta +20 si aplica)."""
     pr = row.get("p_ref")
-    if row.get("fuente") not in ("modelo+ref", "modelo+casa", "ref") or pr is None or pd.isna(pr):
+    if row.get("fuente") != "ref" or pr is None or pd.isna(pr):
         return None
     push = float(row.get("p_push") or 0.0)
     extra = float(row.get("p_extra") or 0.0)
@@ -202,12 +201,11 @@ def market_ev(row: pd.Series) -> float | None:
 def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]]:
     """Puntuación 0-100, nota y motivos. Una sola condición eliminatoria pone la nota X.
 
-    Los backtests (`backtest`, `backtest-cuotas` y ESTUDIO.md) coinciden: el modelo propio acierta menos que el
-    mercado y sus apuestas contra bet365 pierden al cierre; la única regla con CLV positivo es apostar cuando Betfair
-    Exchange, por sí solo, ve valor en el ganador de bet365. Por eso la nota A/B es exactamente esa regla
-    (`validated_market`, Betfair con EV propio ≥ MIN_EV, sin discrepancias ni cuotas fuera de rango) y la puntuación
-    solo ordena: las dudas de lesiones o una cuota alta bajan de A a B, pero no quitan la ventaja medida. El resto
-    no pasa de C (no entra en el plan)."""
+    La única regla con CLV positivo en los backtests (`backtest-cuotas` y ESTUDIO.md) es apostar cuando Betfair
+    Exchange ve valor en el ganador de bet365. Por eso la nota A/B es exactamente esa regla (`validated_market`,
+    Betfair con EV ≥ MIN_EV, sin discrepancias ni cuotas fuera de rango) y la puntuación solo ordena: las dudas de
+    lesiones o una cuota alta bajan de A a B, pero no quitan la ventaja medida. El resto no pasa de C (no entra en el
+    plan)."""
     pros: list[str] = []
     cons: list[str] = []
     fatal = False
@@ -228,23 +226,18 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
     # Fiabilidad de la referencia: "sharp" (Betfair), "confirmada" (Kalshi/Polymarket coincide con bet365 sin
     # margen) o "sin contrastar". Solo Betfair tiene backtest con CLV positivo.
     check = row.get("ref_fiable") if isinstance(row.get("ref_fiable"), str) and row.get("ref_fiable") else "sharp"
-    if src in ("modelo+ref", "ref"):
+    if src == "ref" and pd.notna(row.get("p_ref")):
         if check == "sharp":
-            score += 30 if src == "modelo+ref" else 20
-            pros.append(f"Hay mercado sharp ({ref}) que respalda la probabilidad" if src == "modelo+ref"
-                        else f"{ref} sin margen paga menos que bet365 (el modelo no cubre este mercado)")
+            score += 30
+            pros.append(f"Hay mercado sharp ({ref}) que respalda la probabilidad")
         else:
             score += 8
             rule_ok = False
             cons.append(f"{ref} tiene poca liquidez y su ventaja frente a bet365 no está validada en ningún backtest: "
                         "como mucho nota C")
-    elif src == "modelo+casa":
-        rule_ok = False
-        cons.append("Sin mercado sharp: el valor sale solo de que el modelo discrepa de bet365, y en el backtest "
-                    "esas apuestas pierden al cierre. Como mucho nota C")
     else:
         rule_ok = False
-        cons.append("Solo modelo, sin ningún precio de mercado: no ve lesiones ni rotaciones")
+        cons.append("Sin precio de mercado de referencia")
         fatal = True
 
     if is_football(row):
@@ -262,17 +255,16 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         rule_ok = False
         cons.append(_thin_text(m) + ". Como mucho nota C")
 
-    pm, pr, pc = row.get("p_modelo"), row.get("p_ref"), row.get("p_casa")
-    if src in ("modelo+ref", "ref") and pd.notna(pr):
+    pr, pc = row.get("p_ref"), row.get("p_casa")
+    if src == "ref" and pd.notna(pr):
         ev_ref = expected_value(float(pr) * (1 - push) + extra, push, price)
         if ev_ref >= rules.min_ev:
             score += 15
-            pros.append(f"{ref} por sí solo ya ve valor: EV {ev_ref:+.1%} sin contar el modelo")
+            pros.append(f"{ref} ve valor en la cuota de bet365: EV {ev_ref:+.1%}")
         else:
             rule_ok = False
             cons.append(f"{ref} ({float(pr):.1%}) solo da EV {ev_ref:+.1%} frente a bet365, menos del mínimo "
-                        f"({rules.min_ev:.0%}); el resto lo pone el modelo, que acierta menos que el mercado. "
-                        "Como mucho nota C")
+                        f"({rules.min_ev:.0%}). Como mucho nota C")
         if pd.notna(pc) and abs(float(pr) - float(pc)) > rules.max_gap:
             cons.append(f"{ref} ({float(pr):.0%}) y bet365 sin margen ({float(pc):.0%}) discrepan más de "
                         f"{rules.max_gap * 100:.0f} puntos: precio erróneo o retirado")
@@ -281,13 +273,6 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         pros.append(f"Pago anticipado de bet365: cobras también si se pone dos goles por delante y no gana "
                     f"(+{extra * price:.1%} de EV)" if is_football(row)
                     else f"Oferta +20 de bet365: cobras también si va 20 arriba y pierde (+{extra * price:.1%} de EV)")
-    if pd.notna(pm) and pd.notna(pr):
-        gap = abs(float(pm) - float(pr))
-        if gap > rules.max_gap:
-            score -= 20
-            cons.append(f"Modelo ({pm:.0%}) y mercado ({pr:.0%}) discrepan {gap * 100:.0f} puntos: "
-                        "probablemente falta información")
-            fatal = fatal or gap > 1.5 * rules.max_gap
 
     if price > rules.max_odds:
         cons.append(f"Cuota {price:.2f} por encima de {rules.max_odds:.1f}: demasiada varianza")
@@ -320,7 +305,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         cons.append("Prop de jugador: depende de sus minutos y rol de esa noche")
     elif info.get("period", "game") != "game":
         score -= 5
-        cons.append("Mercado de cuarto o mitad: el modelo es menos preciso")
+        cons.append("Mercado de cuarto o mitad: Betfair apenas mueve dinero en él")
     if info["kind"] == "manual":
         cons.append("No se liquida sola: tendrás que marcar el resultado a mano")
 
@@ -337,20 +322,17 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
 def signal_type(row: pd.Series, rules: Rules) -> tuple[str, float] | None:
     """(tipo, ventaja según Betfair) si la cuota es una señal: Betfair sin margen ve al menos EXPLORE_MIN_EV en el
     Ganador, el hándicap o los puntos totales del partido (o en el 1X2 del fútbol, con el pago anticipado), y pasa los
-    filtros de seguridad de las ganadoras (cuota en rango, Betfair y bet365 sin margen a menos de max_gap, el modelo a
-    menos de 1,5 × max_gap). Tipo: «ganador», «principal» (la línea más cercana al 50 %, `linea_principal`),
-    «alternativa» o «futbol». Si no, None. Es lo que apunta el registro de señales (`signals`) y de donde salen las
-    apuestas de prueba (`explore_type`)."""
+    filtros de seguridad de las ganadoras (cuota en rango y Betfair y bet365 sin margen a menos de max_gap). Tipo:
+    «ganador», «principal» (la línea más cercana al 50 %, `linea_principal`), «alternativa» o «futbol». Si no, None.
+    Es lo que apunta el registro de señales (`signals`) y de donde salen las apuestas de prueba (`explore_type`)."""
     ev_m = market_ev(row)
     if ev_m is None or ev_m < EXPLORE_MIN_EV or not sharp_reference(row):
         return None
     price = float(row["cuota"])
     if not rules.min_odds <= price <= rules.max_odds:
         return None
-    pr, pc, pm = float(row["p_ref"]), row.get("p_casa"), row.get("p_modelo")
+    pr, pc = float(row["p_ref"]), row.get("p_casa")
     if pc is not None and pd.notna(pc) and abs(pr - float(pc)) > rules.max_gap:
-        return None
-    if pm is not None and pd.notna(pm) and abs(float(pm) - pr) > 1.5 * rules.max_gap:
         return None
     info = _info(row)
     if info.get("period", "game") != "game":
@@ -397,11 +379,6 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
     «explorar» ⇔ `explore_type` (necesita `linea_principal`, que pone `grade_frame`)."""
     ev_m = market_ev(row)
     sharp = sharp_reference(row)
-    pm = row.get("p_modelo")
-    ev_model = None
-    if pm is not None and pd.notna(pm):
-        push, extra = float(row.get("p_push") or 0.0), float(row.get("p_extra") or 0.0)
-        ev_model = expected_value(float(pm) + extra, push, float(row["cuota"]))
     if grade in ("A", "B"):
         if is_football(row) and ev_m is not None:
             return "ganadora", (f"Betfair ve una ventaja de {ev_m:+.1%} contando el pago anticipado, "
@@ -422,10 +399,6 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
         return "descartada", f"Betfair ve {ev_m:+.1%}, pero falla un filtro de seguridad (cuota o discrepancia)"
     if ev_m is not None and ev_m > 0:
         return "poca_ventaja", f"El mercado ve {ev_m:+.1%}, menos del mínimo del {rules.min_ev:.0%}: el ruido se lo come"
-    if ev_model is not None and ev_model >= MODEL_MIN_EDGE:
-        return "solo_modelo", (f"Solo el modelo ve {ev_model:+.1%}; el mercado "
-                               + ("no da precio" if ev_m is None else f"{ev_m:+.1%}")
-                               + ". En el backtest, eso pierde")
     return "sin_valor", ("El mercado no ve ventaja" + (f" ({ev_m:+.1%})" if ev_m is not None else "")
                          + ": bet365 paga menos de lo que vale")
 

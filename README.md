@@ -1,4 +1,4 @@
-# nbavalue: apuestas con valor en la NBA (bet365 frente a modelo y mercado sharp)
+# nbavalue: apuestas con valor en la NBA y el fútbol (bet365 frente a Betfair, el mercado sharp)
 
 Todo funciona con recursos gratuitos y **nada se ejecuta ni se instala en tu ordenador**: el cálculo diario corre en GitHub Actions y la página se abre en el navegador o como app en el móvil.
 
@@ -64,8 +64,7 @@ Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) con la hor
   - **fútbol:** la regla del fútbol en la Serie A o con cuota por debajo de 2,50 (ver «Fútbol en el informe diario»).
 
   Como mucho 4 de la NBA y 4 de fútbol por informe, una por familia y partido, sin repetir la familia de una recomendada y con un máximo de 2 apuestas por partido entre las dos secciones. En la banca de la app se cuentan aparte.
-- **Aceptable** y **No apostar** no salen. Siguen en los datos de la página, para ir añadiendo vistas: todas las cuotas que importan de cada partido (el Ganador y la línea principal de hándicap y de puntos, los dos lados, hasta 4 líneas alternativas o de un equipo donde alguien ve valor y, en el fútbol, los tres resultados), cada una con su nivel, su veredicto (cumple la regla, de prueba, sin validar, descartada, poca ventaja, solo el modelo o sin valor) y el dinero de Betfair; la ficha de cada partido; las reglas, y el resumen del registro de señales y de la banca de la app.
-  - **Ficha del partido, NBA:** predicción del modelo; casa/fuera de la temporada; descanso y back-to-back; últimos 5 resultados; enfrentamientos de la temporada; llegadas, salidas y continuidad de la plantilla respecto a la temporada anterior; bajas.
+- **Aceptable** y **No apostar** no salen. Siguen en los datos de la página, para ir añadiendo vistas: todas las cuotas que importan de cada partido (el Ganador y la línea principal de hándicap y de puntos, los dos lados, hasta 4 líneas alternativas o de un equipo donde alguien ve valor y, en el fútbol, los tres resultados), cada una con su nivel, su veredicto (cumple la regla, de prueba, sin validar, descartada, poca ventaja o sin valor) y el dinero de Betfair; la ficha de cada partido de fútbol; las reglas, y el resumen del registro de señales y de la banca de la app. La ficha de los partidos de la NBA (predicción del modelo, descanso, últimos resultados, plantilla…) se quitó con el modelo el 13/12/2026; las dudas de lesión siguen como aviso en cada cuota.
   - **Ficha del partido, fútbol:** las tres cuotas del 1X2 de bet365 frente a Betfair, con la probabilidad de cobrar (con el pago anticipado) y la ventaja de cada una; el margen de cada casa y el dinero de Betfair a la mejor cuota; la forma de cada equipo según ESPN (si la da); el resultado de la regla en esa liga en el backtest.
 
     Es contexto, no señal: en los estudios de la NBA y del fútbol ninguno de estos factores gana a la cuota de cierre (ver [ESTUDIO.md](ESTUDIO.md)).
@@ -110,10 +109,10 @@ Cada ejecución publica en `docs/resultados.json` los resultados y las cuotas de
 
 No hace falta, pero sigue siendo posible: `pip install -r requirements.txt`, copia `.env.example` a `.env` con tu `ODDSPAPI_KEY` y usa:
 
-- `python -m nbavalue report`: informe en `reports/value_AAAAMMDD_HHMM.html` (y CSV); `--no-open` evita que se abra solo. Opciones: `--min-ev 0.05`, `--all`, `--source modelo+ref`, `--no-ref` (ahorra una petición), `--refresh-odds`.
+- `python -m nbavalue report`: informe en `reports/value_AAAAMMDD_HHMM.html` (y CSV); `--no-open` evita que se abra solo. Opciones: `--min-ev 0.05`, `--all`, `--no-ref` (ahorra una petición), `--refresh-odds`.
 - `python -m nbavalue show`: vuelve a abrir el último informe sin gastar peticiones.
 - `python -m nbavalue account`: casas y props que incluye tu plan (no gasta peticiones).
-- `python -m nbavalue predict --hours 48` y `python -m nbavalue ratings`: predicciones y ratings del modelo (sin OddsPapi).
+- `python -m nbavalue historico --season 2025-26`: descarga una temporada de ESPN en `historico/` (ver «Histórico de ESPN»).
 - `python -m nbavalue backtest-cuotas`: ver "Backtest con cuotas reales".
 - `python -m nbavalue futbol`: estudio de fútbol, ver "Estudio de fútbol".
 
@@ -127,10 +126,9 @@ Cada cuota recibe una puntuación de 0 a 100, una nota y un veredicto. En la pá
 | Criterio | Puntos |
 |---|---|
 | EV (hasta un +10 %) | hasta +25 |
-| Origen: modelo + Betfair / solo Betfair | +30 / +20 |
+| Precio de Betfair (la referencia sharp) | +30 |
 | Referencia Kalshi/Polymarket (si se añaden a `REF_BOOKMAKER`) | +8 y como mucho nota C |
 | Betfair **por sí solo** ve un EV ≥ `MIN_EV` (con su probabilidad sin margen y la oferta +20 si aplica) | +15 |
-| Modelo y mercado discrepan más de 12 puntos de probabilidad | −20 |
 | Cuota entre 1,5 y 3,5 / por encima de 3,5 | +10 / −10 |
 | Probabilidad ≥ 45 % / < 20 % | +5 / −5 |
 | Aviso de lesión (jugador o titular en duda) | −15 |
@@ -139,17 +137,15 @@ Cada cuota recibe una puntuación de 0 a 100, una nota y un veredicto. En la pá
 - **Nota:** si se cumple la regla validada, A (≥ 60 puntos) o B (el resto: dudas de lesiones, cuota alta…). Si no, C (≥ 20) o X. **A o B = «ganadora».** La puntuación solo ordena: una duda de lesión baja de A a B, pero no quita la ventaja medida.
 - **Como mucho C** (se ve en el informe, nunca entra en el plan):
   - cualquier mercado que no sea el **Ganador del partido** (hándicaps, totales, líneas alternativas, props, cuartos): la ventaja de Betfair solo se ha medido en el Ganador, y en el resto Betfair mueve poco dinero;
-  - origen `modelo+casa`: no hay mercado sharp y el valor sale solo de que el modelo discrepa de bet365;
-  - Betfair por sí solo no llega a `MIN_EV` y el resto lo pone el modelo;
   - la referencia es Kalshi o Polymarket: su ventaja frente a bet365 no está validada.
 
-  Los backtests coinciden en que el modelo acierta menos que el mercado y solo la regla de Betfair gana al cierre.
+  Los backtests coinciden en que solo la regla de Betfair gana al cierre.
 - **Descartada (X)** si se cumple cualquiera de estas condiciones:
   - EV menor que `MIN_EV`;
-  - solo modelo, sin precio de mercado;
   - cuota fuera de 1,30–`MAX_ODDS`;
-  - discrepancia modelo/mercado mayor de 18 puntos;
   - Betfair y bet365 sin margen discrepan más de 12 puntos (precio erróneo o retirado).
+
+  Sin precio de Betfair la cuota ni se valora (props de jugadores, cuartos y mitades).
 
 ### 2. Plan del día
 La nube calcula el plan sobre la **banca nominal** `INITIAL_BANKROLL` sin nada en juego. De las selecciones permitidas (notas A y B) se eligen las mejores (nota, puntuación y EV) con estas reglas:
@@ -194,63 +190,34 @@ bet365.es paga la apuesta sencilla pre-partido al **ganador** si el equipo llega
 
 ## Cómo se calcula el valor
 
-1. **Modelo de equipos** (`team_model.py`):
-   - Regresión ridge ponderada por recencia (semivida de 45 días) sobre puntos por 100 posesiones.
-   - Variables: ataque, defensa rival, ventaja de campo y back-to-back de cada equipo; el ritmo se modela aparte.
-   - La dispersión (sd por equipo y correlación entre marcadores) sale de los residuos **leave-one-out** (residuo / (1 − influencia del partido)) y se mezcla con valores NBA típicos. Los residuos dentro de la muestra subestiman el error de un partido nuevo y hacían el modelo sobreconfiado. En validación walk-forward (188 partidos de 2026-27), la sd del margen pasó de 13,35 a 14,0, frente a un error real de 13,6, y la del total de 17,9 a 18,8, frente a 19,1.
-   - Periodos: mitades y cuartos escalan media y sd por la fracción de minutos. "Incl. overtime" suma la prórroga esperada.
-   - Líneas enteras tienen push; el stake se devuelve.
-2. **Lesiones** (`injuries.py`): parte de ESPN (gratis, sin clave, caché de 30 min), revisado en cada `report` y `predict`.
-   - Impacto de cada baja ≈ 0,2 · (Game Score por 36 min − 8) · minutos/36, con sus últimos 10 partidos. Una estrella vale unos 3–4 puntos de margen y un rotacional unos 0–0,5 (calibrado con el banco de pruebas).
-   - Se pondera por la probabilidad de no jugar: Out o suspensión 100 %, Doubtful 75 %, Day-To-Day o Questionable 50 %.
-   - La mitad del impacto baja la anotación propia y la otra mitad sube la del rival: mueve el margen, no el total.
-   - Además, el margen se mezcla al 50 % con el modelo de alineaciones (ver «Banco de pruebas»).
-   - Solo cuentan los jugadores que venían jugando (2 de los últimos 4 partidos del equipo). Las bajas largas ya están en las medias y no se descuentan dos veces.
-   - Las props de un jugador Out se descartan. Las de un jugador en duda y los mercados de un partido con un titular en duda llevan un aviso ⚠.
-3. **Modelo de jugadores** (`player_model.py`):
-   - Últimos 30 partidos ponderados (semivida de 10 partidos), con binomial negativa ajustada a media y varianza.
-   - La media se multiplica por lo que **concede la defensa rival** en esa estadística respecto a la media de la liga (`matchup.py`), encogido hacia 1 con 15 partidos de prior.
-   - Cubre puntos, rebotes, asistencias, triples, robos, tapones, pérdidas, combinados (PRA, P+R, P+A, A+R, R+T), escalas "20+" y doble/triple-doble.
-   - Cada prop muestra la media del jugador, la de sus últimos 5 partidos, sus minutos y lo que concede el rival (con su puesto en la liga).
-4. **Referencia**: las casas de `REF_BOOKMAKER` (por defecto solo Betfair Exchange, la única con CLV positivo en el backtest). Para cada selección se usa la primera que tenga un precio fiable. Sus cuotas sin margen (método multiplicativo) son la probabilidad de mercado, que ya incluye lesiones y alineaciones que el modelo no ve. Se descartan los mercados cuya suma de probabilidades supera 1,06: en las bolsas son órdenes de relleno (1.01 en ambos lados) sin liquidez.
+1. **Probabilidad: la de la referencia sin margen.** Las casas de `REF_BOOKMAKER` (por defecto solo Betfair Exchange, la única con CLV positivo en el backtest). Para cada selección se usa la primera que tenga un precio fiable. Sus cuotas sin margen (método multiplicativo) son la probabilidad, que ya incluye lesiones, alineaciones, descanso y forma. Se descartan los mercados cuya suma de probabilidades supera 1,06: en las bolsas son órdenes de relleno (1.01 en ambos lados) sin liquidez.
 
    - Pinnacle: OddsPapi da gratis su historial de los partidos terminados de la NBA (lo usa el estudio `backtest-cuotas`). Para el informe, cada casa más cuesta 1 petición por ejecución y no cabe en el plan gratuito (ver «Presupuesto de peticiones»).
    - **Dinero en Betfair:** OddsPapi da con cada precio de Betfair su libro de órdenes (`exchangeMeta`): la mejor cuota a favor y en contra y el dinero de cada una. Se guarda en `bf_dinero`, `bf_venta` y `bf_dinero_venta` y sale en la página. El margen de Betfair en el mercado decide si su precio es fiable (`BF_MAX_MARGIN`).
    - **Kalshi y Polymarket** (opcionales) tienen poca liquidez: solo se usan si su probabilidad coincide (±3 puntos) con la de bet365 sin margen en esa misma línea, y nunca pasan de nota C.
    - En la práctica Betfair solo tiene precio fiable en el ganador del partido.
-   - En props y mercados por cuarto se usan las cuotas de la propia bet365 sin margen para moderar al modelo (`fuente = modelo+casa`). Así un modelo desviado no genera EVs absurdos.
-   - Las escaleras "4+" se valoran con el Over 3.5 equivalente.
-5. **Probabilidad final**: `p = MODEL_WEIGHT·p_modelo + (1−MODEL_WEIGHT)·p_ref` cuando existen las dos (`MODEL_WEIGHT=0` por defecto: en [ESTUDIO.md](ESTUDIO.md) cualquier peso del modelo diluye la ventaja de Betfair). Si solo hay una, se usa esa; la columna `fuente` indica cuál.
-6. **Valor**:
-   - EV: $EV = (p + p_{+20})·cuota + p_{push} − 1$, donde $p_{+20}$ es la probabilidad de ir +20 y perder (solo con la oferta activa, en el ganador).
-   - Stake: Kelly fraccionado (`KELLY_FRACTION`) sobre la banca actual, corregido para el push y la oferta.
+   - **Sin precio de la referencia, la cuota no se valora:** las props de jugadores, los cuartos y las mitades (Betfair no los cotiza) no salen.
+   - **Líneas enteras** de hándicap y de puntos: la probabilidad sin margen es la de ganar si no hay empate (el empate devuelve la apuesta). El EV sale algo inflado, unos 3 céntimos por cada euro de EV; el Kelly es el mismo.
+2. **Lesiones** (`injuries.py`): parte de ESPN (gratis, sin clave, caché de 30 min), revisado en cada `report`. No cambian la probabilidad, porque el precio de Betfair ya las recoge: solo avisan.
+   - Impacto de cada baja ≈ 0,2 · (Game Score por 36 min − 8) · minutos/36, con sus últimos 10 partidos. Una estrella vale unos 3–4 puntos de margen y un rotacional unos 0–0,5.
+   - Solo cuentan los jugadores que venían jugando (2 de los últimos 4 partidos del equipo). Las bajas largas ya están en las cuotas.
+   - Un jugador en duda (Day-To-Day, Questionable, Doubtful…) que vale 1,5 puntos o más pone un aviso ⚠ «Duda: …» en todas las cuotas de su partido: la cuota se moverá cuando se sepa si juega. Resta 15 a la puntuación. Una baja segura (Out) no avisa: ya está en el precio.
+3. **Valor**:
+   - EV: $EV = (p + p_{+20})·cuota − 1$, donde $p_{+20}$ es la probabilidad de ir +20 y perder (solo con la oferta activa, en el ganador).
+   - Stake: Kelly fraccionado (`KELLY_FRACTION`) sobre la banca actual, contando la oferta.
 
-Los mercados que el modelo no sabe valorar (primera canasta, props por cuarto, periodos desconocidos) se analizan solo frente a la referencia, si esta los ofrece. Cada informe se guarda completo en `reports/value_*.csv` (con la nota y los motivos de cada selección); la página solo lleva las apuestas del plan.
+**Sin modelo propio.** Hasta el 13/12/2026 la app tenía además un modelo de equipos, de jugadores y de alineaciones que se mezclaba con la referencia (`MODEL_WEIGHT`, a 0 desde el estudio). Se quitó: acertaba menos que bet365 sin margen en los tres mercados y cualquier peso le quitaba ventaja a la regla de Betfair (ver «Backtest con cuotas reales» y [ESTUDIO.md](ESTUDIO.md)). Cada informe se guarda completo en `reports/value_*.csv` (con la nota y los motivos de cada selección); la página solo lleva las apuestas del plan.
 
 ## Limitaciones conocidas
 
-- **Props de jugadores**: OddsPapi solo los devuelve si tu plan los incluye (`account` lo indica).
-- **Lesiones**: el impacto es una estimación de la producción en caja, no un on/off real. No sube los minutos ni el uso de los compañeros que sustituyen al lesionado. ESPN puede ir con retraso respecto al parte oficial de la NBA: revisa los avisos ⚠ cerca del inicio.
+- **Props de jugadores**: no se valoran. Betfair no las cotiza y, sin modelo, no hay probabilidad con la que compararlas.
+- **Lesiones**: el impacto es una estimación de la producción en caja y solo decide qué dudas avisan. ESPN puede ir con retraso respecto al parte oficial de la NBA: revisa los avisos ⚠ cerca del inicio.
 - **Convención del hándicap**: se asume que el hándicap del catálogo aplica al participante 1. Se comprueba automáticamente contra el favorito del moneyline y se corrige el signo si está invertido (avisa con `[aviso]`).
-- **bet365 limita cuentas ganadoras.** Ningún modelo es rentable sin validarlo: guarda los CSV y compara tus cuotas con las de cierre (CLV) antes de apostar dinero real.
+- **bet365 limita cuentas ganadoras.** Ninguna regla es rentable sin validarla: guarda los CSV y compara tus cuotas con las de cierre (CLV) antes de apostar dinero real.
 
-## Backtest del modelo
+## Histórico de ESPN
 
-```bash
-python -m nbavalue backtest --season 2025-26
-```
-
-Ajusta el modelo de equipos día a día solo con los partidos anteriores y compara sus predicciones con los
-resultados y con las líneas de cierre de ESPN (gratis, sin clave). Mide:
-
-- sesgo y error del total y del margen, del modelo y de la línea, también por mes;
-- **peso óptimo del modelo**: cuánto mejora la línea al moverla hacia el modelo. Es comparable a `MODEL_WEIGHT`;
-  si su intervalo incluye 0, no hay prueba de que el modelo aporte algo al mercado;
-- ROI simulado a −110 y log-loss del ganador (modelo, mercado y mezcla).
-
-El modelo va sin ajuste por lesiones (no hay partes históricos), así que es una cota pesimista.
-También se lanza en GitHub Actions (pestaña *Actions* → *backtest* → *Run workflow*): el resumen sale en la
-página de la ejecución y el detalle por partido se descarga como artefacto.
+`python -m nbavalue historico --season 2025-26` descarga una temporada de ESPN (resultados, caja de cada jugador y, cuando las hay, líneas de cierre) y la guarda en CSV en `historico/` (`--export` cambia la carpeta; el nombre antiguo, `backtest --export`, sigue valiendo). El workflow *historico* lo hace con varias temporadas y las sube al repositorio. Con estos datos se hicieron los estudios de contexto de [ESTUDIO.md](ESTUDIO.md) (casa o fuera, descanso, forma, lesiones) y el banco de pruebas del antiguo modelo, que se quitó con él.
 
 ## Backtest con cuotas reales
 
@@ -258,12 +225,12 @@ página de la ejecución y el detalle por partido se descarga como artefacto.
 
 En la nube corre el workflow *cuotas* (a mano o al cambiar `nbavalue/backtest_cuotas.py` en main; nunca dos a la vez, porque el historial admite una llamada cada 5 s): usa `--solo-cache`, lleva `MONTHLY_REQUEST_BUDGET=0` para que ninguna llamada de pago pueda pasar y guarda el historial en su propia caché, así que la muestra crece en cada ejecución. A mano se le puede dar una fecha, «desde» (*Actions → cuotas → Run workflow*): entonces pide la lista de partidos terminados desde ese día (1 petición) y descarga el historial de los que falten, para no quedarse en las 3 semanas de la caché. Además de lo de abajo, escribe `reports/cuotas_otras_casas.md` («qué dicen las otras casas»): el log loss de bet365, Pinnacle y Betfair en la línea principal, con la diferencia con bet365 y su intervalo de confianza por partido; la regla de Betfair en el Ganador partida por lo que dice Pinnacle en el mismo momento; la regla con Pinnacle de referencia en cada mercado, y la regla de Betfair en el Ganador según las horas antes del inicio a las que se decide (12, 7, 4, 2, 1 y 0,5). Los resultados están en [ESTUDIO.md](ESTUDIO.md) («Otras casas, el dinero y el volumen»).
 
-A diferencia de `backtest`, que usa las líneas de cierre de ESPN, este compara con los precios reales de bet365 a la hora del informe (`--decision-hours`, por defecto 7 h antes del inicio). Mide dos cosas:
+Compara con los precios reales de bet365 a la hora del informe (`--decision-hours`, por defecto 7 h antes del inicio). Mide dos cosas:
 
-- **Precisión** (log loss, menor es mejor) de bet365 sin margen, Betfair, el modelo y sus mezclas.
+- **Precisión** (log loss, menor es mejor) de bet365 sin margen, en la decisión y al cierre, y de Betfair.
 - **EV al cierre** de cada regla de apuesta: $EV = p_{cierre}\cdot cuota - 1$, es decir, el CLV. Predice el beneficio real con mucho menos ruido que el propio beneficio: en 98.000 partidos de fútbol, el beneficio sube uno a uno con el CLV ([Sackfield, 2026](http://open-familyoffice.com/research/closing-line-value/index.html)).
 
-Resultado con los partidos del 20 oct al 12 dic 2026 (ejecución del 13/12), línea principal de cada partido 7 h antes del inicio; n = selecciones (modelo de equipos sin lesiones):
+Resultado con los partidos del 20 oct al 12 dic 2026 (ejecución del 13/12, la última que medía el modelo de equipos, sin lesiones), línea principal de cada partido 7 h antes del inicio; n = selecciones:
 
 | Mercado | n | bet365 | Modelo | Mezcla w=0,1 | Mezcla w=0,35 |
 |---|---|---|---|---|---|
@@ -272,10 +239,12 @@ Resultado con los partidos del 20 oct al 12 dic 2026 (ejecución del 13/12), lí
 | Total | 570 | **0,6935** | 0,7141 | 0,6940 | 0,6968 |
 
 - **Modelo frente a mercado:** el modelo es peor que bet365 sin margen en los tres mercados.
-- **Peso del modelo:** subir su peso empeora la mezcla en los tres mercados; el óptimo es 0. Por eso `MODEL_WEIGHT=0`.
+- **Peso del modelo:** subir su peso empeora la mezcla en los tres mercados; el óptimo es 0. Por eso se quitó el modelo.
 - **Referencia:** Betfair es más preciso que bet365 en el mismo instante, con una diferencia pequeña pero significativa: en el Ganador, 7 h antes, log loss 0,5996 frente a 0,6030 (520 selecciones; diferencia −0,0034, IC −0,0063 a −0,0005).
-- **Apostar con el modelo contra bet365:** todas las reglas pierden al cierre, entre un −0,9 % y un −9,6 %. En totales y hándicaps quedan como apostar todo sin elegir (−6,7 % y −6,9 %), o peor. Por eso `modelo+casa` no pasa de C.
+- **Apostar con el modelo contra bet365:** todas las reglas pierden al cierre, entre un −0,9 % y un −9,6 %. En totales y hándicaps quedan como apostar todo sin elegir (−6,7 % y −6,9 %), o peor.
 - **Apostar cuando Betfair ve valor en bet365** (sin modelo): es la única regla con EV al cierre claramente positivo. 7 h antes, +13,3 % en 8 apuestas, y +15,5 % en 5 con ventaja ≥ 3 %; media hora antes, +8,7 % en 29, y +13,7 % en 17 con ≥ 3 %. Con un 10 % de modelo cae a −1,4 % (41 apuestas). Es la base de las recomendadas, aunque la muestra sigue siendo pequeña; la tabla por hora de decisión está en [ESTUDIO.md](ESTUDIO.md).
+
+Sin el modelo, el estudio ya no mide ni el modelo ni sus mezclas, y cuenta también los partidos de los primeros días de la temporada, que antes se saltaba porque el modelo necesitaba 30 partidos jugados para ajustarse.
 
 Qué dice la literatura y cómo se aplica:
 
@@ -283,8 +252,8 @@ Qué dice la literatura y cómo se aplica:
 |---|---|---|
 | El cierre de un mercado sharp es la mejor estimación de la probabilidad, y ganarle predice el beneficio. | [Pinnacle](https://www.pinnacle.com/betting-resources/en/betting-strategy/using-the-closing-line-to-test-your-skill-in-betting/7e6jwjm5ykejuwkq); [Sackfield 2026](http://open-familyoffice.com/research/closing-line-value/index.html) | El CLV es el indicador del registro de señales y del backtest. |
 | Las casas blandas se pueden batir con las probabilidades del consenso del mercado, sin modelo propio, pero limitan las cuentas ganadoras. | [Kaunitz et al. 2017](https://arxiv.org/abs/1710.02824) | El valor lo tiene que ver la referencia (+15 y requisito para A/B). |
-| En la NBA, la línea de apertura falla cuando falta un jugador importante; al cierre el sesgo ha desaparecido. | [Player absence and betting lines in the NBA](https://www.sciencedirect.com/science/article/pii/S1544612315000227) | Un modelo sin las alineaciones del día no gana al cierre. Los avisos de lesión restan 15. |
-| Para apostar importa más la calibración que el acierto: con un modelo NBA, elegir por calibración dio +34,7 % de ROI frente a −35,2 %. | [Walsh y Joshi 2024](https://www.sciencedirect.com/science/article/pii/S266682702400015X) | La dispersión del modelo se calcula con residuos leave-one-out. |
+| En la NBA, la línea de apertura falla cuando falta un jugador importante; al cierre el sesgo ha desaparecido. | [Player absence and betting lines in the NBA](https://www.sciencedirect.com/science/article/pii/S1544612315000227) | Las lesiones no cambian la probabilidad: el precio de Betfair ya las recoge. Las dudas de jugadores importantes avisan y restan 15. |
+| Para apostar importa más la calibración que el acierto: con un modelo NBA, elegir por calibración dio +34,7 % de ROI frente a −35,2 %. | [Walsh y Joshi 2024](https://www.sciencedirect.com/science/article/pii/S266682702400015X) | La probabilidad es la de Betfair sin margen, calibrada por el mercado, no la de un modelo propio. |
 | Kalshi muestra sesgo favorito-longshot: los contratos baratos ganan menos de lo que cuestan. | [Bürgi, Deng y Whelan 2025](https://cepr.org/voxeu/columns/economics-kalshi-prediction-market) | Las cuotas por encima de 3,5 restan 10 y `MAX_ODDS` baja a 4. |
 | Quitar el margen de bet365 en el ganador NBA: el método multiplicativo es el más preciso. | [vigged, 725.000 resultados](https://vigged.com/learn/de-vig-methods) | Se mantiene el método multiplicativo. |
 | Con probabilidades estimadas, el Kelly completo sobreapuesta; medio Kelly o menos rinde más. | [Baker y McHale 2013](https://doi.org/10.1287/deca.2013.0271) | `KELLY_FRACTION` pasa a 0,25. |
@@ -323,37 +292,6 @@ En la nube corre el workflow *futbol*:
 El informe también mide **qué dicen las otras casas** («Qué dicen las otras casas»): qué fuente acierta más antes del partido y al cierre (bet365, Betfair, Pinnacle y la media de unas 40 casas), si Betfair acierta menos cuando tiene poco dinero (por tramos de su margen) y la regla con la oferta partida por si Pinnacle y la media también ven ventaja, por si bet365 da la cuota máxima del mercado, por lo que se aleja de la media y por la dispersión entre casas.
 
 Las conclusiones están en [ESTUDIO.md](ESTUDIO.md). Con ellas el fútbol entra en el informe diario: recomendada en cuatro ligas y de prueba en la Serie A y por debajo de 2,50 (ver «Fútbol en el informe diario»). El informe también parte la regla por liga y temporada y por contexto (casa o fuera, cuota, forma, puesto, descanso y momento de la temporada), y mide si el cierre ya incluye cada factor.
-
-## Banco de pruebas y mejoras del modelo
-
-`historico/` guarda seis temporadas de ESPN (2021-22 a 2026-27): resultados, caja de cada jugador y, en
-2021-22, 2022-23, 2025-26 y 2026-27, las líneas de cierre. Se actualiza con el workflow *historico*.
-`python -m nbavalue.research historico` recorre cada temporada día a día como si fuera real (el modelo solo ve
-los partidos anteriores). Las variantes se eligen con 2021-22 a 2024-25 y se comprueban con 2025-26 y 2026-27.
-
-| Variante probada (2021-22 a 2024-25) | Error del margen | Conclusión |
-|---|---|---|
-| Modelo anterior | 10,91 | referencia |
-| Prior de la temporada anterior | 10,91–11,02 | no ayuda |
-| Semivida 25 o 70 días / ridge 4 o 20 | 10,88–11,08 | sin mejora clara |
-| Menos peso a las palizas | 11,01 | empeora |
-| Ajuste por bajas con Game Score (0,3 / 0,2) | 10,81 / 10,79 | ayuda; 0,2 mejor que 0,3 |
-| Modelo de alineaciones (valor de cada jugador por minutos) | 10,74 | ayuda más |
-| **50 % alineaciones + 50 % equipos con bajas** | **10,68** | **el elegido** |
-
-Comprobación en temporadas que no se usaron para elegir (2025-26 y 2026-27, 1.373 partidos): error del margen
-**11,45 → 11,05** (línea de cierre: 10,97) y log-loss del ganador 0,604 → 0,587. Las bajas se simulan con quién
-jugó de verdad (parte «perfecto»), así que en producción la mejora será algo menor.
-
-Lo que **no** cambia: el modelo sigue sin batir al mercado. Mezclado con la probabilidad del mercado, cualquier
-peso del modelo empeora el log-loss (0,5778 solo mercado; 0,5797 con 0,35), y el ROI simulado contra el hándicap
-pasa de −6,8 % a −3,2 %, todavía negativo. Los totales no mejoran con ninguna variante. Por eso `MODEL_WEIGHT`
-debería ser 0–0,1 en mercados de equipo.
-
-En producción (`nbavalue/lineup.py`): el modelo de alineaciones usa la temporada actual y las dos anteriores de
-ESPN; la plantilla de cada equipo son los jugadores de sus últimos 10 partidos, con sus minutos medios
-reducidos según la probabilidad de baja del parte de ESPN; los minutos de los ausentes se reparten entre el
-resto. Solo cambia el margen, no el total.
 
 ## Tests
 

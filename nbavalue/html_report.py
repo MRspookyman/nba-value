@@ -142,7 +142,6 @@ _TEMPLATE = _HEAD + r"""
 <div id="install"></div>
 </main>
 <script id="data" type="application/json">__DATA__</script>
-<script id="cards" type="application/json">__CARDS__</script>
 <script id="planinfo" type="application/json">__PLAN__</script>
 <script id="signals" type="application/json">__SIGNALS__</script>
 <script>__UI__</script>
@@ -304,23 +303,22 @@ render();
 """
 
 _PAGE_COLS = ["id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "cuota", "cuota_otra", "cuota_ref",
-              "cuota_ref_otra", "p", "p_modelo", "p_ref", "p_casa", "p_push", "p_extra", "EV", "ev_mercado",
-              "ev_modelo", "veredicto", "categoria", "en_plan", "stake_plan", "en_explorar", "explorar_tipo",
-              "linea_principal", "fuente", "casa_ref", "ref_fiable", "aviso", "contexto", "link", "nota", "score",
-              "liquidacion", "fixture_id", "market_id", "outcome_id", "game_id", "deporte", "liga", "suma_ref",
-              "suma_casa", "cuotas_de", "nivel", "nivel_motivo", "forma_local", "forma_visitante", "bf_dinero",
-              "bf_venta", "bf_dinero_venta"]
+              "cuota_ref_otra", "p", "p_ref", "p_casa", "p_push", "p_extra", "EV", "ev_mercado", "veredicto",
+              "categoria", "en_plan", "stake_plan", "en_explorar", "explorar_tipo", "linea_principal", "fuente",
+              "casa_ref", "ref_fiable", "aviso", "contexto", "link", "nota", "score", "liquidacion", "fixture_id",
+              "market_id", "outcome_id", "game_id", "deporte", "liga", "suma_ref", "suma_casa", "cuotas_de", "nivel",
+              "nivel_motivo", "forma_local", "forma_visitante", "bf_dinero", "bf_venta", "bf_dinero_venta"]
 
 # Lo que lleva la página en sus datos: todas las cuotas que importan de cada partido, cada una con su veredicto. Del
 # Ganador y de la línea principal de hándicap y de puntos, los dos lados; de las líneas alternativas y los demás
 # mercados de partido completo, solo donde alguien ve valor (una por lado: «Over 220.5» y «Over 222.5» son la misma
-# idea). Los cuartos y mitades no salen: su modelo es más flojo y ninguna de sus cuotas puede ser recomendada.
+# idea). Los cuartos y mitades no salen: Betfair apenas mueve dinero en ellos y ninguna de sus cuotas puede ser
+# recomendada.
 MAX_EXTRA_PER_GAME = 4
-MODEL_MAX_GAP = 0.15  # «solo modelo» a más de 15 puntos del mercado: casi seguro le falta información
 _VORDER = {v: i for i, v in enumerate(VERDICTS)}
-# Veredicto -> categoría de la cuota (recomendada, de prueba, con algo de valor sin validar, solo del modelo, sin valor)
+# Veredicto -> categoría de la cuota (recomendada, de prueba, con algo de valor sin validar, sin valor)
 _CATEGORY = {"ganadora": "recomendada", "explorar": "explorar", "sin_validar": "mercado", "descartada": "mercado",
-             "poca_ventaja": "mercado", "solo_modelo": "modelo", "sin_valor": "sin_valor"}
+             "poca_ventaja": "mercado", "sin_valor": "sin_valor"}
 
 
 def candidates(df: pd.DataFrame, min_odds: float = 1.30, max_odds: float = 5.0) -> pd.DataFrame:
@@ -329,20 +327,18 @@ def candidates(df: pd.DataFrame, min_odds: float = 1.30, max_odds: float = 5.0) 
     - las recomendadas, las del plan y las apuestas de prueba del día (`en_explorar`), siempre;
     - hasta MAX_EXTRA_PER_GAME más por partido (líneas alternativas, puntos de un equipo, props) donde alguien ve
       valor, una por lado, con la cuota entre `min_odds` y `max_odds`.
-    `ev_mercado` y `ev_modelo` son el EV con cada probabilidad (incluida la oferta +20 si aplica) y `categoria` agrupa
+    `ev_mercado` es el EV con la probabilidad de la referencia (incluida la oferta +20 si aplica) y `categoria` agrupa
     los veredictos (recomendada = ganadora, explorar = prueba)."""
-    types = {"categoria": object, "veredicto": object, "ev_mercado": float, "ev_modelo": float, "en_plan": bool,
-             "en_explorar": bool}
+    types = {"categoria": object, "veredicto": object, "ev_mercado": float, "en_plan": bool, "en_explorar": bool}
     if df.empty:
         return df.assign(**{c: pd.Series(dtype=t) for c, t in types.items() if c not in df})
     d = df.copy()
     push = d["p_push"].fillna(0.0) if "p_push" in d else 0.0
     extra = d["p_extra"].fillna(0.0) if "p_extra" in d else 0.0
     if "ev_mercado" not in d:
-        priced = d["fuente"].isin(["modelo+ref", "modelo+casa", "ref"])
+        priced = d["fuente"].eq("ref")
         d["ev_mercado"] = (d["p_ref"] * (1 - push) + extra) * d["cuota"] + push - 1
         d.loc[~priced, "ev_mercado"] = float("nan")
-    d["ev_modelo"] = (d["p_modelo"] + extra) * d["cuota"] + push - 1
     d["veredicto"] = d["veredicto"].fillna("sin_valor") if "veredicto" in d else "sin_valor"
     for col in ("en_plan", "en_explorar"):
         d[col] = d[col].fillna(False).astype(bool) if col in d else False
@@ -351,11 +347,10 @@ def candidates(df: pd.DataFrame, min_odds: float = 1.30, max_odds: float = 5.0) 
     main = main_lines(d)
     d["linea_principal"] = main
     keep = d["veredicto"].eq("ganadora") | d["en_plan"] | d["en_explorar"]
-    near = d["veredicto"].ne("solo_modelo") | ((d["p_modelo"] - d["p_ref"]).abs() <= MODEL_MAX_GAP)
-    pool = d[~main & ~keep & whole & near & d["cuota"].between(min_odds, max_odds)
-             & d["veredicto"].isin(["explorar", "sin_validar", "descartada", "poca_ventaja", "solo_modelo"])].copy()
+    pool = d[~main & ~keep & whole & d["cuota"].between(min_odds, max_odds)
+             & d["veredicto"].isin(["explorar", "sin_validar", "descartada", "poca_ventaja"])].copy()
     pool["_v"] = pool["veredicto"].map(_VORDER)
-    pool["_ev"] = pool["ev_mercado"].where(pool["veredicto"] != "solo_modelo", pool["ev_modelo"])
+    pool["_ev"] = pool["ev_mercado"]
     pool["_lado"] = pool["seleccion"].str.replace(r"[-+]?\d+(\.\d+)?", "", regex=True).str.strip()
     pool = pool.sort_values(["_v", "_ev"], ascending=[True, False]).drop_duplicates(["partido", "mercado", "_lado"])
     pool = pool.groupby("partido", sort=False).head(MAX_EXTRA_PER_GAME)
@@ -375,12 +370,11 @@ def _page(template: str, title: str) -> str:
             .replace("__UI__", _UI_JS.replace("__ICONS__", _json(_ICONS))))
 
 
-def write_html(df: pd.DataFrame, path: Path, meta: str, book: str, cards: list[dict], state: dict,
-               signals: dict | None = None) -> Path:
+def write_html(df: pd.DataFrame, path: Path, meta: str, book: str, state: dict, signals: dict | None = None) -> Path:
     """Página «Qué apostar»: las apuestas que propone la app (`en_plan`, las recomendadas, y `en_explorar`, las de
     prueba) de los partidos que aún no han empezado, por días y horas, con la cuota mínima y el importe con una banca
-    de 100 € (Kelly fraccionado; en las de prueba, el mínimo). Lleva además los datos del informe: las cuotas de `candidates` con su veredicto, las
-    fichas de los partidos (`cards`), las reglas y las horas de las ejecuciones (`state`) y el resumen del registro de
+    de 100 € (Kelly fraccionado; en las de prueba, el mínimo). Lleva además los datos del informe: las cuotas de
+    `candidates` con su veredicto, las reglas y las horas de las ejecuciones (`state`) y el resumen del registro de
     señales (`signals`, de `signals.summary`). `meta` empieza por la fecha y hora del informe."""
     web = candidates(df, max_odds=state.get("max_odds", 5.0)).reindex(columns=_PAGE_COLS)
     data = web.to_json(orient="records", force_ascii=False).replace("</", "<\\/")
@@ -388,7 +382,6 @@ def write_html(df: pd.DataFrame, path: Path, meta: str, book: str, cards: list[d
     html = (_page(_TEMPLATE, "Qué apostar · Valor NBA")
             .replace("__UPDATED__", _escape(stamp[:5] + stamp[10:] if len(stamp) >= 16 else stamp))
             .replace("__BOOK__", _escape(book.split(".")[0]))
-            .replace("__CARDS__", _json(cards))
             .replace("__PLAN__", _json(state))
             .replace("__SIGNALS__", _json(signals or {}))
             .replace("__DATA__", data))

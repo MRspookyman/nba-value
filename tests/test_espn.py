@@ -1,12 +1,11 @@
-"""Backtest con datos sintéticos y un resumen de ESPN con el esquema de la API."""
+"""Lectura de ESPN con un resumen de partido con el esquema de la API."""
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 import pytest
 
-from nbavalue import backtest, espn
+from nbavalue import espn
 
 
 def _summary(home_pts=110, away_pts=104, details="BOS -5.5", spread=-5.5):
@@ -43,48 +42,6 @@ def test_team_logs_use_eastern_date_and_matchup_format():
     import json
     cached = json.loads(json.dumps(espn.parse_summary("401", _summary())))  # como vuelve de la caché
     assert len(espn.team_logs_from_games([cached])) == 2
-
-
-def _season(bias_line=0.0, seed=3):
-    """Temporada sintética: 6 equipos de fuerza conocida; la línea es la verdad + ruido."""
-    rng = np.random.default_rng(seed)
-    strength = {1: 6, 2: 3, 3: 0, 4: -2, 5: -3, 6: -4}
-    games, gid = [], 0
-    for day in range(120):
-        teams = list(rng.permutation(list(strength)))
-        for h, a in zip(teams[::2], teams[1::2]):
-            gid += 1
-            m = strength[h] - strength[a] + 2.5
-            tot = 226 + rng.normal(0, 3)
-            hp = round((tot + m) / 2 + rng.normal(0, 11))
-            ap = round((tot - m) / 2 + rng.normal(0, 11))
-            date = pd.Timestamp("2025-10-22T23:30Z") + pd.Timedelta(days=day)
-            box = {"FGA": 88.0, "FTA": 22.0, "OREB": 10.0, "TOV": 13.0}
-            games.append({"event_id": str(gid), "date_utc": date.isoformat(),
-                          "teams": {"home": {"id": h, "abbr": f"T{h}", "pts": hp},
-                                    "away": {"id": a, "abbr": f"T{a}", "pts": ap}},
-                          "box": {str(h): box, str(a): box}, "spread_home": -(m + rng.normal(0, 1)),
-                          "total": tot + bias_line + rng.normal(0, 1), "ml_home": 1.6, "ml_away": 2.4})
-    return games
-
-
-def test_walk_forward_never_sees_the_future_and_reports():
-    games = _season()
-    logs = espn.team_logs_from_games(games)
-    df = backtest.walk_forward(logs, games)
-    assert len(df) > 200 and df["fecha"].min() > logs["GAME_DATE"].min()
-    md = backtest.report(df, "2025-26", 0.35, 0.03)
-    assert "Peso óptimo del modelo" in md and "Ganador" in md
-
-
-def test_optimal_weight_recovers_known_slope():
-    rng = np.random.default_rng(0)
-    line = pd.Series(rng.normal(225, 8, 4000))
-    model = line + rng.normal(0, 4, 4000)
-    real = line + 0.4 * (model - line) + rng.normal(0, 15, 4000)
-    w = backtest.optimal_weight(model, line, real)
-    lo, hi = w.ci
-    assert lo < 0.4 < hi and w.se < 0.1
 
 
 def test_players_and_export_roundtrip(tmp_path):

@@ -23,7 +23,6 @@ class Config:
     tournament_id: int
     season: str
     monthly_budget: int
-    model_weight: float
     min_ev: float
     max_odds: float
     kelly_fraction: float
@@ -59,7 +58,6 @@ def load_config() -> Config:
         tournament_id=int(env("NBA_TOURNAMENT_ID", "132")),
         season=env("NBA_SEASON") or season_for(date.today()),
         monthly_budget=int(env("MONTHLY_REQUEST_BUDGET", "240")),
-        model_weight=float(env("MODEL_WEIGHT", "0")),
         min_ev=float(env("MIN_EV", "0.03")),
         max_odds=float(env("MAX_ODDS", "5")),
         kelly_fraction=float(env("KELLY_FRACTION", "0.25")),

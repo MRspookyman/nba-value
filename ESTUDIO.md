@@ -18,7 +18,7 @@
 
 | Estrategia | Resultado | Veredicto |
 |---|---|---|
-| Modelo propio contra bet365 | CLV de −2,5 % a −9,5 % en todos los umbrales | ✗ |
+| Modelo propio contra bet365 | CLV de −2,5 % a −9,5 % en todos los umbrales | ✗ (quitado de la app el 13/12) |
 | Kalshi/Polymarket "confirmados" | Sin histórico para probarlo. La regla elige justo los casos en que su ruido cae a tu favor | ✗ (no validado) |
 | Seguir el movimiento de bet365 (*steam*) | El movimiento no continúa hasta el cierre: CLV de −4 % a −13 % | ✗ |
 | Incoherencias en la escalera de líneas alternativas de bet365 | Las escaleras son coherentes: CLV de −0,4 % a −8 % | ✗ |
@@ -45,7 +45,7 @@
 
 - **¿Aguanta con más partidos?** De momento, sí. El 10/12, con 208 partidos (8 nov – 8 dic), media hora antes y con ventaja > 0 % salían 19 apuestas con +8,9 % frente al cierre de Betfair (IC +3,7 % a +15,1 %). Ahora salen 29 con +8,7 % y el intervalo es más estrecho. Las que se suman (unas 10, casi todas de semanas que no se usaron para elegir la regla: 20 oct – 7 nov y 9–12 dic) rondan también el +8 %. Con el umbral del plan (≥ 3 %), el CLV es del +13 % al +17 % entre 7 h y media hora antes.
 - **Cerca del partido hay más apuestas:** de 8–9 entre 12 h y 7 h antes a 29 media hora antes, con un CLV parecido. Con ≥ 3 % y 12 h antes solo hay 2 y su CLV no se distingue de cero.
-- **Peso del modelo:** con un 10 % de modelo en la mezcla, la ventaja casi desaparece: 7 h antes, −1,4 % en 41 apuestas, frente a +13,3 % en 8 sin modelo. Por eso `MODEL_WEIGHT=0`.
+- **Peso del modelo:** con un 10 % de modelo en la mezcla, la ventaja casi desaparece: 7 h antes, −1,4 % en 41 apuestas, frente a +13,3 % en 8 sin modelo. Su log loss era peor que el de bet365 sin margen en el ganador, el hándicap y los puntos (0,638 frente a 0,603 en el ganador). Por eso se quitó de la app el 13/12/2026: la probabilidad es solo la de Betfair sin margen, más la oferta +20.
 - **Cómo nace la ventaja:** en las 19 apuestas de la muestra del 10/12 (media hora antes), Betfair se movió +4,7 puntos entre las 2 h y la media hora previas, y bet365 no se movió. Al cierre, bet365 se movió +5,1 puntos. Es la ventaja clásica de una cuota que se ha quedado atrás ([Kaunitz et al. 2017](https://arxiv.org/abs/1710.02824)).
 
 **Advertencias sobre estos datos:**
@@ -137,7 +137,7 @@ Juntos explican el **0,45 %** de la varianza (R² = 0,0045). Solo la racha de 5+
 - **ir contra los equipos que vienen de 5+ victorias**, como en Camerer (1989). Apostar contra ellos cubre un 55,3 % [50,5–60,2]: el intervalo aún toca el umbral;
 - **los equipos con muchos fichajes desde el partido 16**, candidato débil: son pocos equipos y se han hecho muchas pruebas.
 
-Ninguno entra en el plan. La página los enseña en la ficha de cada partido como contexto, no como señal.
+Ninguno entra en el plan. La página los enseñaba en la ficha de cada partido como contexto, no como señal; la ficha de la NBA se quitó con el modelo el 13/12/2026.
 
 ### Literatura y contexto
 
@@ -402,7 +402,6 @@ Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfai
 | Clave | Valor | Motivo |
 |---|---|---|
 | `REF_BOOKMAKER` | `betfair-ex` | Única referencia con CLV positivo; 2 peticiones por informe |
-| `MODEL_WEIGHT` | `0` | El modelo diluye la señal |
 | `MIN_EV` | `0.03` | Margen frente al ruido de la muestra |
 | `MAX_ODDS` | `5` | La oferta +20 vale más en cuotas de 3,5 a 5 |
 | `KELLY_FRACTION` | `0.5` | Riesgo alto pero acotado (antes era `1.0`) |
@@ -444,7 +443,7 @@ Todo se ejecuta en GitHub Actions hacia las 18:17 y las 23:17 (hora de Madrid en
 
 ### Fuera del plan, salvo que la evidencia cambie
 
-- Apuestas del modelo propio, props, cuartos y puntos de un equipo.
+- Props, cuartos y puntos de un equipo (sin precio de Betfair; la app ya no los valora). El modelo propio que los valoraba se quitó el 13/12/2026.
 - Hándicap, puntos totales y líneas alternativas con importe de Kelly: por ahora solo como prueba con el mínimo, hasta que el registro de señales diga que funcionan.
 - Referencias de Kalshi y Polymarket, y apuestas combinadas.
 - Seguir los movimientos de bet365.

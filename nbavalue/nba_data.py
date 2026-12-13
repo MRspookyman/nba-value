@@ -75,12 +75,6 @@ def player_logs(cfg: Config, refresh: bool = False, season: str | None = None) -
     return _season_logs(cfg, season or cfg.season, refresh)[1]
 
 
-def previous_seasons(season: str, n: int) -> list[str]:
-    """"2026-27", 2 -> ["2024-25", "2025-26"]."""
-    start = int(season[:4])
-    return [f"{y}-{(y + 1) % 100:02d}" for y in range(start - n, start)]
-
-
 def schedule(cfg: Config, refresh: bool = False) -> pd.DataFrame:
     """Calendario: una fila por partido entre dos de los 30 equipos (pretemporada incluida) con hora UTC,
     fecha del este, estado (1 por jugar, 2 en juego, 3 terminado), tricode y apodo de cada equipo."""

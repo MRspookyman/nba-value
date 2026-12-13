@@ -4,12 +4,12 @@ Para cada partido terminado se descarga gratis (/v4/historical-odds) el historia
 y totales del partido con prórroga) y el de Betfair Exchange (ganador). Se compara, `hours` antes del inicio
 (cuando sale el informe diario):
 
-- la precisión (log loss) de bet365 sin margen, Betfair, el modelo y sus mezclas;
+- la precisión (log loss) de bet365 sin margen, de Betfair y de Pinnacle;
 - el EV al cierre de cada regla de apuesta: EV = p_cierre · cuota − 1, con p_cierre la probabilidad sin margen del
   cierre. Es el CLV, mucho menos ruidoso que el beneficio real (Pinnacle; Sackfield 2026).
 
-Limitación: el modelo se ajusta sin las lesiones del día (no hay histórico de partes), así que el modelo real
-está algo mejor informado que el de este backtest.
+Hasta el 13/12/2026 medía también un modelo propio de equipos y su mezcla con bet365: acertaba menos que bet365 en
+todos los mercados y cualquier peso le quitaba ventaja a la regla, así que se quitó (ESTUDIO.md).
 """
 
 from __future__ import annotations
@@ -27,8 +27,7 @@ from .markets import classify
 from .nba_data import match_team
 from .oddspapi import OddsPapi
 from .probability import devig, expected_value
-from .team_model import TeamModel, prepare_games
-from .value import GameContext, _settle_info, team_market_probs
+from .value import GameContext, _settle_info
 
 BOOK = "bet365.es"
 EXCHANGE = "betfair-ex"
@@ -37,6 +36,8 @@ KINDS = ("moneyline", "spread", "total")
 REF_BOOKS = ("pinnacle",)
 # Horas antes del inicio a las que se mide la regla de Betfair en el ganador (ESTUDIO.md, «según la hora de decisión»)
 HOURS = (12, 7, 4, 2, 1, 0.5)
+# Resultados que se miden de cada mercado (los dos lados de la línea)
+OUTCOMES = {"moneyline": ("1", "2"), "spread": ("1", "2"), "total": ("Over", "Under")}
 
 
 def _ts(s: str) -> float:
@@ -103,11 +104,20 @@ def _price_at(hist: list, t: float) -> float | None:
     return last[1] if last else None
 
 
+def played_games(team_logs: pd.DataFrame) -> pd.DataFrame:
+    """Una fila por partido jugado con la fecha y los puntos de local y visitante (el local lleva « vs. » en el
+    MATCHUP de su game log)."""
+    home = team_logs["MATCHUP"].str.contains(" vs. ", regex=False)
+    cols = ["GAME_ID", "GAME_DATE", "TEAM_ID", "PTS"]
+    g = team_logs[home][cols].merge(team_logs[~home][cols], on="GAME_ID", suffixes=("_h", "_a"))
+    return pd.DataFrame({"game_id": g["GAME_ID"], "date": g["GAME_DATE_h"], "home_id": g["TEAM_ID_h"],
+                         "away_id": g["TEAM_ID_a"], "home_pts": g["PTS_h"], "away_pts": g["PTS_a"]})
+
+
 def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, markets: dict[str, dict],
                hours: float) -> pd.DataFrame:
-    """Una fila por selección de bet365 con ambos lados cotizados en la decisión y al cierre."""
-    games = prepare_games(team_logs)
-    models: dict[pd.Timestamp, TeamModel] = {}
+    """Una fila por selección de bet365 con ambos lados cotizados en la decisión y al cierre, y su resultado."""
+    games = played_games(team_logs)
     names = {mid: {str(o["outcomeId"]): o["outcomeName"] for o in m["outcomes"]} for mid, m in markets.items()}
     rows = []
     for path in sorted(hist_dir.glob("*.json")):
@@ -120,16 +130,9 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
         if None in team.values() or cand.empty:
             continue
         g = cand.iloc[0]
-        if g["date"] not in models:
-            try:
-                models[g["date"]] = TeamModel(team_logs, g["date"])
-            except ValueError:  # principio de temporada: muy pocos partidos
-                continue
-        pred = models[g["date"]].predict(g["home_id"], g["away_id"], g["date"])
         home_slot = 1 if g["home_id"] == team[1] else 2
-        ctx = GameContext(fixture_id=f["fixtureId"], start=start, team=team, name={}, home_slot=home_slot, pred=pred,
-                          label="", base_pred=pred, game_id=g["game_id"], date_et=g["date"], injuries={},
-                          injury_adj={})
+        ctx = GameContext(fixture_id=f["fixtureId"], start=start, team=team, name={}, home_slot=home_slot, label="",
+                          game_id=g["game_id"], date_et=g["date"])
         result = {"pts": {int(g["home_id"]): int(g["home_pts"]), int(g["away_id"]): int(g["away_pts"])},
                   "quarters": None, "overtime": None, "players": {}}
         t_dec, t_close = start.timestamp() - hours * 3600, start.timestamp() - 60
@@ -152,13 +155,13 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
             fair_pin_close = devig(pin_close) if None not in pin_close else None
             for k, oid in enumerate(oids):
                 outcome = names[mid].get(oid, oid)
-                model = team_market_probs(spec, outcome, ctx, 1)
-                state = grade(_settle_info(ctx, markets[mid], spec, outcome, None, 1), result)
-                if model is None or state is None or state[0] == VOID or model[1] >= 1:
+                if outcome not in OUTCOMES.get(spec.kind, ()):
+                    continue
+                state = grade(_settle_info(ctx, markets[mid], spec, outcome, 1), result)
+                if state is None or state[0] == VOID:
                     continue
                 row = {"fixture": f["fixtureId"], "kind": spec.kind, "line": spec.line, "outcome": outcome,
-                       "price": dec[k], "p_book": fair_dec[k], "p_close": fair_close[k],
-                       "p_model": model[0] / (1 - model[1]), "won": state[0] == WON,
+                       "price": dec[k], "p_book": fair_dec[k], "p_close": fair_close[k], "won": state[0] == WON,
                        "price_pin": pin_dec[k] if fair_pin else None, "p_pin": fair_pin[k] if fair_pin else None,
                        "p_pin_close": fair_pin_close[k] if fair_pin_close else None}
                 if spec.kind == "moneyline":  # Betfair: 1/cuota a favor del participant1 (sin libro de órdenes)
@@ -198,40 +201,39 @@ def main_lines(rows: pd.DataFrame) -> pd.DataFrame:
     return rows.merge(first, on=["fixture", "kind", "line"]).drop(columns="_d")
 
 
-def accuracy(rows: pd.DataFrame, weights=(0.0, 0.1, 0.2, 0.35, 0.5, 1.0)) -> pd.DataFrame:
-    """Log loss por mercado de cada fuente y de la mezcla w·modelo + (1−w)·bet365 (menor es mejor)."""
+def accuracy(rows: pd.DataFrame) -> pd.DataFrame:
+    """Log loss por mercado de bet365 sin margen en la decisión y al cierre, y de Betfair en el ganador (menor es
+    mejor)."""
     out = []
     for kind, g in main_lines(rows).groupby("kind"):
         rec = {"mercado": kind, "n": len(g), "bet365": log_loss(g["p_book"], g["won"]),
                "bet365 cierre": log_loss(g["p_close"], g["won"])}
         if "p_ex" in g and g["p_ex"].notna().all():
             rec["betfair"] = log_loss(g["p_ex"], g["won"])
-        for w in weights:
-            rec[f"w={w:g}"] = log_loss(w * g["p_model"] + (1 - w) * g["p_book"], g["won"])
         out.append(rec)
     return pd.DataFrame(out).set_index("mercado")
 
 
-def strategies(rows: pd.DataFrame, weights=(0.0, 0.1, 0.2, 0.35, 1.0), min_evs=(0.0, 0.03)) -> pd.DataFrame:
-    """EV al cierre (CLV) de apostar en bet365 cuando la mezcla da EV ≥ umbral. Base = apostar todo."""
+def strategies(rows: pd.DataFrame, min_evs=(0.0, 0.03)) -> pd.DataFrame:
+    """EV al cierre (CLV) de apostar en bet365 cuando la referencia (bet365 sin margen o, en el ganador, Betfair) da
+    EV ≥ umbral. Base = apostar todo."""
     out = []
     for kind, g in rows.groupby("kind"):
         refs = [("bet365", g)]
         if kind == "moneyline" and "p_ex" in g:
             refs.append(("betfair", g[g["p_ex"].notna() & g["p_ex_close"].notna()
                                       & ((g["p_ex"] - g["p_book"]).abs() < 0.12)]))
-        out.append({"mercado": kind, "referencia": "—", "w": math.nan, "EV mín": math.nan, "n": len(g),
+        out.append({"mercado": kind, "referencia": "—", "EV mín": math.nan, "n": len(g),
                     "EV al cierre": float((g["p_close"] * g["price"] - 1).mean()), "ROI": _roi(g)})
         for ref, h in refs:
             p_ref, p_close = (h["p_ex"], h["p_ex_close"]) if ref == "betfair" else (h["p_book"], h["p_close"])
-            for w in weights:
-                ev = expected_value(w * h["p_model"] + (1 - w) * p_ref, 0.0, h["price"])
-                for thr in min_evs:
-                    pick = ev > thr if thr == 0 else ev >= thr
-                    b = h[pick]
-                    if len(b):
-                        out.append({"mercado": kind, "referencia": ref, "w": w, "EV mín": thr, "n": len(b),
-                                    "EV al cierre": float((p_close[pick] * b["price"] - 1).mean()), "ROI": _roi(b)})
+            ev = expected_value(p_ref, 0.0, h["price"])
+            for thr in min_evs:
+                pick = ev > thr if thr == 0 else ev >= thr
+                b = h[pick]
+                if len(b):
+                    out.append({"mercado": kind, "referencia": ref, "EV mín": thr, "n": len(b),
+                                "EV al cierre": float((p_close[pick] * b["price"] - 1).mean()), "ROI": _roi(b)})
     return pd.DataFrame(out)
 
 

@@ -2,6 +2,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from nbavalue import backtest_cuotas as bc
 from nbavalue.oddspapi import OddsPapi
@@ -67,7 +68,7 @@ def _rows(n=40, seed=1):
         for outcome, q, w in (("1", p, won), ("2", 1 - p, not won)):
             price = 1 / q * (1.06 if i % 4 == 0 else 0.97)  # uno de cada cuatro, bet365 paga un 6 % de más
             out.append({"fixture": f"f{i}", "kind": "moneyline", "line": 0.0, "outcome": outcome, "price": price,
-                        "p_book": q, "p_close": q, "p_model": q, "won": w, "p_ex": q, "p_ex_close": q,
+                        "p_book": q, "p_close": q, "won": w, "p_ex": q, "p_ex_close": q,
                         "price_pin": 1 / q, "p_pin": q if i % 8 == 0 else q - 0.05, "p_pin_close": q})
     return pd.DataFrame(out)
 
@@ -106,3 +107,68 @@ def test_hours_report_measures_the_betfair_rule_at_each_decision_time():
     assert "| 0,5 | > 0 % | 0 | 0 |" in text                                       # hora sin historial
     lines = [ln for ln in text.splitlines() if ln.startswith("| ")]
     assert len({ln.count("|") for ln in lines}) == 1                               # todas las filas, 10 columnas
+
+
+def _market(mid, mtype, handicap, outcomes):
+    return {"marketId": mid, "marketName": mtype, "marketType": mtype, "period": "result", "handicap": handicap,
+            "playerProp": False, "outcomes": [{"outcomeId": o, "outcomeName": n} for o, n in outcomes]}
+
+
+MARKETS = {str(m["marketId"]): m for m in [
+    _market(111, "moneyline", 0, [(111, "1"), (112, "2")]),
+    _market(500, "spreads", -5.5, [(500, "1"), (501, "2")]),
+    _market(600, "totals", 225, [(600, "Over"), (601, "Under")]),
+    _market(700, "oddeven", 0, [(700, "Odd"), (701, "Even")]),
+]}
+
+
+def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_the_decision_and_the_close(tmp_path):
+    start = pd.Timestamp("2026-12-02T00:30:00Z").timestamp()
+    early, late = start - 10 * 3600, start - 1800      # antes de la decisión (7 h) y después: solo cuenta al cierre
+
+    def two(a, b, a_close=None, b_close=None):
+        return {"o1": [[early, a, True]] + ([[late, a_close, True]] if a_close else []),
+                "o2": [[early, b, True]] + ([[late, b_close, True]] if b_close else [])}
+
+    def ids(mid, quotes):
+        o1, o2 = (str(o["outcomeId"]) for o in MARKETS[mid]["outcomes"])
+        return {o1: quotes["o1"], o2: quotes["o2"]}
+
+    bet = {"111": ids("111", two(1.45, 3.0, 1.40, 3.2)), "500": ids("500", two(1.9, 1.9)),
+           "600": ids("600", two(1.91, 1.91)), "700": ids("700", two(1.9, 1.9))}
+    pin = {"111": ids("111", two(1.42, 3.1))}
+    fixture = {"fixtureId": "f1", "startTime": "2026-12-02T00:30:00Z", "participant1Name": "Boston Celtics",
+               "participant2Name": "Los Angeles Lakers"}
+    (tmp_path / "f1.json").write_text(json.dumps({"fixture": fixture, "books": {
+        "bet365.es": bet, "pinnacle": pin, "betfair-ex": [[early, 1.40, True], [late, 1.38, True]]}}))
+    other = {**fixture, "fixtureId": "f2", "participant1Name": "Denver Nuggets"}  # sin resultado: fuera
+    (tmp_path / "f2.json").write_text(json.dumps({"fixture": other, "books": {"bet365.es": bet}}))
+    logs = pd.DataFrame([
+        {"GAME_ID": "g1", "GAME_DATE": pd.Timestamp("2026-12-01"), "TEAM_ID": 1, "MATCHUP": "BOS vs. LAL", "PTS": 110},
+        {"GAME_ID": "g1", "GAME_DATE": pd.Timestamp("2026-12-01"), "TEAM_ID": 2, "MATCHUP": "LAL @ BOS", "PTS": 104}])
+    teams = pd.DataFrame([{"team_id": 1, "tri": "BOS", "nick": "Celtics"},
+                          {"team_id": 2, "tri": "LAL", "nick": "Lakers"},
+                          {"team_id": 3, "tri": "DEN", "nick": "Nuggets"}])
+
+    rows = bc.build_rows(tmp_path, logs, teams, MARKETS, 7).set_index(["kind", "outcome"])
+    # Par o impar no se mide; BOS gana 110-104: cubre el -5,5 y el partido se queda en 214 (Under 225)
+    assert sorted(rows.index) == [("moneyline", "1"), ("moneyline", "2"), ("spread", "1"), ("spread", "2"),
+                                  ("total", "Over"), ("total", "Under")]
+    assert rows["won"].to_dict() == {("moneyline", "1"): True, ("moneyline", "2"): False, ("spread", "1"): True,
+                                     ("spread", "2"): False, ("total", "Over"): False, ("total", "Under"): True}
+    win = rows.loc[("moneyline", "1")]
+    assert win["price"] == 1.45 and win["p_book"] == pytest.approx(bc.devig([1.45, 3.0])[0])
+    assert win["p_close"] == pytest.approx(bc.devig([1.40, 3.2])[0])
+    assert win["p_ex"] == pytest.approx(1 / 1.40) and win["p_ex_close"] == pytest.approx(1 / 1.38)
+    assert rows.loc[("moneyline", "2"), "p_ex"] == pytest.approx(1 - 1 / 1.40)
+    assert win["p_pin"] == pytest.approx(bc.devig([1.42, 3.1])[0]) and pd.isna(rows.loc[("total", "Over"), "p_pin"])
+    assert "p_model" not in rows
+
+    acc = bc.accuracy(rows.reset_index())
+    assert list(acc.columns) == ["n", "bet365", "bet365 cierre", "betfair"] and list(acc["n"]) == [2, 2, 2]
+    strat = bc.strategies(rows.reset_index())
+    assert list(strat.columns) == ["mercado", "referencia", "EV mín", "n", "EV al cierre", "ROI"]
+    bf = strat[strat["referencia"] == "betfair"]
+    # Betfair 71,4 % frente a 1,45 de bet365: +3,6 %, por encima de los dos umbrales; el Lakers, no
+    assert list(bf["EV mín"]) == [0.0, 0.03] and list(bf["n"]) == [1, 1]
+    assert bf["ROI"].iloc[0] == pytest.approx(0.45)

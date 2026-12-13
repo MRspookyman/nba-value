@@ -1,4 +1,4 @@
-"""CLI: python -m nbavalue {daily,report,predict,ratings,account,show,backtest,backtest-cuotas}"""
+"""CLI: python -m nbavalue {daily,report,account,show,historico,backtest-cuotas,futbol}"""
 
 from __future__ import annotations
 
@@ -14,20 +14,13 @@ import requests
 
 from . import cloud, futbol, futbol_diario, nba_data, signals
 from .config import Config, load_config
-from .context import TeamContext
 from .html_report import write_app_files, write_html, write_signals
-from .injuries import build_injuries, fetch_injuries
-from .lineup import LINEUP_PREV_SEASONS, LineupModel, Lineups
-from .matchup import MatchupStats
+from .injuries import Injury, build_injuries, fetch_injuries
 from .oddspapi import OddsPapi, OddsPapiError
-from .player_model import PlayerModel
-from .probability import norm_cdf
 from .selection import (BF_MAX_MARGIN, EXPLORE_MIN_EV, FAIR_EV, FOOTBALL_LEAGUES, FOOTBALL_MIN_ODDS, MAX_EXPLORE,
                         MAX_EXPLORE_FUTBOL, Rules, daily_plan, explore_candidates, grade_frame, plan_candidates)
 from .store import Store
-from .team_model import GamePrediction, TeamModel
-from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, build_contexts, check_spread_sign,
-                    evaluate, game_cards)
+from .value import LOCAL_TZ, GameContext, RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate
 
 
 # Horas UTC de las ejecuciones programadas de .github/workflows/daily.yml (la página calcula la próxima). Tras la
@@ -44,83 +37,16 @@ def _now_et() -> pd.Timestamp:
     return pd.Timestamp.now(tz="America/New_York").tz_localize(None)
 
 
-def _models(cfg: Config, refresh: bool):
+def _nba(cfg: Config, refresh: bool):
+    """Calendario y equipos de ESPN, game logs de jugadores (para valorar las bajas) y la fecha de hoy en la costa
+    este."""
     sched = nba_data.schedule(cfg, refresh)
-    teams = nba_data.teams_from_schedule(sched)
-    asof = _now_et()
-    tlogs, plogs = nba_data.team_logs(cfg, refresh), nba_data.player_logs(cfg, refresh)
-    return sched, teams, TeamModel(tlogs, asof), PlayerModel(plogs, asof), tlogs, plogs, asof
+    return sched, nba_data.teams_from_schedule(sched), nba_data.player_logs(cfg, refresh), _now_et()
 
 
-def _lineups(cfg: Config, tlogs: pd.DataFrame, plogs: pd.DataFrame, asof) -> tuple[Lineups | None, str | None]:
-    """Modelo de alineaciones con la temporada actual y las dos anteriores (si ESPN responde)."""
-    try:
-        past = nba_data.previous_seasons(cfg.season, LINEUP_PREV_SEASONS)
-        all_t = pd.concat([nba_data.team_logs(cfg, season=s) for s in past] + [tlogs])
-        all_p = pd.concat([nba_data.player_logs(cfg, season=s) for s in past] + [plogs])
-        return Lineups(LineupModel.from_nba_logs(all_t, all_p, asof), plogs, asof), None
-    except Exception as exc:  # noqa: BLE001 - sin él se sigue con el modelo de equipos
-        return None, f"Sin modelo de alineaciones ({exc}); solo modelo de equipos"
-
-
-def _team_context(cfg: Config, teams: pd.DataFrame, tlogs: pd.DataFrame, plogs: pd.DataFrame,
-                  asof) -> tuple[TeamContext | None, str | None]:
-    """Contexto de la ficha de cada partido. Los fichajes y salidas necesitan la temporada anterior; sin ella, la
-    ficha sale sin ellos."""
-    warning = None
-    try:
-        prev = nba_data.player_logs(cfg, season=nba_data.previous_seasons(cfg.season, 1)[0])
-    except Exception as exc:  # noqa: BLE001 - solo es contexto
-        prev, warning = None, f"Sin la temporada anterior ({exc}): la ficha no enseña fichajes ni salidas"
-    try:
-        return TeamContext(tlogs, plogs, prev, dict(zip(teams["team_id"], teams["tri"])), asof), warning
-    except Exception as exc:  # noqa: BLE001
-        return None, f"Sin contexto de equipos para la ficha ({exc})"
-
-
-def _injuries(store: Store, teams, plogs, pm: PlayerModel, asof) -> tuple[dict, str | None]:
+def _injuries(store: Store, teams, plogs, asof) -> tuple[dict[int, list[Injury]], str | None]:
     raw, warning = fetch_injuries(store)
-    return build_injuries(raw, teams, plogs, pm, asof), warning
-
-
-def cmd_predict(cfg: Config, args) -> None:
-    sched, teams, tm, pm, tlogs, plogs, asof = _models(cfg, args.refresh)
-    store = Store(cfg.data_dir / "nbavalue.sqlite")
-    injuries, inj_warning = _injuries(store, teams, plogs, pm, asof)
-    lineups, lu_warning = _lineups(cfg, tlogs, plogs, asof)
-    for w in (inj_warning, lu_warning):
-        if w:
-            print(f"[aviso] {w}")
-    now = pd.Timestamp.now(tz="UTC")
-    upcoming = sched[(sched["start_utc"] >= now) & (sched["start_utc"] <= now + pd.Timedelta(hours=args.hours))]
-    upcoming = upcoming.sort_values("start_utc")
-    rows = []
-    for g in upcoming.itertuples():
-        try:
-            base = tm.predict(g.home_id, g.away_id, g.date_et)
-        except KeyError:
-            continue
-        p, adj = adjust_for_injuries(base, g.home_id, g.away_id, injuries, lineups)
-        m = p.home_pts - p.away_pts
-        rows.append({
-            "inicio": g.start_utc.tz_convert(LOCAL_TZ).strftime("%d/%m %H:%M"),
-            "partido": f"{g.away_tri} @ {g.home_tri}",
-            "pts_visit": round(p.away_pts, 1), "pts_local": round(p.home_pts, 1),
-            "spread_local": round(-m, 1), "total": round(p.home_pts + p.away_pts, 1),
-            "P_local": f"{norm_cdf(m / p.margin_sd):.1%}",
-            "bajas(pts)": f"{g.away_tri} -{adj[g.away_id]:.1f} / {g.home_tri} -{adj[g.home_id]:.1f}",
-            "b2b": "/".join(t for t, b in ((g.away_tri, tm.is_b2b(g.away_id, g.date_et)),
-                                           (g.home_tri, tm.is_b2b(g.home_id, g.date_et))) if b),
-        })
-    spread = GamePrediction(0.0, 0.0, tm.sd, tm.rho)
-    print(f"Modelo ajustado con {tm.games_used} partidos | ventaja local {tm.home_advantage_pts:.1f} pts | "
-          f"sd margen {spread.margin_sd:.1f} | sd total {spread.total_sd:.1f} | lesiones: ESPN")
-    print(pd.DataFrame(rows).to_string(index=False) if rows else f"No hay partidos en las próximas {args.hours} h")
-
-
-def cmd_ratings(cfg: Config, args) -> None:
-    _, teams, tm, *_ = _models(cfg, args.refresh)
-    print(tm.ratings(teams).round(1).to_string())
+    return build_injuries(raw, teams, plogs, asof), warning
 
 
 def cmd_account(cfg: Config, args) -> None:
@@ -230,15 +156,14 @@ def next_nba_start(sched: pd.DataFrame, now: pd.Timestamp) -> pd.Timestamp | Non
 
 
 def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
-              now: pd.Timestamp) -> tuple[pd.DataFrame, list[dict], str | None, str | None, int]:
-    """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), fichas de los partidos, casa, referencias y número de
-    partidos."""
-    sched, teams, tm, pm, tlogs, plogs, asof = _models(cfg, args.refresh)
+              now: pd.Timestamp) -> tuple[pd.DataFrame, str | None, str | None, int]:
+    """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), casa, referencias y número de partidos."""
+    sched, teams, plogs, asof = _nba(cfg, args.refresh)
     first = next_nba_start(sched, now)
     if first is not None and first - now > NBA_ODDS_WITHIN and not args.refresh_odds:
         print(f"NBA: el primer partido empieza el {first.tz_convert(LOCAL_TZ):%d/%m a las %H:%M}, dentro de más de "
               f"{NBA_ODDS_WITHIN.total_seconds() / 3600:.0f} h; sus cuotas se piden en una revisión más cercana")
-        return pd.DataFrame(), [], None, None, 0
+        return pd.DataFrame(), None, None, 0
     cache_min = 0 if args.refresh_odds else cfg.odds_cache_minutes
     markets = api.markets()
     participants = api.participants()
@@ -256,7 +181,7 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
         print(f"[aviso] {slug} no tiene cuotas NBA ahora mismo")
     if bet_slug is None:
         print("Ninguna casa principal tiene cuotas NBA disponibles en este momento.")
-        return pd.DataFrame(), [], None, None, 0
+        return pd.DataFrame(), None, None, 0
 
     refs: list[tuple[str, list[dict]]] = []
     for wanted in ([] if args.no_ref else [s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()]):
@@ -275,22 +200,19 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
         participants = api.participants(refresh=True)
 
     stats = RunStats()
-    injuries, inj_warning = _injuries(store, teams, plogs, pm, asof)
-    lineups, lu_warning = _lineups(cfg, tlogs, plogs, asof)
-    team_ctx, ctx_warning = _team_context(cfg, teams, tlogs, plogs, asof)
-    stats.warnings += [w for w in (inj_warning, lu_warning, ctx_warning) if w]
-    matchup = MatchupStats(tlogs, asof)
+    injuries, inj_warning = _injuries(store, teams, plogs, asof)
+    if inj_warning:
+        stats.warnings.append(inj_warning)
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
         stats.warnings.append(f"Convención de hándicap invertida detectada ({disagree} vs {agree}); se corrige el signo")
     early = cfg.early_payout_until is not None and pd.Timestamp.now(tz=LOCAL_TZ).date() <= cfg.early_payout_until
-    settings = ValueSettings(cfg.model_weight, cfg.kelly_fraction, cfg.initial_bankroll, sign, early)
-    ctxs = build_contexts(bet, participants, sched, teams, tm, now, args.hours, stats, injuries, lineups)
+    settings = ValueSettings(cfg.kelly_fraction, cfg.initial_bankroll, sign, early)
+    ctxs = build_contexts(bet, participants, sched, teams, now, args.hours, stats, injuries)
     if not ctxs:
         print(_nba_window_note(bet, bet_slug, now, args.hours))
         print(_nba_fixture_sample(bet))
-    df = evaluate(bet, bet_slug, refs, markets, ctxs, pm, matchup, settings, stats)
-    cards = game_cards(ctxs, teams, tm, matchup, team_ctx)
+    df = evaluate(bet, bet_slug, refs, markets, ctxs, settings, stats)
 
     used, limit = api.usage()
     print(f"Casa: {bet_slug} | referencia: {ref_label or '-'} | partidos: {len(ctxs)} | "
@@ -300,8 +222,8 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
     for w in stats.warnings:
         print(f"[aviso] {w}")
     print("Selecciones: " + ", ".join(f"{k}={v}" for k, v in sorted(stats.counts.items())))
-    _print_injuries(cards)
-    return df, cards, bet_slug, ref_label, len(ctxs)
+    _print_injuries(ctxs)
+    return df, bet_slug, ref_label, len(ctxs)
 
 
 def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float) -> pd.DataFrame:
@@ -332,7 +254,7 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
     now = pd.Timestamp.now(tz="UTC")
     until = now + pd.Timedelta(hours=args.hours)  # el alcance: los partidos que empiezan antes
-    df, cards, bet_slug, ref_label, n_games = _nba_odds(cfg, args, api, store, now)
+    df, bet_slug, ref_label, n_games = _nba_odds(cfg, args, api, store, now)
     fut = _football(cfg, api, now, args.hours)
     book = bet_slug or cfg.bet_bookmaker
     if not fut.empty:
@@ -340,7 +262,7 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
         ref_label = ref_label or fut["casa_ref"].iloc[0]
     if df.empty:
         print("Sin cuotas que analizar.")
-        _empty_index(cfg, book, cards, signals_summary, until)
+        _empty_index(cfg, book, signals_summary, until)
         return None
 
     rules = _rules(cfg)
@@ -361,19 +283,16 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     df.to_csv(out, index=False, encoding="utf-8-sig")
     n_fut = fut["partido"].nunique() if not fut.empty else 0
     games = f"{n_games} partidos NBA" + (f" y {n_fut} de fútbol" if n_fut else "")
-    meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {book} frente a {ref_label or 'solo modelo'} "
-            f"| {games} | {len(df)} cuotas analizadas")
-    html = write_html(df, out.with_suffix(".html"), meta, book, cards, _page_state(cfg, min_ev, until), signals_summary)
+    meta = (f"{pd.Timestamp.now(tz=LOCAL_TZ).strftime('%d/%m/%Y %H:%M')} | {book} frente a "
+            f"{ref_label or 'sin referencia'} | {games} | {len(df)} cuotas analizadas")
+    html = write_html(df, out.with_suffix(".html"), meta, book, _page_state(cfg, min_ev, until), signals_summary)
     shutil.copyfile(html, cfg.reports_dir / "index.html")  # última versión, la que se publica en docs/
 
     _print_plan(plan, cfg.initial_bankroll)
     _print_explore(df[df["en_explorar"]], cfg.min_stake)
     view = df if args.all else df[(df["EV"] >= min_ev) & (df["cuota"] <= cfg.max_odds)]
-    # Sin ninguna probabilidad de mercado el EV depende solo del modelo (no ve lesiones ni minutos): se ocultan
-    # salvo que se pidan con --source modelo.
-    sources = args.source or ["modelo+ref", "modelo+casa", "ref"]
     if not args.all:
-        view = view[view["fuente"].isin(sources) & (view["nota"] != "X") & ~view.index.isin(plan.index)]
+        view = view[(view["fuente"] == "ref") & (view["nota"] != "X") & ~view.index.isin(plan.index)]
     view = view.sort_values(["score", "EV"], ascending=False).head(args.top)
     print(f"\nOtras apuestas no descartadas con EV >= {min_ev:.1%} (cuota <= {cfg.max_odds}), por puntuación: "
           f"{len(view)}\n")
@@ -397,7 +316,7 @@ def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -
     run = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/daily.yml"
            if repo else None)
     return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
-            "max_exposure": cfg.max_exposure, "peso_modelo": cfg.model_weight, "min_ev": min_ev, "max_odds": cfg.max_odds,
+            "max_exposure": cfg.max_exposure, "min_ev": min_ev, "max_odds": cfg.max_odds,
             "min_odds": rules.min_odds, "max_gap": rules.max_gap, "explore_min_ev": EXPLORE_MIN_EV,
             "max_explore": MAX_EXPLORE, "max_explore_futbol": MAX_EXPLORE_FUTBOL, "graduar_n": signals.GRADUATE_N,
             "futbol": cfg.football, "futbol_oferta": cfg.football_offer, "futbol_ligas": FOOTBALL_LEAGUES,
@@ -407,11 +326,11 @@ def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -
             "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
 
 
-def _empty_index(cfg: Config, book: str, cards: list[dict], signals_summary: dict | None = None,
+def _empty_index(cfg: Config, book: str, signals_summary: dict | None = None,
                  until: pd.Timestamp | None = None) -> None:
     """Sin cuotas de bet365: la misma página «Qué apostar», sin apuestas."""
     meta = pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")
-    write_html(pd.DataFrame({"stake_plan": []}), cfg.reports_dir / "index.html", meta, book, cards,
+    write_html(pd.DataFrame({"stake_plan": []}), cfg.reports_dir / "index.html", meta, book,
                _page_state(cfg, cfg.min_ev, until), signals_summary)
 
 
@@ -455,19 +374,13 @@ def _print_explore(picks: pd.DataFrame, min_stake: float) -> None:
               f"  Betfair {r.ev_mercado:+.1%}")
 
 
-def _print_injuries(cards: list[dict]) -> None:
-    """Resumen por partido de las bajas que mueven el modelo (impacto > 0)."""
-    print("\nLesiones (ESPN) que ajustan el modelo:")
-    for c in cards:
-        parts = []
-        for t in c["equipos"]:
-            hurt = [b for b in t["bajas"] if b["impacto"] > 0]
-            if hurt:
-                names = ", ".join(f"{b['jugador']} ({b['estado']}, {b['impacto']:.1f})" for b in hurt)
-                parts.append(f"{t['tri']} -{t['ajuste_lesiones']:.1f} pts: {names}")
-        p = c["pred"]
-        moved = f" | total {p['visit_base'] + p['local_base']:.1f} -> {p['total']:.1f}" if parts else ""
-        print(f"  {c['partido']}: " + ("; ".join(parts) if parts else "sin bajas relevantes") + moved)
+def _print_injuries(ctxs: dict[str, GameContext]) -> None:
+    """Bajas del parte de ESPN de cada partido que valen algo (impacto > 0: venían jugando)."""
+    print("\nLesiones (ESPN):")
+    for c in sorted(ctxs.values(), key=lambda c: c.start):
+        hurt = [i for lst in c.injuries.values() for i in lst if i.impact > 0]
+        names = ", ".join(f"{i.player} ({i.status}, {i.impact:.1f})" for i in hurt)
+        print(f"  {c.label}: {names or 'sin bajas relevantes'}")
 
 
 def cmd_show(cfg: Config, args) -> None:
@@ -516,8 +429,8 @@ def cmd_daily(cfg: Config, args) -> None:
         except Exception as exc:  # noqa: BLE001 - la comprobación con Pinnacle es solo para medir
             print(f"[aviso] Pinnacle: {exc}")
     summary = signals.summary(log, rules) if log is not None else {}
-    report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, source=None,
-                                     no_ref=False, refresh_odds=False, refresh=True, no_open=True)
+    report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, no_ref=False,
+                                     refresh_odds=False, refresh=True, no_open=True)
     df = cmd_report(cfg, report_args, signals_summary=summary)
     shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
     write_app_files(site)
@@ -539,11 +452,9 @@ def cmd_daily(cfg: Config, args) -> None:
     print(f"Página lista en {site}/")
 
 
-def cmd_backtest(cfg: Config, args) -> None:
-    """Backtest del modelo de equipos con resultados y líneas de cierre de ESPN (ver nbavalue/backtest.py)."""
-    import os
-
-    from . import backtest, espn
+def cmd_historico(cfg: Config, args) -> None:
+    """Descarga una temporada de ESPN (partidos, cajas de jugadores y líneas de cierre) y la guarda en CSV."""
+    from . import espn
 
     season = args.season or cfg.season
     store = Store(cfg.data_dir / "nbavalue.sqlite")
@@ -551,22 +462,8 @@ def cmd_backtest(cfg: Config, args) -> None:
     games = espn.season_games(store, season)
     with_lines = sum(g["total"] is not None for g in games)
     print(f"{len(games)} partidos con estadísticas, {with_lines} con línea de total")
-    if args.export:
-        espn.export(games, args.export, season)
-        print(f"Exportado a {args.export}")
-        return
-    df = backtest.walk_forward(espn.team_logs_from_games(games), games)
-    if df.empty:
-        sys.exit("No hay partidos suficientes para el backtest.")
-    md = backtest.report(df, season, cfg.model_weight, cfg.min_ev)
-    out = cfg.reports_dir / f"backtest_{season}.md"
-    out.write_text(md, encoding="utf-8")
-    df.to_csv(out.with_suffix(".csv"), index=False, encoding="utf-8-sig")
-    print(md)
-    print(f"\nGuardado en {out} (y el detalle por partido en {out.with_suffix('.csv')})")
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-            fh.write(md + "\n")
+    espn.export(games, args.export, season)
+    print(f"Exportado a {args.export}")
 
 
 def cmd_backtest_odds(cfg: Config, args) -> None:
@@ -590,8 +487,7 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     rows = backtest_cuotas.build_rows(hist, tlogs, teams, markets, args.decision_hours)
     if rows.empty:
         sys.exit("No hay partidos con historial de cuotas para el backtest")
-    print(f"\nPrecisión {args.decision_hours:g} h antes del inicio, línea principal (log loss, menor es mejor). "
-          f"w = peso del modelo en la mezcla con bet365 sin margen:")
+    print(f"\nPrecisión {args.decision_hours:g} h antes del inicio, línea principal (log loss, menor es mejor):")
     print(backtest_cuotas.accuracy(rows).round(4).to_string())
     print("\nEV al cierre (CLV) de apostar en bet365 cuando la probabilidad da EV ≥ umbral. "
           "Fila '—' = apostar todo (lo que cuesta el margen):")
@@ -635,19 +531,10 @@ def main() -> None:
     rep.add_argument("--min-ev", type=float, default=None, help="EV mínimo, p. ej. 0.05")
     rep.add_argument("--top", type=int, default=40)
     rep.add_argument("--all", action="store_true", help="Muestra todas las selecciones, también sin valor")
-    rep.add_argument("--source", nargs="+", choices=["modelo+ref", "modelo+casa", "modelo", "ref"],
-                     help="Filtra por origen de la probabilidad")
     rep.add_argument("--no-ref", action="store_true", help="No pide la casa de referencia (ahorra 1 petición)")
     rep.add_argument("--refresh-odds", action="store_true", help="Ignora la caché de cuotas")
     rep.add_argument("--refresh", action="store_true", help="Vuelve a descargar estadísticas NBA")
     rep.add_argument("--no-open", action="store_true", help="No abre el informe HTML en el navegador")
-
-    pre = sub.add_parser("predict", help="Predicciones del modelo para los próximos partidos (sin cuotas)")
-    pre.add_argument("--hours", type=float, default=None)
-    pre.add_argument("--refresh", action="store_true")
-
-    rat = sub.add_parser("ratings", help="Ratings ataque/defensa/ritmo ajustados por rival")
-    rat.add_argument("--refresh", action="store_true")
 
     acc = sub.add_parser("account", help="Cuota usada y casas disponibles en OddsPapi (no consume peticiones)")
     acc.add_argument("--detalle", action="store_true",
@@ -656,9 +543,11 @@ def main() -> None:
 
     sub.add_parser("daily", help="Ejecución diaria (GitHub Actions): informe, registro y resultados en docs/")
 
-    bt = sub.add_parser("backtest", help="Backtest del modelo con resultados y líneas de cierre de ESPN")
-    bt.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
-    bt.add_argument("--export", help="Solo descarga y guarda la temporada en CSV en esta carpeta")
+    # «backtest» es el nombre antiguo, el que usa .github/workflows/historico.yml
+    hi = sub.add_parser("historico", aliases=["backtest"],
+                        help="Descarga una temporada de ESPN (partidos, jugadores y líneas de cierre) en CSV")
+    hi.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
+    hi.add_argument("--export", default="historico", help="Carpeta de destino (por defecto historico)")
 
     bo = sub.add_parser("backtest-cuotas",
                         help="Backtest con cuotas históricas de bet365, Betfair y Pinnacle: precisión y EV al cierre "
@@ -682,9 +571,9 @@ def main() -> None:
     if getattr(args, "hours", None) is None:
         args.hours = cfg.hours_ahead
     try:
-        {"report": cmd_report, "predict": cmd_predict, "ratings": cmd_ratings, "account": cmd_account,
-         "show": cmd_show, "daily": cmd_daily,
-         "backtest": cmd_backtest, "backtest-cuotas": cmd_backtest_odds, "futbol": cmd_futbol}[args.cmd](cfg, args)
+        {"report": cmd_report, "account": cmd_account, "show": cmd_show, "daily": cmd_daily,
+         "historico": cmd_historico, "backtest": cmd_historico, "backtest-cuotas": cmd_backtest_odds,
+         "futbol": cmd_futbol}[args.cmd](cfg, args)
     except OddsPapiError as exc:
         sys.exit(f"Error OddsPapi: {exc}")
 
