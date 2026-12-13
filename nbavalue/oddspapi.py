@@ -163,9 +163,11 @@ class OddsPapi:
         return [f for f in (data or []) if isinstance(f, dict)]
 
     def finished_fixtures(self, tournament_id: int, since: pd.Timestamp) -> list[dict]:
-        """Partidos terminados de la liga desde `since` (1 petición; caché 12 h)."""
+        """Partidos terminados de la liga desde `since` (1 petición; caché 24 h). `since` cambia cada día, así que se
+        pide una vez al día, en la primera revisión (la de las 10:17 o las 17:17 UTC, con los partidos de la noche ya
+        terminados): con 12 h, los fines de semana la de las 22:17 la volvía a pedir."""
         key = f"oddspapi:finished:{tournament_id}:{since:%Y-%m-%d}"
-        data = self.store.cache_get(key, 12 * 3600)
+        data = self.store.cache_get(key, 24 * 3600)
         if data is None:
             data = self._get("fixtures", tournamentId=tournament_id, statusId=2,
                              **{"from": since.strftime("%Y-%m-%dT%H:%M:%SZ")}) or []

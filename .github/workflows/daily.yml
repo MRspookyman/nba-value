@@ -6,10 +6,13 @@ name: daily
 on:
   schedule:
     # Horas en UTC: 18:17 y 23:17 en Madrid en invierno (CET); con el horario de verano (CEST), 19:17 y 0:17.
+    # Los sábados y domingos también a las 10:17 (11:17 en Madrid): el fútbol juega desde mediodía y así sus cuotas
+    # son del mismo día; la NBA no se pide si su primer partido empieza dentro de más de 8 h (NBA_ODDS_WITHIN).
     # En el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones
     # programadas. Si cambias las horas, cambia también RUN_TIMES_UTC en nbavalue/__main__.py (la página las usa).
     - cron: "17 17 * * *"
     - cron: "17 22 * * *"
+    - cron: "17 10 * * 0,6"
   workflow_dispatch:
 permissions:
   contents: write
@@ -53,8 +56,9 @@ jobs:
           MONTHLY_REQUEST_BUDGET: "240"
           # Fútbol (1X2 de las cinco grandes ligas): recomendada en cuatro ligas y de prueba en la Serie A, por debajo
           # de 2,50 o con poco dinero en Betfair (selection.football_rule). Unas 3 peticiones los días con partidos,
-          # siempre que quede reserva para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago
-          # anticipado (dos goles de ventaja): sin la oferta, el estudio no encontró ventaja.
+          # siempre que quede reserva para la NBA, y 2 o 3 más si se renuevan antes de los partidos de la tarde
+          # (futbol_diario.refresh). FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago anticipado (dos
+          # goles de ventaja): sin la oferta, el estudio no encontró ventaja.
           FUTBOL: "1"
           FUTBOL_PAGO_ANTICIPADO: "1"
           PYTHONIOENCODING: utf-8

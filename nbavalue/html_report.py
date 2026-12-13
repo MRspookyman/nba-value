@@ -240,14 +240,18 @@ function howToWin(r) {
     default: return '';
   }
 }
-// Próxima ejecución programada (planInfo.revisiones_utc, las del workflow), en tu hora local
+// Próxima ejecución programada (planInfo.revisiones_utc, las del workflow: «HH:MM» o «HH:MM 0,6» con los días de la
+// semana del cron, 0 = domingo), en tu hora local
 function nextRun() {
   const now = new Date();
   let best = null;
   for (const t of planInfo.revisiones_utc || []) {
-    const [h, m] = t.split(':').map(Number);
+    const [hm, days] = t.split(' ');
+    const [h, m] = hm.split(':').map(Number);
+    const only = days ? days.split(',').map(Number) : null;
     for (const d of [0, 1]) {
       const x = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + d, h, m));
+      if (only && !only.includes(x.getUTCDay())) continue;
       if (x > now && (!best || x < best)) best = x;
     }
   }

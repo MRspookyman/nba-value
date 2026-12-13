@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import pandas as pd
 
-from nbavalue.__main__ import _nba_fixture_sample, _nba_window_note
+from nbavalue.__main__ import (
+    NBA_ODDS_WITHIN,
+    _nba_fixture_sample,
+    _nba_window_note,
+    next_nba_start,
+)
 from nbavalue.value import LOCAL_TZ
 
 NOW = pd.Timestamp("2026-12-12T00:33:00Z")
@@ -67,7 +72,8 @@ class FakeApi:
 
 def _cfg():
     from types import SimpleNamespace
-    return SimpleNamespace(tournament_id=132, bet_bookmaker="bet365.es", bet_bookmaker_fallback="bet365")
+    return SimpleNamespace(tournament_id=132, bet_bookmaker="bet365.es", bet_bookmaker_fallback="bet365",
+                           odds_cache_minutes=15)
 
 
 def test_espn_games_missing_from_oddspapi_are_found_by_teams():
@@ -112,3 +118,39 @@ def test_only_nba_tournaments_with_games_are_kept(tmp_path):
     assert [t["tournamentId"] for t in api.nba_tournaments()] == [132, 5001]
     assert [t["tournamentId"] for t in api.nba_tournaments()] == [132, 5001]
     assert calls == [("tournaments", {"sportId": 11})]               # la segunda vez, de la caché
+
+
+# ---------------------------------------------------------------- la NBA espera a una revisión más cercana
+def test_next_nba_start_is_the_first_game_still_to_play():
+    sched = SCHED.assign(status=[3, 1])                                   # el primero ya terminó
+    assert next_nba_start(sched, NOW) == pd.Timestamp("2026-12-13T01:00:00Z")
+    assert next_nba_start(SCHED, NOW) == pd.Timestamp("2026-12-12T01:00:00Z")
+    assert next_nba_start(SCHED, pd.Timestamp("2026-12-14T00:00:00Z")) is None   # sin calendario: no se sabe
+
+
+def test_no_nba_odds_when_the_first_game_is_more_than_8_hours_away(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    import pytest
+
+    import nbavalue.__main__ as main
+
+    sched = SCHED.assign(start_utc=pd.to_datetime(["2026-12-13T18:00:00Z", "2026-12-14T00:30:00Z"], utc=True))
+    monkeypatch.setattr(main, "_models", lambda cfg, refresh: (sched, TEAMS, None, None, None, None, None))
+
+    class NoApi:
+        def __getattr__(self, name):
+            raise AssertionError(f"OddsPapi.{name}")
+
+    args = SimpleNamespace(refresh=False, refresh_odds=False)
+    morning = pd.Timestamp("2026-12-13T09:59:00Z")                      # el primero, dentro de 8 h 1 min
+    df, *rest = main._nba_odds(_cfg(), args, NoApi(), None, morning)
+    assert df.empty and rest == [[], None, None, 0]                     # ni una petición
+    first = sched["start_utc"].iloc[0].tz_convert(LOCAL_TZ)              # en la hora del sistema (Madrid en la nube)
+    assert f"NBA: el primer partido empieza el {first:%d/%m a las %H:%M}, dentro de más de 8 h" in capsys.readouterr().out
+    assert sched["start_utc"].iloc[0] - morning > NBA_ODDS_WITHIN
+
+    with pytest.raises(AssertionError, match="OddsPapi.markets"):       # dentro de 8 h: se piden
+        main._nba_odds(_cfg(), args, NoApi(), None, morning + pd.Timedelta(minutes=2))
+    with pytest.raises(AssertionError, match="OddsPapi.markets"):       # a mano con --refresh-odds, siempre
+        main._nba_odds(_cfg(), SimpleNamespace(refresh=False, refresh_odds=True), NoApi(), None, morning)

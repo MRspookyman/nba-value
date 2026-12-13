@@ -13,7 +13,7 @@ from nbavalue.bets import grade
 from nbavalue.html_report import candidates
 from nbavalue.selection import Rules, explore_candidates, grade_frame, signal_type
 from nbavalue.store import Store
-from nbavalue.value import pick_id
+from nbavalue.value import LOCAL_TZ, pick_id
 
 NOW = pd.Timestamp("2026-12-11T17:20:00Z")
 RULES = Rules(min_ev=0.03, max_odds=5.0, kelly_fraction=0.5, min_stake=0.10, max_picks=10, max_exposure=1.0)
@@ -149,6 +149,85 @@ def test_refresh_leaves_the_nba_its_requests(tmp_path):
     fd.refresh(api, tmp_path / fd.FILE, NOW, 36, BET, REF, log=lambda _: None, get=down)
     assert [c[1] for c in api.calls] == [BET, REF, REF]                   # 5 ligas: Betfair en dos tandas
     assert [len(c[0]) for c in api.calls] == [5, 3, 2]
+
+
+SATURDAY = pd.Timestamp("2026-12-12T10:20:00Z")    # la revisión de la mañana del fin de semana
+MORNING = f"{SATURDAY.tz_convert(LOCAL_TZ):%H:%M}"   # en la hora del sistema (Madrid en la nube)
+
+
+def at(ts: pd.Timestamp, state: str = "pre") -> dict:
+    return {"date": ts.strftime("%Y-%m-%dT%H:%MZ"), "status": {"type": {"state": state}}}
+
+
+def _weekend(used: int):
+    """Sábado: Premier a las 12:30 y a las 20:00, LaLiga a las 20:00 y Bundesliga el domingo a las 14:30 (UTC)."""
+    starts = {"p1": (17, "2026-12-12T12:30:00Z"), "p2": (17, "2026-12-12T20:00:00Z"),
+              "l1": (8, "2026-12-12T20:00:00Z"), "b1": (35, "2026-12-13T14:30:00Z")}
+    get = espn({"eng.1": [at(pd.Timestamp(starts[k][1])) for k in ("p1", "p2")],
+                "esp.1": [at(pd.Timestamp(starts["l1"][1]))], "ger.1": [at(pd.Timestamp(starts["b1"][1]))],
+                "ita.1": [], "fra.1": []})
+    api = FakeApi(used=used, book=[fixture(k, t, st, (2.6, 3.4, 2.9)) for k, (t, st) in starts.items()],
+                  exch=[fixture(k, t, st, ref=(2.5, 3.5, 3.1)) for k, (t, st) in starts.items()])
+    return get, api
+
+
+def test_odds_are_renewed_before_the_evening_games_only_for_the_leagues_that_play(tmp_path):
+    path, msgs = tmp_path / fd.FILE, []
+    get, api = _weekend(used=60)
+    fd.refresh(api, path, SATURDAY, 36, BET, REF, log=msgs.append, get=get)
+    assert api.calls == [((17, 8, 35), BET), ((17, 8, 35), REF)]          # primera toma del día: 3 ligas, 2 peticiones
+
+    api.calls.clear()
+    noon = SATURDAY + pd.Timedelta(hours=5)                               # menos de 6 h: se reutilizan
+    assert fd.refresh(api, path, noon, 36, BET, REF, log=msgs.append, get=get)["generado"] == "2026-12-12T10:20:00Z"
+    assert api.calls == [] and msgs[-1] == f"Fútbol: se usan las cuotas pedidas hoy a las {MORNING}"
+
+    evening = SATURDAY + pd.Timedelta(hours=7)                            # 17:20: Premier y LaLiga juegan a las 20:00
+    snap = fd.refresh(api, path, evening, 36, BET, REF, log=msgs.append, get=get)
+    assert api.calls == [((17, 8), BET), ((17, 8), REF)]                  # solo las que juegan en 6 h
+    assert msgs[-1].startswith("Fútbol: renovadas las cuotas 1X2 de 2 partidos, de bet365.es y betfair-ex "
+                               "(Premier League, LaLiga)")
+    seen = {f["fixture_id"]: f["visto"] for f in snap["partidos"]}
+    assert seen == {"p1": "2026-12-12T10:20:00Z", "p2": "2026-12-12T17:20:00Z", "l1": "2026-12-12T17:20:00Z",
+                    "b1": "2026-12-12T10:20:00Z"}                         # p1 ya empezó; b1 juega mañana
+    df = fd.rows(snap, evening, 36, True, 10, 0.5).drop_duplicates("fixture_id").set_index("fixture_id")
+    assert df["cuotas_de"].to_dict() == {"p2": "2026-12-12T17:20:00Z", "l1": "2026-12-12T17:20:00Z",
+                                         "b1": "2026-12-12T10:20:00Z"}  # la de la mañana sigue, con su hora
+
+    api.calls.clear()
+    fd.refresh(api, path, evening + pd.Timedelta(hours=5), 36, BET, REF, log=msgs.append, get=get)
+    assert api.calls == []                                                # a las 22:20, de hace 5 h: se reutilizan
+
+
+def test_renewing_leaves_room_for_the_first_odds_of_the_coming_days(tmp_path):
+    assert fd.football_reserve(SATURDAY) == fd.FUTBOL_PER_DAY * 19          # del 13 al 31
+    assert fd.football_reserve(pd.Timestamp("2026-12-31T17:00:00Z")) == 0
+    nba = fd.nba_reserve(SATURDAY)
+    first = 240 - nba - 2                                                 # la primera toma cabe justo
+    path, msgs = tmp_path / fd.FILE, []
+    get, api = _weekend(used=first)
+    fd.refresh(api, path, SATURDAY, 36, BET, REF, log=msgs.append, get=get)
+    assert len(api.calls) == 2
+    api.calls.clear()
+    fd.refresh(api, path, SATURDAY + pd.Timedelta(hours=7), 36, BET, REF, log=msgs.append, get=get)
+    assert api.calls == []                                                # renovar quitaría la del fútbol de otro día
+    assert msgs[-1] == (f"Fútbol: se usan las cuotas pedidas hoy a las {MORNING}; renovarlas gastaría 2. Van {first + 2} "
+                        f"peticiones de 240 este mes y hay que guardar unas {nba} para la NBA y "
+                        f"{fd.football_reserve(SATURDAY)} para la primera toma del fútbol de los días que quedan")
+
+
+def test_no_renewal_without_games_soon_or_without_espn(tmp_path):
+    path = tmp_path / fd.FILE
+    get, api = _weekend(used=60)
+    fd.refresh(api, path, SATURDAY, 36, BET, REF, log=lambda _: None, get=get)
+    api.calls.clear()
+    msgs: list[str] = []
+    late = pd.Timestamp("2026-12-12T21:00:00Z")                           # todo lo de hoy empezado; lo siguiente, mañana
+    fd.refresh(api, path, late, 36, BET, REF, log=msgs.append, get=get)
+    assert api.calls == [] and msgs[-1] == (f"Fútbol: se usan las cuotas pedidas hoy a las {MORNING}; ningún partido "
+                                            "de las cinco grandes ligas en las próximas 6 h; no se piden cuotas")
+    fd.refresh(api, path, SATURDAY + pd.Timedelta(hours=7), 36, BET, REF, log=lambda _: None, get=espn({}))
+    assert api.calls == []                                                # ESPN caído: renovar sería a ciegas
 
 
 def _snap(*fixtures, generado=NOW) -> dict:

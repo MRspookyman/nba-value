@@ -19,14 +19,14 @@ GitHub Pages publica `docs/` en **https://mrspookyman.github.io/nba-value/**, pa
 
 ## Ejecución diaria en la nube
 
-El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:17 y 22:17 UTC** (18:17 y 23:17 en Madrid en invierno; 19:17 y 0:17 con el horario de verano) y cuando lo lanzas a mano desde *Actions*. Va en el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones programadas (el 10/12 se saltó las dos). En cada ejecución:
+El workflow `.github/workflows/daily.yml` lanza `python -m nbavalue daily` a las **17:17 y 22:17 UTC** (18:17 y 23:17 en Madrid en invierno; 19:17 y 0:17 con el horario de verano), los sábados y domingos también a las **10:17 UTC** (11:17 en Madrid), y cuando lo lanzas a mano desde *Actions*. Va en el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones programadas. Del 10 al 12/12 GitHub no lanzó ninguna programada; si vuelve a pasar, la ejecución a mano (enlace «Actualizar ahora» de la página o *Actions → daily → Run workflow*) hace lo mismo. En cada ejecución:
 
 1. actualiza `resultados.json` (resultados y cuotas de cierre de los últimos 21 días, también los goles del fútbol; ver abajo) y, con esas cuotas de cierre, el CLV de las señales de los partidos ya jugados (`senales.json`, ver «Registro de señales»);
-2. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair (las del fútbol, una vez al día: ver «Fútbol en el informe diario»), y genera el informe con el plan del día y las apuestas de prueba;
+2. descarga estadísticas y lesiones de ESPN y las cuotas de bet365 y Betfair (las de la NBA, si su primer partido empieza en las próximas 8 h; las del fútbol, la primera vez del día y a veces otra antes de los partidos de la tarde: ver «Fútbol en el informe diario»), y genera el informe con el plan del día y las apuestas de prueba;
 3. escribe en `docs/` la página del día (`index.html`) y apunta en `senales.json` las señales de hoy y las apuestas de la banca de la app (los datos de la página salen ya con ellas);
 4. sube `docs/` al repositorio con el usuario `github-actions[bot]`; GitHub Pages lo publica en un par de minutos.
 
-- **Por qué dos horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:17 los partidos de esa noche empiezan en 1,5–5,5 h.
+- **Por qué esas horas:** la ventaja de Betfair sobre bet365 aparece sobre todo en las últimas horas antes del inicio (ver [ESTUDIO.md](ESTUDIO.md)). A las 23:17 los partidos de la NBA de esa noche empiezan en 1,5–5,5 h. La de las 11:17 de los fines de semana es para el fútbol, que juega desde mediodía: sus cuotas son del mismo día, y no del anterior. La NBA no gasta en ella salvo si tiene partido de tarde (primer partido en menos de 8 h, `NBA_ODDS_WITHIN`).
 - **Ajustes:** los parámetros del plan (`MIN_EV`, `KELLY_FRACTION`, `INITIAL_BANKROLL`, `EARLY_PAYOUT_UNTIL`…) están en el bloque `env` del workflow; cámbialos ahí.
 - **Caché:** `data/` (estadísticas ESPN, catálogos y cuotas de OddsPapi) se guarda entre ejecuciones con `actions/cache`; nunca se sube al repositorio.
 - **Si falla:** GitHub te avisa por correo y el detalle está en la pestaña *Actions*. Sin el secreto `ODDSPAPI_KEY` la ejecución se para con un error que lo indica. Si ESPN u OddsPapi fallan al pedir resultados o cuotas de cierre, se conserva el `resultados.json` anterior y se reintenta en la siguiente ejecución.
@@ -181,12 +181,14 @@ bet365.es paga la apuesta sencilla pre-partido al **ganador** si el equipo llega
 `report` usa `/v4/odds-by-tournaments`, que devuelve **todos los partidos NBA con todos sus mercados en una sola petición por casa**:
 
 - Cada informe gasta **2 peticiones**: bet365 y Betfair. Cada referencia extra de `REF_BOOKMAKER` suma una; con `--no-ref` se queda en 1.
-- Las cuotas de cierre de `resultados.json` gastan **1 petición al día** (`/v4/fixtures`, lista de partidos terminados); el historial de cada partido (`/v4/historical-odds`) es gratis, aunque tarda 5 s por partido.
+- Las cuotas de cierre de `resultados.json` gastan **1 petición al día** (`/v4/fixtures`, lista de partidos terminados, en la primera ejecución del día); el historial de cada partido (`/v4/historical-odds`) es gratis, aunque tarda 5 s por partido.
+- **NBA lejos:** si el primer partido de la NBA empieza dentro de más de 8 h (`NBA_ODDS_WITHIN`, según el calendario de ESPN), el informe no pide sus cuotas: la revisión de las 10:17 de los fines de semana y los días sin partidos no gastan nada de la NBA.
 - El catálogo de mercados y el de equipos se cachean (7 y 30 días).
 - **Copa NBA:** la fase final (cuartos, semifinales y final, en diciembre) no viene en el torneo de la liga regular (`NBA_TOURNAMENT_ID=132`). Si ESPN tiene partidos que empiezan en las próximas 12 h y OddsPapi no los trae, el informe lo dice en el registro, busca los otros torneos NBA con partidos (`/v4/tournaments`, 1 petición, caché de 3 días) y pide también sus cuotas (1 petición más por casa). El resto del año no gasta nada.
 - Repetir el informe en menos de `ODDS_CACHE_MINUTES` minutos no gasta nada.
 - Con las dos ejecuciones diarias de la nube, la NBA gasta unas 150–170 peticiones al mes, por debajo de las 240 de `MONTHLY_REQUEST_BUDGET`.
-- **Fútbol** (`FUTBOL=1`): 1 petición de bet365 y 1 de Betfair por cada 3 ligas (3 con las cinco), como mucho una vez al día y solo si ESPN dice que alguna liga juega en las próximas `HOURS_AHEAD` horas. Antes de pedirlas deja una reserva de 6 peticiones por cada día que queda del mes para la NBA: si no llega, ese día no hay fútbol. Así se queda en unas 50 al mes. Los goles (ESPN) y el cierre (`/v4/historical-odds`) son gratis.
+- **Fútbol** (`FUTBOL=1`): 1 petición de bet365 y 1 de Betfair por cada 3 ligas (3 con las cinco), la primera vez de cada día en que ESPN dice que alguna liga juega en las próximas `HOURS_AHEAD` horas. Antes de pedirlas deja una reserva de 6 peticiones por cada día que queda del mes para la NBA: si no llega, ese día no hay fútbol. Así se queda en unas 50 al mes. Los goles (ESPN) y el cierre (`/v4/historical-odds`) son gratis.
+- **Fútbol, renovación:** si las cuotas de hoy tienen 6 h o más y alguna liga juega en las próximas 6 h, se vuelven a pedir las de esas ligas (2 o 3 peticiones): los fines de semana, las de las 11:17 se renuevan a las 18:17 para los partidos de la tarde. Solo si, además de la reserva de la NBA, quedan 2 peticiones por cada día que falta del mes para la primera toma del fútbol: renovar nunca deja otro día sin cuotas. A principios de mes casi nunca cabe; con lo que sobra de las reservas, hacia la segunda quincena sí.
 - `MONTHLY_REQUEST_BUDGET` corta las llamadas antes de llegar al límite. El consumo real se lee de `/v4/account`, que es gratuito.
 
 ## Cómo se calcula el valor
@@ -290,7 +292,7 @@ Qué dice la literatura y cómo se aplica:
 
 Con `FUTBOL=1` (activado en el workflow), el informe añade el resultado final (1X2) de la Premier League, LaLiga, la Serie A, la Bundesliga y la Ligue 1 (`nbavalue/futbol_diario.py`):
 
-- **Cuotas:** las de bet365.es y Betfair Exchange, como mucho una vez al día y solo de las ligas que juegan en las próximas `HOURS_AHEAD` horas según ESPN. Se guardan en `docs/futbol.json`, un partido por línea, y la segunda ejecución del día reutiliza esas cuotas. Si tienen más de 3 h, cada apuesta dice de cuándo son: antes de apostar, comprueba que bet365 sigue pagando la cuota mínima.
+- **Cuotas:** las de bet365.es y Betfair Exchange de las ligas que juegan en las próximas `HOURS_AHEAD` horas según ESPN, la primera vez de cada día (los fines de semana, a las 11:17, antes de los partidos de mediodía). Se guardan en `docs/futbol.json`, un partido por línea, con la hora de las de cada partido. Las ejecuciones siguientes del día las reutilizan, salvo la renovación: si tienen 6 h o más y una liga juega en las próximas 6 h, se piden otra vez las de esa liga, si caben en el presupuesto (ver «Presupuesto de peticiones»). Si tienen más de 3 h, cada apuesta dice de cuándo son: antes de apostar, comprueba que bet365 sigue pagando la cuota mínima.
 - **Ventaja:** la lógica de las ganadoras con los tres resultados. Betfair sin margen (1, X y 2) frente a la cuota de bet365, más el **pago anticipado** de bet365: si tu equipo se pone dos goles por delante, la apuesta se paga como ganada aunque luego no gane. Esa probabilidad sale del estudio: entre un 1,2 % y un 2,2 % según la probabilidad de ganar.
 - **Nivel** (`selection.football_rule`), con al menos `MIN_EV` y los filtros de seguridad (cuota entre 1,30 y `MAX_ODDS`; Betfair y bet365 sin margen a menos de 12 puntos):
   - **Recomendada** en la Premier League, LaLiga, la Bundesliga y la Ligue 1 con cuota de 2,50 o más. En el backtest la regla con la oferta gana al cierre en las cuatro con las dos referencias (Betfair 2024-26 y Pinnacle 2019-26), con el intervalo del 95 % por encima de 0;
@@ -300,7 +302,7 @@ Con `FUTBOL=1` (activado en el workflow), el informe añade el resultado final (
 - **Contexto:** jugar en casa o fuera, la forma, el puesto en la tabla y el momento de la temporada no cambian el nivel. En el estudio ya están en la cuota de cierre y la regla gana igual en todos los grupos. La ficha enseña la forma de ESPN como contexto.
 - **La oferta:** sin el pago anticipado el estudio no ve ventaja (CLV −4 %), así que toda la ventaja es la oferta. Apuesta solo si el partido muestra «Pago anticipado» en bet365.es. Si bet365 la quita o no te la ofrece, pon `FUTBOL_PAGO_ANTICIPADO=0` (deja de sumarla y, con ella, desaparecen casi todas las pruebas) o `FUTBOL=0`.
 - **Resultados y cierre:** cuando el partido termina, `resultados.json` guarda los goles y la ventaja máxima de cada equipo (de ESPN) y la cuota de cierre de bet365 de los tres resultados. Con eso la página liquida la apuesta y calcula el CLV, y el registro de señales mide el tipo «Fútbol».
-- **Peticiones:** unas 3 los días con partidos y unas 50 al mes, con una reserva fija para la NBA (ver «Presupuesto de peticiones»).
+- **Peticiones:** unas 3 los días con partidos y unas 50 al mes, con una reserva fija para la NBA; la renovación, 2 o 3 más cuando cabe (ver «Presupuesto de peticiones»).
 
 ## Estudio de fútbol
 

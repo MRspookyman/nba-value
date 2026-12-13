@@ -30,8 +30,13 @@ from .value import (LOCAL_TZ, RunStats, ValueSettings, adjust_for_injuries, buil
                     evaluate, game_cards)
 
 
-# Horas UTC de las ejecuciones programadas de .github/workflows/daily.yml (la página calcula la próxima)
-RUN_TIMES_UTC = ("17:17", "22:17")
+# Horas UTC de las ejecuciones programadas de .github/workflows/daily.yml (la página calcula la próxima). Tras la
+# hora, los días de la semana del cron si no son todos (0 = domingo, 6 = sábado).
+RUN_TIMES_UTC = ("17:17", "22:17", "10:17 0,6")
+# La NBA solo pide cuotas (2 peticiones) si su primer partido empieza en las próximas 8 h: así la revisión de las
+# 10:17 de los fines de semana, que es para el fútbol, solo las pide si hay partido de tarde (17:00–18:00 UTC), y los
+# días sin partidos no se pide nada. Las de las 17:17 y las 22:17 cubren los partidos de la noche (desde las 0:00 UTC).
+NBA_ODDS_WITHIN = pd.Timedelta(hours=8)
 
 
 def _now_et() -> pd.Timestamp:
@@ -217,11 +222,23 @@ def _feed(api: OddsPapi, ids: list[int], slug: str, cache_min: float) -> list[di
     return out
 
 
+def next_nba_start(sched: pd.DataFrame, now: pd.Timestamp) -> pd.Timestamp | None:
+    """Hora del primer partido de la NBA por jugar según el calendario de ESPN; None si no tiene ninguno (entonces
+    se piden las cuotas como siempre: sin calendario no se sabe)."""
+    ahead = sched.loc[(sched["status"] == 1) & (sched["start_utc"] > now), "start_utc"]
+    return ahead.min() if not ahead.empty else None
+
+
 def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
               now: pd.Timestamp) -> tuple[pd.DataFrame, list[dict], str | None, str | None, int]:
     """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), fichas de los partidos, casa, referencias y número de
     partidos."""
     sched, teams, tm, pm, tlogs, plogs, asof = _models(cfg, args.refresh)
+    first = next_nba_start(sched, now)
+    if first is not None and first - now > NBA_ODDS_WITHIN and not args.refresh_odds:
+        print(f"NBA: el primer partido empieza el {first.tz_convert(LOCAL_TZ):%d/%m a las %H:%M}, dentro de más de "
+              f"{NBA_ODDS_WITHIN.total_seconds() / 3600:.0f} h; sus cuotas se piden en una revisión más cercana")
+        return pd.DataFrame(), [], None, None, 0
     cache_min = 0 if args.refresh_odds else cfg.odds_cache_minutes
     markets = api.markets()
     participants = api.participants()

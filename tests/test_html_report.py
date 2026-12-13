@@ -20,7 +20,7 @@ from nbavalue.html_report import candidates, write_app_files, write_html, write_
 STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25,
          "peso_modelo": 0.35, "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12,
          "generado": "2026-12-10T16:30:00+00:00", "hasta_utc": "2026-12-12T04:30:00+00:00",
-         "revisiones_utc": ["17:17", "22:17"], "actualizar": None}
+         "revisiones_utc": ["17:17", "22:17", "10:17 0,6"], "actualizar": None}
 C4_FIELDS = {"id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "cuota", "cuota_otra", "cuota_ref",
              "cuota_ref_otra", "p", "p_ref", "p_casa", "p_push", "p_extra", "EV", "ev_mercado", "veredicto", "categoria",
              "en_plan", "nota", "score", "fuente", "casa_ref", "ref_fiable", "stake_plan", "liquidacion",
@@ -120,8 +120,10 @@ def test_candidates_without_verdicts_or_rows():
 
 def test_run_times_match_the_workflow_schedule():
     yml = (Path(__file__).parents[1] / ".github" / "workflows" / "daily.yml").read_text(encoding="utf-8")
-    crons = re.findall(r'cron: "(\d+) (\d+) \* \* \*"', yml)
-    assert sorted(f"{int(h):02d}:{int(m):02d}" for m, h in crons) == sorted(RUN_TIMES_UTC)
+    crons = re.findall(r'cron: "(\d+) (\d+) \* \* ([\d,*]+)"', yml)
+    assert len(crons) == len(RUN_TIMES_UTC)
+    assert sorted(f"{int(h):02d}:{int(m):02d}" + ("" if d == "*" else f" {d}") for m, h, d in crons) \
+        == sorted(RUN_TIMES_UTC)
 
 
 # ---------------------------------------------------------------- liquidación (bets.grade)
@@ -292,6 +294,17 @@ def test_the_page_shows_only_what_the_app_proposes(tmp_path):
         "Cuota vista hace 15 h (jue 10, 02:34): puede haber cambiado."]
     assert page["reach"] == "Alcance: partidos hasta el sábado 12 a las 05:30."
     assert "Kelly fraccionado (×0,25)" in page["rules"] and page["notice"] == ""
+
+
+@pytest.mark.parametrize("now, expected", [
+    ("2026-12-11T23:00:00Z", "hoy hacia las 11:17"),    # sábado, 0:00 en Madrid: la de la mañana del fin de semana
+    ("2026-12-10T23:00:00Z", "hoy hacia las 18:17"),    # viernes, 0:00: entre semana no hay revisión de mañana
+    ("2026-12-13T12:00:00Z", "hoy hacia las 18:17"),    # domingo, 13:00
+    ("2026-12-13T22:30:00Z", "mañana hacia las 18:17"),  # domingo, 23:30: el lunes ya no hay de mañana
+])
+def test_the_next_review_knows_the_weekend_morning_one(tmp_path, now, expected):
+    page = _render(_page(pd.DataFrame([_pick("aaa111", "A", 3.5)]), tmp_path), now, tmp_path)
+    assert page["when"].endswith(f"próxima revisión {expected}")
 
 
 def _score(home: int, away: int, regulation: tuple[int, int] | None = None) -> dict:
