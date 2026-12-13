@@ -215,25 +215,23 @@ def accuracy(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def strategies(rows: pd.DataFrame, min_evs=(0.0, 0.03)) -> pd.DataFrame:
-    """EV al cierre (CLV) de apostar en bet365 cuando la referencia (bet365 sin margen o, en el ganador, Betfair) da
-    EV ≥ umbral. Base = apostar todo."""
+    """EV al cierre (CLV) de apostar en bet365 cuando Betfair sin margen (solo en el ganador) da EV ≥ umbral. Base =
+    apostar todo. bet365 sin margen no sirve de referencia de sí misma: con su propia cuota el EV siempre es
+    negativo."""
     out = []
     for kind, g in rows.groupby("kind"):
-        refs = [("bet365", g)]
-        if kind == "moneyline" and "p_ex" in g:
-            refs.append(("betfair", g[g["p_ex"].notna() & g["p_ex_close"].notna()
-                                      & ((g["p_ex"] - g["p_book"]).abs() < 0.12)]))
         out.append({"mercado": kind, "referencia": "—", "EV mín": math.nan, "n": len(g),
                     "EV al cierre": float((g["p_close"] * g["price"] - 1).mean()), "ROI": _roi(g)})
-        for ref, h in refs:
-            p_ref, p_close = (h["p_ex"], h["p_ex_close"]) if ref == "betfair" else (h["p_book"], h["p_close"])
-            ev = expected_value(p_ref, 0.0, h["price"])
-            for thr in min_evs:
-                pick = ev > thr if thr == 0 else ev >= thr
-                b = h[pick]
-                if len(b):
-                    out.append({"mercado": kind, "referencia": ref, "EV mín": thr, "n": len(b),
-                                "EV al cierre": float((p_close[pick] * b["price"] - 1).mean()), "ROI": _roi(b)})
+        if kind != "moneyline" or "p_ex" not in g:
+            continue
+        h = g[g["p_ex"].notna() & g["p_ex_close"].notna() & ((g["p_ex"] - g["p_book"]).abs() < 0.12)]
+        ev = expected_value(h["p_ex"], 0.0, h["price"])
+        for thr in min_evs:
+            pick = ev > thr if thr == 0 else ev >= thr
+            b = h[pick]
+            if len(b):
+                out.append({"mercado": kind, "referencia": "betfair", "EV mín": thr, "n": len(b),
+                            "EV al cierre": float((h["p_ex_close"][pick] * b["price"] - 1).mean()), "ROI": _roi(b)})
     return pd.DataFrame(out)
 
 

@@ -240,9 +240,9 @@ Resultado con los partidos del 20 oct al 12 dic 2026 (ejecución del 13/12, la �
 
 - **Modelo frente a mercado:** el modelo es peor que bet365 sin margen en los tres mercados.
 - **Peso del modelo:** subir su peso empeora la mezcla en los tres mercados; el óptimo es 0. Por eso se quitó el modelo.
-- **Referencia:** Betfair es más preciso que bet365 en el mismo instante, con una diferencia pequeña pero significativa: en el Ganador, 7 h antes, log loss 0,5996 frente a 0,6030 (520 selecciones; diferencia −0,0034, IC −0,0063 a −0,0005).
+- **Referencia:** Betfair es algo más preciso que bet365 en el mismo instante. En la ejecución ya sin modelo (335 partidos, también los primeros días de la temporada), en el Ganador: 7 h antes, log loss 0,5951 frente a 0,5973 (588 selecciones; diferencia −0,0023, IC −0,0051 a +0,0006, en el borde); al cierre, 0,5942 frente a 0,5978 (−0,0036, IC −0,0066 a −0,0006).
 - **Apostar con el modelo contra bet365:** todas las reglas pierden al cierre, entre un −0,9 % y un −9,6 %. En totales y hándicaps quedan como apostar todo sin elegir (−6,7 % y −6,9 %), o peor.
-- **Apostar cuando Betfair ve valor en bet365** (sin modelo): es la única regla con EV al cierre claramente positivo. 7 h antes, +13,3 % en 8 apuestas, y +15,5 % en 5 con ventaja ≥ 3 %; media hora antes, +8,7 % en 29, y +13,7 % en 17 con ≥ 3 %. Con un 10 % de modelo cae a −1,4 % (41 apuestas). Es la base de las recomendadas, aunque la muestra sigue siendo pequeña; la tabla por hora de decisión está en [ESTUDIO.md](ESTUDIO.md).
+- **Apostar cuando Betfair ve valor en bet365** (sin modelo): es la única regla con EV al cierre claramente positivo. En la ejecución sin modelo (350 partidos): 7 h antes, +12,7 % en 9 apuestas, y +14,2 % en 6 con ventaja ≥ 3 %; media hora antes, +8,7 % en 29, y +13,7 % en 17 con ≥ 3 %. Con un 10 % de modelo caía a −1,4 % (41 apuestas, con los 314 partidos que valoraba el modelo). Es la base de las recomendadas, aunque la muestra sigue siendo pequeña; la tabla por hora de decisión está en [ESTUDIO.md](ESTUDIO.md).
 
 Sin el modelo, el estudio ya no mide ni el modelo ni sus mezclas, y cuenta también los partidos de los primeros días de la temporada, que antes se saltaba porque el modelo necesitaba 30 partidos jugados para ajustarse.
 

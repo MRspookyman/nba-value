@@ -489,7 +489,7 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
         sys.exit("No hay partidos con historial de cuotas para el backtest")
     print(f"\nPrecisión {args.decision_hours:g} h antes del inicio, línea principal (log loss, menor es mejor):")
     print(backtest_cuotas.accuracy(rows).round(4).to_string())
-    print("\nEV al cierre (CLV) de apostar en bet365 cuando la probabilidad da EV ≥ umbral. "
+    print("\nEV al cierre (CLV) de apostar en bet365 cuando Betfair sin margen da EV ≥ umbral (solo en el ganador). "
           "Fila '—' = apostar todo (lo que cuesta el margen):")
     print(backtest_cuotas.strategies(rows).round(3).to_string(index=False))
     text = backtest_cuotas.others_report(rows, args.decision_hours)

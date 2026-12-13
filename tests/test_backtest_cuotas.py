@@ -168,6 +168,7 @@ def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_th
     assert list(acc.columns) == ["n", "bet365", "bet365 cierre", "betfair"] and list(acc["n"]) == [2, 2, 2]
     strat = bc.strategies(rows.reset_index())
     assert list(strat.columns) == ["mercado", "referencia", "EV mín", "n", "EV al cierre", "ROI"]
+    assert set(strat["referencia"]) == {"—", "betfair"} and len(strat[strat["referencia"] == "—"]) == 3
     bf = strat[strat["referencia"] == "betfair"]
     # Betfair 71,4 % frente a 1,45 de bet365: +3,6 %, por encima de los dos umbrales; el Lakers, no
     assert list(bf["EV mín"]) == [0.0, 0.03] and list(bf["n"]) == [1, 1]
