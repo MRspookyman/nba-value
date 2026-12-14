@@ -2,22 +2,23 @@
 # resultados y cuotas de cierre con los que se liquidan las apuestas de la app y se mide el CLV. Nada se ejecuta en
 # tu ordenador.
 #
-# Cuándo: el workflow se lanza cada hora y el primer paso (`python -m nbavalue due`, sin gastar peticiones de
+# Cuándo: el workflow se lanza cada media hora y el primer paso (`python -m nbavalue due`, sin gastar peticiones de
 # OddsPapi: solo el calendario de ESPN y docs/estado.json) decide si toca la actualización completa. Toca:
-# - cuando un partido de la NBA o de fútbol pide sus cuotas: se piden una vez, entre 1 y 4 h antes de su inicio
-#   (normalmente de 1¼ a 2¼ h; nbavalue/horario.py), y una consulta sirve para los partidos que empiezan seguidos. Si
-#   GitHub se salta o retrasa una ejecución, la siguiente aún las pide;
+# - cuando un partido de la NBA o de fútbol pide sus cuotas: se piden entre 30 min y 2 h antes de su inicio
+#   (normalmente de 45 min a 1¼ h; nbavalue/horario.py), y una consulta sirve para los partidos que empiezan en las
+#   2 h siguientes. Si GitHub se salta o retrasa una ejecución, la siguiente aún las pide;
 # - una vez al día, la primera desde las 8:00 de España: liquida las apuestas de la noche y pone al día resultados.json
 #   y senales.json aunque no haya partidos.
 # Si no toca, la ejecución acaba ahí: sin peticiones ni commit. Lanzada a mano (botón «Actualizar» de la página o
 # Actions → daily → Run workflow) siempre hace la actualización completa y pide las cuotas de los partidos del alcance.
-# En el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones.
+# En los minutos 17 y 47 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones.
 #
-# Único paso manual: Settings → Secrets and variables → Actions → New repository secret → ODDSPAPI_KEY.
+# Secretos (Settings → Secrets and variables → Actions): ODDSPAPI_KEY (obligatorio); THE_ODDS_API_KEY (Betfair y
+# Pinnacle sin gastar OddsPapi: sin ella no caben las consultas de cada media hora) y NTFY_TOPIC (avisos al móvil).
 name: daily
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -34,13 +35,13 @@ env:
   # Oferta «20 puntos de ventaja» de bet365 en el ganador NBA: bet365 la renueva cada pocos meses. 0 si desaparece
   # o no te la ofrece (sin ella, casi no hay recomendadas de la NBA: su ventaja es la oferta).
   NBA_OFERTA_20: "1"
-  # Unas 215 peticiones al mes con las consultas por partido (cálculo en nbavalue/horario.py) más las del botón
-  # «Actualizar» (de 2 a 5 cada vez); el fútbol nunca toca la reserva de la NBA (futbol_diario.nba_reserve).
+  # Unas 206 peticiones al mes con las consultas por partido (cálculo en nbavalue/horario.py) más las del botón
+  # «Actualizar» (1 o 2 cada vez); el fútbol nunca toca la reserva de la NBA (futbol_diario.nba_reserve).
   MONTHLY_REQUEST_BUDGET: "240"
   # Fútbol (1X2 de las cinco grandes ligas y la Championship): recomendada en cinco ligas y de prueba en la Serie A,
-  # por debajo de 2,50 o con poco dinero en Betfair (selection.football_rule). 2 o 3 peticiones por consulta, siempre
-  # que quede reserva para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago anticipado (dos goles de
-  # ventaja): sin la oferta, el estudio no encontró ventaja.
+  # por debajo de 2,50 o con poco dinero en Betfair (selection.football_rule). 1 petición por consulta (bet365; Betfair,
+  # de The Odds API), siempre que quede reserva para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago
+  # anticipado (dos goles de ventaja): sin la oferta, el estudio no encontró ventaja.
   FUTBOL: "1"
   FUTBOL_PAGO_ANTICIPADO: "1"
   PYTHONIOENCODING: utf-8
@@ -50,6 +51,9 @@ jobs:
   daily:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Canal de ntfy (secreto: quien lo sepa puede leerlo). Avisa de las apuestas nuevas y de los fallos
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,7 +82,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
         env:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
-          # Opcional (gratis, 500 créditos al mes): Betfair y Pinnacle del fútbol sin gastar OddsPapi
+          # Gratis, 500 créditos al mes: Betfair y Pinnacle (NBA y fútbol) sin gastar OddsPapi
           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
           FORZAR: ${{ github.event_name == 'workflow_dispatch' && '--forzar' || '' }}
         run: python -m nbavalue daily $FORZAR
@@ -110,3 +114,13 @@ jobs:
             sleep $((i * 10))
           done
           exit 1
+      - name: Avisar del fallo al móvil
+        if: failure() && env.NTFY_TOPIC != ''
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg topic "$NTFY_TOPIC" --arg click "$RUN_URL" \
+            '{topic: $topic, title: "nbavalue: ha fallado la actualización", priority: 3, tags: ["warning"],
+              message: "Toca para ver el registro en GitHub Actions. Mientras no se arregle, no salen apuestas nuevas.",
+              click: $click}' \
+            | curl -sS -X POST -H "Content-Type: application/json" --data-binary @- https://ntfy.sh/ || true

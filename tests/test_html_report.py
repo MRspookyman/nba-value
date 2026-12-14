@@ -342,8 +342,8 @@ def test_the_page_says_why_there_is_nothing_to_bet(tmp_path):
     gone = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])  # empezó a las 0:30
     page = _render(_page(gone, tmp_path), NOW, tmp_path)
     assert "Ahora no hay ninguna apuesta" in page["list"] and "La única de este informe ya ha empezado." in page["list"]
-    assert "Las cuotas se vuelven a mirar entre 1 y 3 h antes de cada partido." in page["list"]
-    assert page["when"] == "Actualizado 10/12 16:30 · las cuotas se miran entre 1 y 3 h antes de cada partido"
+    assert "Las cuotas se vuelven a mirar entre 1 h y 3 h antes de cada partido." in page["list"]
+    assert page["when"] == "Actualizado 10/12 16:30 · las cuotas se miran entre 1 h y 3 h antes de cada partido"
     none = pd.DataFrame([{**_pick("bbb222", "X", float("nan")), "veredicto": "sin_valor", "inicio_utc": LATER}])
     assert "Ninguna cuota cumple las reglas ahora mismo." in _render(_page(none, tmp_path), NOW, tmp_path)["list"]
 

@@ -272,6 +272,39 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
     return pd.DataFrame(rows)
 
 
+def winner_market(fixtures: list[dict], slug: str, markets: dict[str, dict]) -> tuple[str, tuple[str, str]] | None:
+    """El ganador del partido con prórroga de la casa en el catálogo de OddsPapi: (marketId, (outcomeId de
+    participant1, de participant2)); None si la casa no lo tiene en ningún partido."""
+    for f in fixtures:
+        for mid in ((f.get("bookmakerOdds") or {}).get(slug) or {}).get("markets") or {}:
+            cat = markets.get(mid)
+            spec = classify(cat) if cat and not cat.get("playerProp") else None
+            if spec and spec.kind == "moneyline" and spec.period == "game" and spec.overtime:
+                ids = {o["outcomeName"]: str(o["outcomeId"]) for o in cat["outcomes"]}
+                if "1" in ids and "2" in ids:
+                    return mid, (ids["1"], ids["2"])
+    return None
+
+
+def pinnacle_columns(df: pd.DataFrame, pin: list[dict], markets: dict[str, dict]) -> pd.DataFrame:
+    """`p_pin_vivo` y `ev_pin_vivo`: Pinnacle sin margen al decidir (y el EV con su probabilidad y la oferta), en las
+    filas que tiene `pin` (partidos con la forma de OddsPapi). Solo se apuntan, para medir si confirmar con Pinnacle
+    mejora la regla; no deciden nada."""
+    if df.empty or not pin:
+        return df
+    fair: dict[tuple[str, str, str], float] = {}
+    for f in pin:
+        for slug_odds in (f.get("bookmakerOdds") or {}).values():
+            for mid, mk in (slug_odds.get("markets") or {}).items():
+                for oid, p in (ref_fair(mk, "0", markets[mid], REF_MAX_OVERROUND) or {}).items():
+                    fair[(str(f["fixtureId"]), str(mid), str(oid))] = p
+    p_pin = [fair.get((str(a), str(b), str(c))) for a, b, c in zip(df["fixture_id"], df["market_id"], df["outcome_id"])]
+    df["p_pin_vivo"] = pd.Series(p_pin, index=df.index, dtype=float)
+    df["ev_pin_vivo"] = [expected_value(min(p + extra, 1.0), 0.0, price) if p is not None else None
+                         for p, extra, price in zip(p_pin, df["p_extra"], df["cuota"])]
+    return df
+
+
 def _game_doubts(ctx: GameContext) -> str:
     """Jugadores importantes en duda (parte de ESPN): la cuota se moverá cuando se sepa si juegan."""
     doubts = [i for lst in ctx.injuries.values() for i in lst if not i.is_out and i.impact >= 1.5]

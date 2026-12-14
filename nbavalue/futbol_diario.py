@@ -246,26 +246,15 @@ def alt_reference(book: list[dict], events: list[dict]) -> dict[str, dict]:
     """Betfair (y Pinnacle, si está) de The Odds API para los partidos de bet365 de OddsPapi: {fixture_id: {"ref":
     {outcomeId: cuota}, "pin": ...}}. Se emparejan como con ESPN (`match_event`: hora y nombres); si The Odds API da
     los equipos al revés, se giran el 1 y el 2."""
-    evs = [{"_inicio": pd.to_datetime(e.get("commence_time"), utc=True), "local": e.get("home_team") or "",
-            "local_corto": e.get("home_team") or "", "visitante": e.get("away_team") or "",
-            "visitante_corto": e.get("away_team") or "", "_ev": e} for e in events if e.get("commence_time")]
     out: dict[str, dict] = {}
-    for f in book:
-        start = pd.to_datetime(f.get("startTime"), utc=True, errors="coerce")
-        if pd.isna(start) or not f.get("fixtureId"):
-            continue
-        m = match_event({"inicio_utc": start.isoformat(), "local": f.get("participant1Name") or "",
-                         "visitante": f.get("participant2Name") or ""}, evs)
-        if m is None:
-            continue
-        e, swapped = m[0]["_ev"], m[1]
+    for fid, (e, swapped) in theoddsapi.pair(book, events).items():
         entry = {}
         for key, book_key in (("ref", theoddsapi.BETFAIR), ("pin", theoddsapi.PINNACLE)):
             if (p := theoddsapi.prices(e, book_key)) is not None:
                 one, two = (p["away"], p["home"]) if swapped else (p["home"], p["away"])
                 entry[key] = {"101": one, "102": p["draw"], "103": two}
         if "ref" in entry:
-            out[str(f["fixtureId"])] = entry
+            out[fid] = entry
     return out
 
 

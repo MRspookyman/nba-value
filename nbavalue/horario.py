@@ -1,23 +1,26 @@
 """Cuándo pide cuotas la nube: según la hora de los partidos, sin gastar peticiones de OddsPapi para decidirlo.
 
-.github/workflows/daily.yml se lanza cada hora (en el minuto 17) y `python -m nbavalue due` decide, con el calendario de
-la NBA y los partidos de fútbol de ESPN (gratis) y docs/estado.json, si esa ejecución hace la actualización completa
-(`daily`) o se acaba ahí, sin commit ni peticiones. Toca:
+.github/workflows/daily.yml se lanza cada media hora (en los minutos 17 y 47) y `python -m nbavalue due` decide, con el
+calendario de la NBA y los partidos de fútbol de ESPN (gratis) y docs/estado.json, si esa ejecución hace la
+actualización completa (`daily`) o se acaba ahí, sin commit ni peticiones. Toca:
 
 - pedir las cuotas de un deporte si alguno de sus partidos empieza dentro de menos de ANTES_MIN + CADA + HOLGURA (la
   ejecución siguiente llegaría con menos de ANTES_MIN) y aún no está cubierto: no se han pedido las cuotas de ese deporte
-  desde ANTES_MAX antes de su inicio. Así cada partido tiene cuotas de entre 1 y 4 h antes de empezar (normalmente de
-  1¼ a 2¼ h) y una consulta sirve para todos los que empiezan en las ANTES_MAX horas siguientes: los que empiezan
+  desde ANTES_MAX antes de su inicio. Así cada partido tiene cuotas de entre 30 min y 2 h antes de empezar (normalmente
+  de 45 min a 1¼ h) y una consulta sirve para todos los que empiezan en las ANTES_MAX horas siguientes: los que empiezan
   seguidos comparten consulta. Si GitHub se salta o retrasa la ejecución buena, la siguiente aún las pide, hasta TARDE
   antes del inicio;
 - la actualización de la mañana: la primera ejecución desde las HORA_DIARIA de cada día (hora de España). Liquida las
   apuestas con los resultados y las cuotas de cierre de la noche (resultados.json, senales.json) aunque no haya partidos.
 
-Peticiones (simulado con el calendario NBA 2026-27 y los partidos de fútbol de docs/futbol.json): la NBA pide unas 2
-veces por noche (2 peticiones cada vez: bet365 y Betfair) y una más al día de la lista de partidos terminados para los
-cierres, unas 5 al día y 155 al mes; el fútbol, unas 2 veces los días con partidos (2 o 3 peticiones cada vez), unas
-60 al mes. En total unas 215, por debajo de las 240 de MONTHLY_REQUEST_BUDGET (futbol_diario.nba_reserve y
-football_reserve guardan las de los días que quedan). Con ANTES_MAX de 3 h serían unas 255: no caben.
+Peticiones (simulado con los calendarios reales de la NBA y de las seis ligas del 15/12/2026 al 14/01/2027): la NBA
+pide unas 109 veces al mes (unas 3 o 4 por noche) y el fútbol unas 67. Con Betfair de The Odds API (THE_ODDS_API_KEY)
+cada consulta gasta 1 petición de OddsPapi (bet365): con la lista diaria de partidos terminados para los cierres, unas
+206 al mes, por debajo de las 240 de MONTHLY_REQUEST_BUDGET (futbol_diario.nba_reserve y football_reserve guardan las de
+los días que quedan); y unos 235 créditos de The Odds API (1 por consulta de la NBA y 1 por liga con partidos en cada
+una del fútbol) de los 500. Antigüedad de las cuotas al empezar cada partido (mediana; 90 %): NBA, 33 min; 1 h.
+Fútbol, 1 h; 1½ h. Con la consulta de antes (de 1 a 4 h, cada hora) era 1½ h; 2½ h en los dos. Sin The Odds API,
+Betfair costaría otra petición por consulta y no cabe: ANTES_MAX tendría que volver a 4 h.
 
 docs/estado.json: {"ultima": ISO UTC de la última actualización completa, "nba": de la última consulta de las cuotas de
 la NBA, "futbol": de la última del fútbol}.
@@ -34,10 +37,10 @@ import pandas as pd
 from .value import LOCAL_TZ
 
 FILE = "estado.json"
-CONSULTA_ANTES_H = (1, 4)                      # las cuotas de cada partido, de entre 1 y 4 h antes de su inicio
+CONSULTA_ANTES_H = (0.5, 2)                    # las cuotas de cada partido, de entre 30 min y 2 h antes de su inicio
 ANTES_MIN = pd.Timedelta(hours=CONSULTA_ANTES_H[0])
 ANTES_MAX = pd.Timedelta(hours=CONSULTA_ANTES_H[1])
-CADA = pd.Timedelta(hours=1)                   # el cron del workflow: cada hora
+CADA = pd.Timedelta(minutes=30)                # el cron del workflow: cada media hora
 HOLGURA = pd.Timedelta(minutes=15)             # lo que GitHub suele retrasar una ejecución programada
 TARDE = pd.Timedelta(minutes=15)               # con menos, ya no da tiempo a apostar: no se piden
 HORA_DIARIA = 8                                # la actualización de la mañana, desde las 8:00 en España

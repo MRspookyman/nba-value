@@ -141,7 +141,9 @@ def test_in_the_cloud_nba_odds_are_asked_when_a_game_asks_for_them_and_reused_wh
     first = EVENING["start_utc"].iloc[0].tz_convert(LOCAL_TZ)
     assert f"el siguiente empieza el {first:%d/%m a las %H:%M}" in capsys.readouterr().out
 
-    before = pd.Timestamp("2026-12-13T16:17:00Z")                        # 1 h 43 min antes: se piden
+    assert main._nba_plan(_cfg(), _args(), EVENING, pd.Timestamp("2026-12-13T16:17:00Z"), estado, False) == \
+        (None, False)                                                    # 1 h 43 min antes: aún no
+    before = pd.Timestamp("2026-12-13T16:47:00Z")                        # 1 h 13 min antes: se piden
     assert main._nba_plan(_cfg(), _args(), EVENING, before, estado, False) == (15, True)
     estado["nba"] = before
     an_hour_later = before + pd.Timedelta(hours=1)                       # las de hace 1 h, de la caché
@@ -165,7 +167,7 @@ def test_an_oddspapi_failure_leaves_the_report_without_the_nba(monkeypatch):
         def markets(self):
             raise self.exc
 
-    before = pd.Timestamp("2026-12-13T16:17:00Z")
+    before = pd.Timestamp("2026-12-13T16:47:00Z")
     for exc in (OddsPapiError("/v4/markets -> HTTP 500"), requests.ConnectionError("sin red")):
         estado = {"nba": None}
         df, *rest = main._nba(_cfg(), _args(), Down(exc), None, before, estado, False)
@@ -177,31 +179,30 @@ def test_an_oddspapi_failure_leaves_the_report_without_the_nba(monkeypatch):
 
 
 def test_reused_nba_odds_say_how_old_they_are(monkeypatch):
-    """Si la ejecución la pide el fútbol, la NBA reutiliza sus cuotas de hasta 4 h: llevan su hora (`cuotas_de`)
+    """Si la ejecución la pide el fútbol, la NBA reutiliza sus cuotas de hasta 2 h: llevan su hora (`cuotas_de`)
     para que la app no las apueste como si fueran de ahora."""
     monkeypatch.setattr(main.nba_data, "schedule", lambda cfg, refresh=False: EVENING)
     monkeypatch.setattr(main, "_nba_odds", lambda *a: (pd.DataFrame([{"partido": "x"}]), "bet365.es", "betfair-ex", 1))
-    before = pd.Timestamp("2026-12-13T16:17:00Z")
+    before = pd.Timestamp("2026-12-13T16:47:00Z")
     estado = {"nba": None}
     assert main._nba(_cfg(), _args(), None, None, before, estado, False)[0]["cuotas_de"].iloc[0] == \
-        "2026-12-13T16:17:00Z"                                              # pedidas ahora
+        "2026-12-13T16:47:00Z"                                              # pedidas ahora
     later = before + pd.Timedelta(hours=1, minutes=30)
     assert main._nba(_cfg(), _args(), None, None, later, estado, False)[0]["cuotas_de"].iloc[0] == \
-        "2026-12-13T16:17:00Z"                                              # reutilizadas: las de antes
+        "2026-12-13T16:47:00Z"                                              # reutilizadas: las de antes
 
 
 # ---------------------------------------------------------------- de las cuotas a la página, sin red
-def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probability(monkeypatch, tmp_path):
-    """`report` entero con OddsPapi y ESPN falsos: la probabilidad es la de Betfair sin margen, el Ganador con
-    ventaja entra en el plan y la página sale escrita."""
+def _fake_report(monkeypatch, tmp_path, **env):
+    """OddsPapi y ESPN falsos para `report` entero: Celtics (participant1) - Spurs con el ganador y un total de bet365
+    y el ganador de Betfair. Devuelve (cfg, args, inicio del partido, casas pedidas a OddsPapi)."""
     import argparse
-    import json
-    import re
 
     from nbavalue.config import load_config
 
     for key, value in {"DATA_DIR": str(tmp_path / "data"), "REPORTS_DIR": str(tmp_path / "reports"), "FUTBOL": "0",
-                       "NBA_OFERTA_20": "0", "REF_BOOKMAKER": "betfair-ex", "MIN_EV": "0.03"}.items():
+                       "NBA_OFERTA_20": "0", "REF_BOOKMAKER": "betfair-ex", "MIN_EV": "0.03",
+                       "THE_ODDS_API_KEY": "", **env}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.chdir(tmp_path)
     start = pd.Timestamp.now(tz="UTC").floor("min") + pd.Timedelta(hours=3)
@@ -226,11 +227,13 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
                                                        for oid, p in outs.items()}}
               for mid, outs in prices.items()}
         return {"fixtureId": "fx", "participant1Id": 10, "participant2Id": 9, "statusId": 0,
+                "participant1Name": "Boston Celtics", "participant2Name": "San Antonio Spurs",
                 "startTime": start.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                 "bookmakerOdds": {slug: {"bookmakerIsActive": True, "fixturePath": "https://bet365", "markets": mk}}}
 
     odds = {"bet365.es": [fixture("bet365.es", {"111": {"111": 2.60, "112": 1.50}, "600": {"600": 1.90, "601": 1.90}})],
             "betfair-ex": [fixture("betfair-ex", {"111": {"111": 2.40, "112": 1.70}})]}
+    asked: list[str] = []
 
     class Api:
         def __init__(self, *args):
@@ -239,15 +242,29 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
         markets = staticmethod(lambda: catalog)
         participants = staticmethod(lambda refresh=False: {"10": "Boston Celtics", "9": "San Antonio Spurs"})
         resolve_bookmaker = staticmethod(lambda wanted: wanted if wanted in odds else None)
-        odds_by_tournament = staticmethod(lambda tid, slug, cache_min: odds[slug] if tid == 132 else [])
         usage = staticmethod(lambda: (100, 250))
         has_player_props = staticmethod(lambda slug: False)
         subscription = staticmethod(lambda: {})
 
+        @staticmethod
+        def odds_by_tournament(tid, slug, cache_min):
+            asked.append(slug)
+            return odds[slug] if tid == 132 else []
+
     monkeypatch.setattr(main, "OddsPapi", Api)
-    cfg = load_config()
     args = argparse.Namespace(hours=36, min_ev=None, top=15, all=False, no_ref=False, refresh_odds=False,
                               refresh=False, no_open=True)
+    return load_config(), args, start, asked
+
+
+def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probability(monkeypatch, tmp_path):
+    """`report` entero con OddsPapi y ESPN falsos: la probabilidad es la de Betfair sin margen, el Ganador con
+    ventaja entra en el plan y la página sale escrita."""
+    import argparse
+    import json
+    import re
+
+    cfg, args, _, _ = _fake_report(monkeypatch, tmp_path)
     df = main.cmd_report(cfg, args, signals_summary={})
 
     fair = (1 / 2.40) / (1 / 2.40 + 1 / 1.70)
@@ -263,3 +280,44 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
                                                       html, re.S)[1])
     stricter = main.cmd_report(cfg, argparse.Namespace(**{**vars(args), "min_ev": 0.10}), signals_summary={})
     assert not stricter.loc[stricter["seleccion"] == "Boston Celtics", "en_plan"].any()   # --min-ev también elige
+
+
+def test_with_the_odds_api_betfair_and_pinnacle_come_from_it_and_oddspapi_only_gives_bet365(monkeypatch, tmp_path):
+    """Con THE_ODDS_API_KEY, Betfair (y Pinnacle, solo apuntado) del ganador salen de The Odds API, que da los
+    equipos al revés que OddsPapi: OddsPapi solo se pide para bet365. Si The Odds API falla, Betfair sale de OddsPapi."""
+    cfg, args, start, asked = _fake_report(monkeypatch, tmp_path, THE_ODDS_API_KEY="k")
+    event = {"commence_time": start.isoformat(), "home_team": "San Antonio Spurs", "away_team": "Boston Celtics",
+             "bookmakers": [{"key": book, "markets": [{"key": "h2h", "outcomes": [
+                 {"name": "Boston Celtics", "price": bos}, {"name": "San Antonio Spurs", "price": sas}]}]}
+                 for book, bos, sas in (("betfair_ex_eu", 2.40, 1.70), ("pinnacle", 2.30, 1.70))]}
+    calls = []
+
+    class OddsApi:
+        def __init__(self, *args):
+            pass
+
+        @staticmethod
+        def odds(sport, start, end):
+            calls.append(sport)
+            return [event]
+
+    monkeypatch.setattr(main, "TheOddsApi", OddsApi)
+    df = main.cmd_report(cfg, args, signals_summary={})
+    assert set(asked) == {"bet365.es"} and calls == ["basketball_nba"]
+    bos = df[df["seleccion"] == "Boston Celtics"].iloc[0]
+    fair = (1 / 2.40) / (1 / 2.40 + 1 / 1.70)
+    assert bos["casa_ref"] == "betfair-ex" and bos["p"] == pytest.approx(fair) and bos["en_plan"]
+    assert bos["p_pin_vivo"] == pytest.approx((1 / 2.30) / (1 / 2.30 + 1 / 1.70))
+    assert len(df) == 2                                   # el total: sin Betfair, no se valora
+
+    class Down(OddsApi):
+        @staticmethod
+        def odds(sport, start, end):
+            raise requests.ConnectionError("sin red")
+
+    monkeypatch.setattr(main, "TheOddsApi", Down)
+    asked.clear()
+    args.refresh_odds = True                              # sin la caché de la consulta anterior
+    df = main.cmd_report(cfg, args, signals_summary={})
+    assert set(asked) == {"bet365.es", "betfair-ex"}
+    assert df.loc[df["seleccion"] == "Boston Celtics", "p"].iloc[0] == pytest.approx(fair)

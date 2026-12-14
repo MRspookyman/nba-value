@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from . import cloud, futbol, futbol_diario, horario, nba_data, signals
+from . import avisos, cloud, futbol, futbol_diario, horario, nba_data, signals, theoddsapi
 from .config import Config, load_config
 from .html_report import write_app_files, write_html, write_signals
 from .injuries import Injury, build_injuries, fetch_injuries
@@ -21,10 +21,12 @@ from .oddspapi import OddsPapi, OddsPapiError, QuotaError
 from .selection import (BF_MAX_MARGIN, EXPLORE_MIN_EV, FAIR_EV, FOOTBALL_LEAGUES, FOOTBALL_MIN_ODDS, MAX_EXPLORE,
                         MAX_EXPLORE_FUTBOL, Rules, daily_plan, explore_candidates, grade_frame, plan_candidates)
 from .store import Store
-from .theoddsapi import TheOddsApi
-from .value import LOCAL_TZ, GameContext, RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate
+from .theoddsapi import OddsApiError, TheOddsApi
+from .value import (LOCAL_TZ, GameContext, RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate,
+                    pinnacle_columns, winner_market)
 
 PARTICIPANTS_KEY = "oddspapi:participants:renovados"  # la lista de equipos se renueva como mucho una vez al día
+ODDS_API_NBA_KEY = "theoddsapi:nba"  # la última respuesta de The Odds API de la NBA, en la caché como las de OddsPapi
 
 
 def _now_et() -> pd.Timestamp:
@@ -136,6 +138,31 @@ def _feed(api: OddsPapi, ids: list[int], slug: str, cache_min: float) -> list[di
     return out
 
 
+def _odds_api_nba(cfg: Config, store: Store, bet: list[dict], bet_slug: str, markets: dict, now: pd.Timestamp,
+                  hours: float, cache_min: float) -> dict[str, list[dict]] | None:
+    """Betfair y Pinnacle del ganador NBA de The Odds API (1 crédito; en la caché de data/ como las de OddsPapi, para
+    que las de bet365 y las de Betfair sean de la misma consulta), con la forma de OddsPapi
+    (`theoddsapi.winner_fixtures`). None si no hay THE_ODDS_API_KEY, falla o no empareja ningún partido: entonces
+    Betfair sale de OddsPapi, como antes."""
+    winner = winner_market(bet, bet_slug, markets) if cfg.odds_api_key else None
+    if winner is None:
+        return None
+    events = store.cache_get(ODDS_API_NBA_KEY, cache_min * 60)
+    if events is None:
+        try:
+            events = TheOddsApi(cfg.odds_api_key, cfg.odds_api_budget).odds(theoddsapi.NBA, now,
+                                                                             now + pd.Timedelta(hours=hours))
+        except (OddsApiError, requests.RequestException, ValueError) as exc:
+            print(f"[aviso] NBA: sin Betfair de The Odds API ({exc}); se pide a OddsPapi")
+            return None
+        store.cache_put(ODDS_API_NBA_KEY, events)
+    refs = theoddsapi.winner_fixtures(bet, events, *winner)
+    if not refs["betfair-ex"]:
+        print("[aviso] NBA: The Odds API no trae Betfair de estos partidos; se pide a OddsPapi")
+        return None
+    return refs
+
+
 def nba_starts(sched: pd.DataFrame, now: pd.Timestamp) -> list[pd.Timestamp]:
     """Hora de inicio de los partidos de la NBA por jugar según el calendario de ESPN, de antes a después."""
     return sorted(sched.loc[(sched["status"] == 1) & (sched["start_utc"] > now), "start_utc"])
@@ -185,7 +212,17 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store, now: pd.Timestamp,
         return pd.DataFrame(), None, None, 0
 
     refs: list[tuple[str, list[dict]]] = []
-    for wanted in ([] if args.no_ref else [s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()]):
+    pin: list[dict] = []
+    wanted_refs = [] if args.no_ref else [s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()]
+    # Betfair de The Odds API (sin gastar OddsPapi): solo el ganador, el mercado de las recomendadas. Sin hándicap ni
+    # puntos totales (The Odds API no los da de Betfair), que eran de prueba.
+    if wanted_refs[:1] == ["betfair-ex"] and \
+            (toa := _odds_api_nba(cfg, store, bet, bet_slug, markets, now, args.hours, cache_min)) is not None:
+        refs.append(("betfair-ex", toa["betfair-ex"]))
+        pin = toa["pinnacle"]
+        wanted_refs = wanted_refs[1:]
+        print(f"NBA: Betfair y Pinnacle de The Odds API ({len(toa['betfair-ex'])} partidos), solo el ganador")
+    for wanted in wanted_refs:
         slug = api.resolve_bookmaker(wanted)
         if slug is None:
             print(f"[aviso] referencia {wanted} no disponible en tu plan")
@@ -218,7 +255,7 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store, now: pd.Timestamp,
     if not ctxs:
         print(_nba_window_note(bet, bet_slug, now, args.hours))
         print(_nba_fixture_sample(bet))
-    df = evaluate(bet, bet_slug, refs, markets, ctxs, settings, stats)
+    df = pinnacle_columns(evaluate(bet, bet_slug, refs, markets, ctxs, settings, stats), pin, markets)
 
     used, limit = api.usage()
     print(f"Casa: {bet_slug} | referencia: {ref_label or '-'} | partidos: {len(ctxs)} | "
@@ -357,6 +394,12 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None, estado: d
 
 REPO = "MRspookyman/nba-value"  # el repositorio de GitHub donde corre la nube (GITHUB_REPOSITORY en Actions)
 WORKFLOW = "daily.yml"
+
+
+def _site_url() -> str:
+    """La página en GitHub Pages (https://<usuario>.github.io/<repositorio>/): a donde lleva tocar el aviso."""
+    owner, name = (os.environ.get("GITHUB_REPOSITORY") or REPO).split("/", 1)
+    return f"https://{owner.lower()}.github.io/{name}/"
 
 
 def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -> dict:
@@ -534,6 +577,10 @@ def cmd_daily(cfg: Config, args) -> None:
             now = pd.Timestamp.now(tz="UTC")
             new = signals.record(log, df, now, rules)
             signals.save(log_path, log, now)
+            sent = avisos.notify(cfg.ntfy_server, cfg.ntfy_topic, signals.new_bets(log, now), now, signals.BANK,
+                                 rules.min_ev, _site_url())
+            if sent:
+                print(f"Aviso al móvil (ntfy): {sent} apuesta(s) nueva(s)")
             write_signals(site / "index.html", signals.summary(log, rules))  # con las apuestas de este informe
             print(f"Registro de señales: {new} nuevas, {closed} con CLV, {len(log['senales'])} en total -> {log_path}")
             b = signals.bank(log)

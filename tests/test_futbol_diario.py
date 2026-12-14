@@ -209,6 +209,29 @@ def test_the_odds_api_client_counts_its_credits():
     assert set(fd.LEAGUES) <= set(fd.theoddsapi.SPORTS)                         # cada liga del informe tiene clave
 
 
+def test_nba_winner_of_the_odds_api_goes_to_its_own_game_even_with_two_los_angeles_teams_at_once():
+    t = "2026-12-15T03:00:00Z"
+
+    def ev(home, away, h, a):
+        return {"commence_time": t, "home_team": home, "away_team": away, "bookmakers": [
+            {"key": "betfair_ex_eu", "markets": [{"key": "h2h", "outcomes": [{"name": home, "price": h},
+                                                                             {"name": away, "price": a}]}]}]}
+
+    events = [ev("Los Angeles Lakers", "Utah Jazz", 1.40, 3.20), ev("Denver Nuggets", "Los Angeles Clippers", 1.80, 2.10)]
+    fixtures = [{"fixtureId": "lal", "startTime": t, "participant1Name": "Los Angeles Lakers",
+                 "participant2Name": "Utah Jazz"},
+                {"fixtureId": "lac", "startTime": t, "participant1Name": "LA Clippers",       # al revés y abreviado
+                 "participant2Name": "Denver Nuggets"}]
+    refs = fd.theoddsapi.winner_fixtures(fixtures, events, "111", ("111", "112"))
+    got = {f["fixtureId"]: f["bookmakerOdds"]["betfair-ex"]["markets"]["111"]["outcomes"] for f in refs["betfair-ex"]}
+    def price(fid, oid):
+        return got[fid][oid]["players"]["0"]["price"]
+
+    assert (price("lal", "111"), price("lal", "112")) == (1.40, 3.20)
+    assert (price("lac", "111"), price("lac", "112")) == (2.10, 1.80)          # participant1 = Clippers
+    assert refs["pinnacle"] == []                                               # sin Pinnacle en esos partidos
+
+
 def test_refresh_leaves_the_nba_and_the_coming_days_their_requests(tmp_path):
     reserve = fd.nba_reserve(NOW) + fd.football_reserve(NOW)
     assert fd.nba_reserve(NOW) == fd.NBA_PER_DAY * 21                     # del 11 al 31 de diciembre
@@ -243,7 +266,7 @@ def test_without_betfair_nothing_is_saved_and_the_next_run_retries(tmp_path):
     assert done and snap["generado"] == "2026-12-11T18:20:00Z" and fd.load(path) == snap
 
 
-SATURDAY = pd.Timestamp("2026-12-12T10:20:00Z")
+SATURDAY = pd.Timestamp("2026-12-12T11:20:00Z")
 
 
 def at(ts: pd.Timestamp, state: str = "pre") -> dict:
@@ -271,23 +294,23 @@ def test_each_game_gets_its_odds_a_little_before_it_starts_only_for_the_leagues_
         api.calls.clear()
         return fd.refresh(api, path, now, hours, BET, REF, log=msgs.append, get=get, scheduled=True, last=last)
 
-    snap, done = run(SATURDAY, None)                                      # la Premier de las 12:30, dentro de 2 h 10
+    snap, done = run(SATURDAY, None)                                      # la Premier de las 12:30, dentro de 1 h 10
     assert done and api.calls == [((17,), BET), ((17,), REF)]             # solo la liga que juega: 2 peticiones
 
     noon = SATURDAY + pd.Timedelta(hours=3)                               # lo siguiente, a las 20:00: aún no
     assert run(noon, SATURDAY) == (snap, False) and api.calls == []
     assert msgs[-1] == "Fútbol: ningún partido pide cuotas ahora"
-    assert fd.rows(snap, SATURDAY + pd.Timedelta(hours=5), 36, True, 10, 0.5).empty   # las de las 10:20, viejas
+    assert fd.rows(snap, SATURDAY + pd.Timedelta(hours=5), 36, True, 10, 0.5).empty   # las de las 11:20, viejas
 
-    evening = SATURDAY + pd.Timedelta(hours=8)                            # 18:20: Premier y LaLiga a las 20:00
+    evening = SATURDAY + pd.Timedelta(hours=7, minutes=30)                # 18:50: Premier y LaLiga a las 20:00
     snap, done = run(evening, SATURDAY)
     assert done and api.calls == [((17, 8), BET), ((17, 8), REF)]
     seen = {f["fixture_id"]: f["visto"] for f in snap["partidos"]}
-    assert seen == {"p1": "2026-12-12T10:20:00Z", "p2": "2026-12-12T18:20:00Z", "l1": "2026-12-12T18:20:00Z"}
+    assert seen == {"p1": "2026-12-12T11:20:00Z", "p2": "2026-12-12T18:50:00Z", "l1": "2026-12-12T18:50:00Z"}
     df = fd.rows(snap, evening, 36, True, 10, 0.5).drop_duplicates("fixture_id").set_index("fixture_id")
-    assert df["cuotas_de"].to_dict() == {"p2": "2026-12-12T18:20:00Z", "l1": "2026-12-12T18:20:00Z"}
+    assert df["cuotas_de"].to_dict() == {"p2": "2026-12-12T18:50:00Z", "l1": "2026-12-12T18:50:00Z"}
 
-    assert run(evening + pd.Timedelta(hours=1), evening) == (fd.load(path), False)   # ya cubiertos: no se piden otra vez
+    assert run(evening + pd.Timedelta(minutes=30), evening) == (fd.load(path), False)  # ya cubiertos: no se repiten
     assert api.calls == []
 
 
@@ -330,10 +353,11 @@ def test_rows_add_the_offer_to_the_teams_and_keep_the_report_columns():
 def test_rows_only_from_recent_odds_and_within_the_horizon():
     snap = _snap(_pair("a", 20, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)), _pair("far", 45, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1)),
                  _pair("thin", 10, (2.6, 3.4, 2.9), (2.0, 3.0, 3.0)),   # Betfair suma 1,17: sin liquidez
-                 _pair("soon", 2, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1), names=("Uno", "Dos")))
+                 _pair("soon", 1, (2.6, 3.4, 2.9), (2.5, 3.5, 3.1), names=("Uno", "Dos")))
     assert set(fd.rows(snap, NOW, 36, True, 10, 0.5)["fixture_id"]) == {"a", "soon"}
-    assert set(fd.rows(snap, NOW + pd.Timedelta(hours=3), 36, True, 10, 0.5)["fixture_id"]) == {"a"}  # «soon» empezó
-    assert fd.rows(snap, NOW + fd.horario.ANTES_MAX, 36, True, 10, 0.5).empty   # cuotas de hace 4 h: no
+    later = NOW + pd.Timedelta(hours=1, minutes=30)
+    assert set(fd.rows(snap, later, 36, True, 10, 0.5)["fixture_id"]) == {"a"}                    # «soon» empezó
+    assert fd.rows(snap, NOW + fd.horario.ANTES_MAX, 36, True, 10, 0.5).empty   # cuotas de hace ANTES_MAX: no
 
 
 def test_football_winners_by_league_tests_signals_and_caps():

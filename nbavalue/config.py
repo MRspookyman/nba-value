@@ -37,8 +37,10 @@ class Config:
     nba_offer: bool = True  # oferta «20 puntos de ventaja» de bet365 en el ganador NBA (NBA_OFERTA_20)
     football: bool = False  # fútbol en el informe diario (FUTBOL=1): 1X2 de las cinco grandes ligas y la Championship
     football_offer: bool = True  # pago anticipado de bet365 en el 1X2 (dos goles de ventaja)
-    odds_api_key: str = ""  # The Odds API (THE_ODDS_API_KEY): Betfair y Pinnacle del fútbol sin gastar OddsPapi
+    odds_api_key: str = ""  # The Odds API (THE_ODDS_API_KEY): Betfair y Pinnacle sin gastar OddsPapi
     odds_api_budget: int = 480  # créditos al mes como mucho (el plan gratuito da 500)
+    ntfy_topic: str = ""  # canal de ntfy para los avisos al móvil (NTFY_TOPIC); vacío, sin avisos
+    ntfy_server: str = "https://ntfy.sh"
 
 
 def _flag(value: str | None, default: bool) -> bool:
@@ -76,4 +78,6 @@ def load_config() -> Config:
         football_offer=_flag(env("FUTBOL_PAGO_ANTICIPADO"), True),
         odds_api_key=env("THE_ODDS_API_KEY", "").strip(),
         odds_api_budget=int(env("THE_ODDS_API_BUDGET", "480")),
+        ntfy_topic=env("NTFY_TOPIC", "").strip(),
+        ntfy_server=env("NTFY_SERVER", "").strip() or "https://ntfy.sh",
     )

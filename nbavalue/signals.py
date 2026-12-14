@@ -171,6 +171,13 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
     return new
 
 
+def new_bets(log: dict, now: pd.Timestamp) -> list[dict]:
+    """Las señales cuya apuesta de la app se propuso en la ejecución de `now` (la hora con la que `record` la apuntó):
+    las que hay que avisar."""
+    stamp = _iso(now)
+    return [e for e in log["senales"] if (e.get("apuesta") or {}).get("propuesta") == stamp]
+
+
 def placed(log: dict, now: pd.Timestamp) -> list[Placed]:
     """Las apuestas de la app de partidos de ayer en adelante, para que los topes por partido, familia y día
     (`selection.plan_candidates` y `explore_candidates`) cuenten también las de ejecuciones anteriores."""

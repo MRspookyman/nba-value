@@ -259,7 +259,8 @@ function howToWin(r) {
   }
 }
 // Cuándo se vuelven a mirar las cuotas: entre planInfo.consulta_antes_h horas antes de cada partido
-const refresh = () => `entre ${planInfo.consulta_antes_h[0]} y ${planInfo.consulta_antes_h[1]} h antes de cada partido`;
+const hours = h => h < 1 ? `${Math.round(h * 60)} min` : `${String(h).replace('.', ',')} h`;
+const refresh = () => `entre ${hours(planInfo.consulta_antes_h[0])} y ${hours(planInfo.consulta_antes_h[1])} antes de cada partido`;
 // Las cuotas del fútbol se piden una vez al día (cuotas_de) y pueden ser mucho más viejas que la página: cada apuesta
 // avisa con la hora de las suyas. Las de la NBA son las de la página, y de esas avisa el aviso general.
 function oldOdds(r) {
