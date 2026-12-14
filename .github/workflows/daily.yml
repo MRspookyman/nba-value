@@ -15,11 +15,22 @@
 #
 # Secretos (Settings → Secrets and variables → Actions): ODDSPAPI_KEY (obligatorio); THE_ODDS_API_KEY (Betfair y
 # Pinnacle sin gastar OddsPapi: sin ella no caben las consultas de cada media hora) y NTFY_TOPIC (avisos al móvil).
+#
+# Reloj externo: GitHub casi nunca lanza las programadas de este repositorio (del 10 al 14/12, una sola). Por eso
+# cron-job.org lanza el workflow a mano cada media hora con `programada: true` (POST a
+# /repos/{repo}/actions/workflows/daily.yml/dispatches con un token que solo puede lanzar workflows de este
+# repositorio): se comporta como la programada (solo actualiza si toca). El cron de GitHub se queda de reserva; si los
+# dos llegan a la vez, el segundo espera (concurrency) y ya no le toca.
 name: daily
 on:
   schedule:
     - cron: "17,47 * * * *"
   workflow_dispatch:
+    inputs:
+      programada:
+        description: "Lanzada por el reloj externo: solo actualiza si toca, como la programada"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -54,6 +65,8 @@ jobs:
     env:
       # Canal de ntfy (secreto: quien lo sepa puede leerlo). Avisa de las apuestas nuevas y de los fallos
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      # Lanzada a mano por una persona (botón «Actualizar» o Run workflow): siempre actualiza y pide las cuotas
+      A_MANO: ${{ github.event_name == 'workflow_dispatch' && !inputs.programada }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -67,10 +80,10 @@ jobs:
           restore-keys: daily-
       - name: ¿Toca actualizar?
         id: due
-        if: github.event_name != 'workflow_dispatch'
+        if: env.A_MANO != 'true'
         run: python -m nbavalue due
       - name: Comprobar el secreto ODDSPAPI_KEY
-        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
+        if: env.A_MANO == 'true' || steps.due.outputs.due == 'true'
         env:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
         run: |
@@ -79,25 +92,25 @@ jobs:
             exit 1
           fi
       - name: Informe y resultados
-        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
+        if: env.A_MANO == 'true' || steps.due.outputs.due == 'true'
         env:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
           # Gratis, 500 créditos al mes: Betfair y Pinnacle (NBA y fútbol) sin gastar OddsPapi
           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
-          FORZAR: ${{ github.event_name == 'workflow_dispatch' && '--forzar' || '' }}
+          FORZAR: ${{ env.A_MANO == 'true' && '--forzar' || '' }}
         run: python -m nbavalue daily $FORZAR
       - name: Guardar la caché aunque falle el informe
         uses: actions/cache/save@v4
-        if: always() && (github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true')
+        if: always() && (env.A_MANO == 'true' || steps.due.outputs.due == 'true')
         with:
           path: data
           key: daily-${{ github.run_id }}
       - name: Publicar docs/
         # También si falla el informe: entonces solo cambian estado.json (las consultas ya hechas, para no volver a
         # pagarlas cada hora) y resultados.json, que se escriben enteros
-        if: always() && (github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true')
+        if: always() && (env.A_MANO == 'true' || steps.due.outputs.due == 'true')
         env:
-          MOTIVO: ${{ github.event_name == 'workflow_dispatch' && 'a mano' || steps.due.outputs.motivo }}
+          MOTIVO: ${{ env.A_MANO == 'true' && 'a mano' || steps.due.outputs.motivo }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
