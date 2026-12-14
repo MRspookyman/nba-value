@@ -56,6 +56,13 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .cond{margin-top:2px}
 .bet .warn{margin-top:10px}
 .stake b{font-weight:700}
+/* probabilidad de cobrar, ventaja y CLV del tipo */
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.facts div{background:var(--raised);border-radius:10px;padding:8px 10px}
+.facts span{display:block;font-size:12px;color:var(--muted)}
+.facts b{font-size:15px}
+.facts .pos{color:var(--good)}
+.facts .neg{color:#FF8A80}
 .open{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:600;text-decoration:none;
   white-space:nowrap;flex:none}
 .open svg{width:16px;height:16px}
@@ -259,6 +266,29 @@ function oldOdds(r) {
   const h = r.cuotas_de ? (Date.now() - Date.parse(r.cuotas_de)) / 36e5 : 0;
   return h > STALE_H ? `<p class="warn">${ICON.aviso}<span>Cuota vista hace ${Math.floor(h)} h (${esc(when(r.cuotas_de))}): puede haber cambiado.</span></p>` : '';
 }
+// Cifras de cada apuesta. Probabilidad de cobrar: la de Betfair sin margen más la oferta (+20 o pago anticipado).
+// Ventaja: lo que se gana de media por euro con esa probabilidad. CLV: cómo le va a este tipo de apuesta en el registro
+// de señales (signals.summary, mismo tipo y tramo que `signals._band`): de media, cuánto mejor era su cuota que la de
+// cierre, en tantos partidos.
+const pct = (x, d = 0) => dec(x * 100, d) + '\u00a0%';
+const sgnPct = x => (x > 0 ? '+' : x < 0 ? '−' : '') + pct(Math.abs(x), 1);
+const tone = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+const SIG = JSON.parse($('signals').textContent || '{}');
+function typeKey(r) {
+  if (isFut(r)) return r.en_plan ? 'futbol|alta' : 'futbol|baja';
+  if (r.en_plan) return 'ganador|alta';
+  return {ganador: 'ganador|baja', principal: 'principal|alta', alternativa: 'alternativa|alta'}[r.explorar_tipo] || '';
+}
+function facts(r) {
+  const t = (SIG.tipos || []).find(x => x.clave === typeKey(r)), ev = r.ev_mercado;
+  const clv = t && t.n && t.clv != null
+    ? `<b class="${tone(t.clv)}">${sgnPct(t.clv)}</b><span>en ${t.n} ${t.n === 1 ? 'partido' : 'partidos'}</span>`
+    : '<b>–</b><span>aún sin datos</span>';
+  return `<div class="facts">
+    <div><span>Prob. de cobrar</span><b>${pct(pPaid(r))}</b></div>
+    <div><span>Ventaja</span><b class="${tone(ev)}">${ev == null || Number.isNaN(+ev) ? '–' : sgnPct(+ev)}</b></div>
+    <div><span>CLV del tipo</span>${clv}</div></div>`;
+}
 function card(r) {
   const win = Boolean(r.en_plan), how = howToWin(r);
   const cond = `Solo si ${BOOK} paga ${dec(minOdds(r))} o más${isFut(r) && r.p_extra ? ' y el partido muestra «Pago anticipado»' : ''}.`;
@@ -267,7 +297,7 @@ function card(r) {
     <div class="bet-h"><span>${esc(head(r))}</span><span class="chip ${win ? 'win' : 'test'}">${win ? ICON.ok + 'Recomendada' : 'De prueba'}</span></div>
     <div class="bet-main"><div><p class="sel">${esc(betTitle(r))}</p><p class="mkt">${esc(r.partido)} · ${esc(mktLabel(r.mercado))}</p></div>
       <b class="odds">${dec(r.cuota)}</b></div>
-    ${how ? `<p class="how">${esc(how)}</p>` : ''}${oldOdds(r)}
+    ${how ? `<p class="how">${esc(how)}</p>` : ''}${facts(r)}${oldOdds(r)}
     <div class="bet-f"><p class="stake">Apuesta <b>${eur(stake(r))}</b></p>${link}</div>
     <p class="meta cond">${esc(cond)}</p>
   </article>`;
@@ -294,7 +324,7 @@ function render() {
     <p class="meta">${gone ? (gone === 1 ? 'La única de este informe ya ha empezado.' : `Las ${gone} de este informe ya han empezado.`) : stale ? 'Ninguna cuota de este informe cumple las reglas.' : 'Ninguna cuota cumple las reglas ahora mismo.'}</p>
     <p class="meta">Las cuotas se vuelven a mirar ${refresh()}.</p></div>`;
   put('list', html);
-  $('rules').textContent = `Importes para una banca de ${BANK} €: Kelly fraccionado (×${dec(planInfo.kelly)}) en las recomendadas y el mínimo (${eur(planInfo.min_stake)}) en las de prueba, que miden si la regla también funciona donde aún no hay pruebas. Si ${BOOK} paga menos que la mínima, no apuestes.`;
+  $('rules').textContent = `Importes para una banca de ${BANK} €: Kelly fraccionado (×${dec(planInfo.kelly)}) en las recomendadas y el mínimo (${eur(planInfo.min_stake)}) en las de prueba, que miden si la regla también funciona donde aún no hay pruebas. Si ${BOOK} paga menos que la mínima, no apuestes. Prob. de cobrar: la de Betfair sin margen, con la oferta si la hay. Ventaja: lo que se gana de media por cada euro apostado. CLV del tipo: de media, cuánto mejor fue la cuota de este tipo de apuesta que la de justo antes del partido; si es positivo a la larga, la regla gana.`;
 }
 
 // «Actualizar»: abre el workflow en GitHub Actions; allí se lanza a mano con «Run workflow»

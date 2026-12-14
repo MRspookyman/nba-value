@@ -362,6 +362,26 @@ def test_the_page_warns_when_the_odds_are_old(tmp_path):
     assert "ahora mismo" not in page["list"] and "Ninguna cuota de este informe cumple las reglas." in page["list"]
 
 
+def test_each_card_says_its_chance_edge_and_how_its_type_is_doing(tmp_path):
+    """Prob. de cobrar (Betfair sin margen más la oferta), ventaja y el CLV de su tipo en el registro de señales: la
+    recomendada del Ganador con «ganador|alta»; una prueba de un tipo sin señales liquidadas, sin datos."""
+    df = pd.DataFrame([
+        {**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True, "inicio_utc": LATER,
+         "ev_mercado": 0.0640},
+        _line("bbb222", "Under 220.5", "201", 0.49, "explorar", ev_mercado=-0.0, en_explorar=True,
+              explorar_tipo="principal", inicio_utc=LATER, p=0.53)])
+    summary = {"tipos": [{"clave": "ganador|alta", "n": 5, "clv": 0.0314},
+                         {"clave": "principal|alta", "n": 0, "clv": None}]}
+    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", STATE, summary).read_text(
+        encoding="utf-8")
+    shown = _render(html, NOW, tmp_path)["list"]
+    win, test = shown.split('<article class="bet test">')
+    assert "Prob. de cobrar</span><b>56\u00a0%</b>" in win                    # 0,55 + 0,01 de la oferta +20
+    assert 'Ventaja</span><b class="pos">+6,4\u00a0%</b>' in win
+    assert '<b class="pos">+3,1\u00a0%</b><span>en 5 partidos</span>' in win
+    assert "Prob. de cobrar</span><b>53\u00a0%</b>" in test and "<b>–</b><span>aún sin datos</span>" in test
+
+
 def test_the_page_starts_simple_and_keeps_nothing_of_the_user(tmp_path):
     """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app, y nada guardado
     del usuario. «Actualizar» abre el workflow en GitHub Actions (allí se lanza a mano). Los datos del informe siguen en
