@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -85,10 +84,10 @@ REF_PRICES = {"111": {"111": 1.40, "112": 3.20}, "500": {"500": 1.95, "501": 1.9
 PARTICIPANTS = {"10": "Boston Celtics", "20": "Los Angeles Lakers"}
 
 
-def _evaluate(refs, injuries=None, early_payout_until=None):
+def _evaluate(refs, injuries=None, early_payout=False):
     stats = RunStats()
     ctxs = build_contexts(_odds("bet365", BET_PRICES), PARTICIPANTS, _schedule(), _teams(), NOW, 36, stats, injuries)
-    settings = ValueSettings(kelly_fraction=0.25, bankroll=100, early_payout_until=early_payout_until)
+    settings = ValueSettings(kelly_fraction=0.25, bankroll=100, early_payout=early_payout)
     df = evaluate(_odds("bet365", BET_PRICES), "bet365", refs, MARKETS, ctxs, settings, stats)
     return ctxs, df, stats
 
@@ -225,7 +224,7 @@ def test_doubtful_star_is_flagged_and_an_out_one_is_not():
 def test_early_payout_only_adds_value_to_the_winner_market():
     refs = [("betfair-ex", _odds("betfair-ex", REF_PRICES))]
     _, plain, _ = _evaluate(refs)
-    _, offer, _ = _evaluate(refs, early_payout_until=date(2026, 12, 10))   # el partido empieza el 10 (en España)
+    _, offer, _ = _evaluate(refs, early_payout=True)
     w0, w1 = _row(plain, "Winner (incl. overtime)", "Lakers"), _row(offer, "Winner (incl. overtime)", "Lakers")
     # 3.10 está en el tramo 2.5-3.5: 1.65 % de ir +20 y perder
     assert w1["p_extra"] == pytest.approx(0.0165) and w1["p"] == pytest.approx(w0["p"])
@@ -235,12 +234,6 @@ def test_early_payout_only_adds_value_to_the_winner_market():
     total = _row(offer, "Over Under (incl. overtime)", "Over")
     assert total["p_extra"] == 0 and "early20" not in json.loads(total["liquidacion"])
     assert w1["p_casa"] == pytest.approx(devig([1.45, 3.10])[1])
-
-
-def test_early_payout_follows_the_game_date_not_the_run_date():
-    # La ejecución es del 9 y la oferta acaba el 9, pero el partido empieza el 10 a la 1:30 en España: sin oferta
-    _, ended, _ = _evaluate([("betfair-ex", _odds("betfair-ex", REF_PRICES))], early_payout_until=date(2026, 12, 9))
-    assert (ended["p_extra"] == 0).all() and not any("early20" in s for s in ended["liquidacion"])
 
 
 def test_thin_reference_far_from_book_is_ignored():

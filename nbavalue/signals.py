@@ -50,9 +50,12 @@ from .probability import kelly
 from .selection import (
     EXPLORE_MIN_EV,
     FOOTBALL,
+    Placed,
     Rules,
     _info,
     bf_margin,
+    family_of,
+    local_day,
     signal_type,
     stake_to_bet,
 )
@@ -85,15 +88,19 @@ MAX_PIN_PER_RUN = 30     # partidos por ejecución: /historical-odds tarda unos 
 
 def load(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    return {"generado": data.get("generado"), "senales": list(data.get("senales") or [])}
+    return {"generado": data.get("generado"), "revisiones": dict(data.get("revisiones") or {}),
+            "senales": list(data.get("senales") or [])}
 
 
 def save(path: Path, log: dict, now: pd.Timestamp) -> Path:
-    """Una señal por línea, ordenadas por inicio y clave (diffs pequeños: casi todo es añadir al final)."""
+    """Una señal por línea, ordenadas por inicio y clave (diffs pequeños: casi todo es añadir al final). Antes, lo que
+    decidió cada revisión de `_state` (`revisiones`)."""
     items = sorted(log["senales"], key=lambda e: (e["inicio"], e["clave"]))
     body = ",\n".join(json.dumps(e, ensure_ascii=False, separators=(",", ":"), sort_keys=True) for e in items)
+    reviews = json.dumps(log.get("revisiones") or {}, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'{{"generado":"{_iso(now)}","senales":[\n{body}\n]}}\n', encoding="utf-8")
+    path.write_text(f'{{"generado":"{_iso(now)}","revisiones":{reviews},"senales":[\n{body}\n]}}\n',
+                    encoding="utf-8")
     log["generado"] = _iso(now)
     return path
 
@@ -143,9 +150,11 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
              "kind": _info(r).get("kind"), "tipo": tipo, "veredicto": r.get("veredicto"),
              "propuesta": chosen and not stale, "cuota": _num(r["cuota"], 3), "p_ref": _num(r.get("p_ref")),
              "ev": round(ev, 4), "visto": _iso(now), "inicio": _iso(start), "vistas": 1}
-        for col in ("p_push", "p_extra"):
+        for col in ("p_push", "p_extra", "p_pin_vivo"):
             if (v := _num(r.get(col))) > 0:
                 e[col] = v
+        if e.get("p_pin_vivo"):  # Pinnacle al decidir (The Odds API): si también veía ventaja
+            e["ev_pin_vivo"] = round(float(r["ev_pin_vivo"]), 4)
         if seen is not None:  # fútbol: las cuotas pueden ser de antes
             e["cuotas_de"] = _iso(seen)
         # Dinero en Betfair cuando salió la señal, para medir más adelante si el CLV depende de él
@@ -160,6 +169,16 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
         by_key[key] = e
         new += 1
     return new
+
+
+def placed(log: dict, now: pd.Timestamp) -> list[Placed]:
+    """Las apuestas de la app de partidos de ayer en adelante, para que los topes por partido, familia y día
+    (`selection.plan_candidates` y `explore_candidates`) cuenten también las de ejecuciones anteriores."""
+    since = now - pd.Timedelta(days=1)
+    return [Placed(clave=e["clave"], partido=str(e.get("partido")), familia=family_of(e.get("kind"), e.get("mercado")),
+                   grupo=FOOTBALL if e.get("tipo") == FOOTBALL else "nba", dia=local_day(pd.Timestamp(e["inicio"])),
+                   categoria=e["apuesta"]["categoria"])
+            for e in log["senales"] if e.get("apuesta") and pd.Timestamp(e["inicio"]) >= since]
 
 
 def _legacy_rule(e: dict) -> tuple[float, str] | None:
@@ -278,6 +297,17 @@ def settle(log: dict, cierre: dict, now: pd.Timestamp, partidos: dict | None = N
     return done
 
 
+def closing_wanted(log: dict, now: pd.Timestamp) -> dict[str, str]:
+    """{fixture_id: inicio} de los partidos NBA ya terminados con señales que esperan su cuota de cierre (para
+    `cloud.update`; los del fútbol los trae `futbol_diario.update_results`)."""
+    out = {}
+    for e in log["senales"]:
+        start = pd.Timestamp(e["inicio"])
+        if e.get("tipo") != FOOTBALL and "clv" not in e and not e.get("sin_cierre") and now >= start + SETTLE_AFTER:
+            out[e["clave"].split("|", 1)[0]] = e["inicio"]
+    return out
+
+
 def _pin_prob(history: dict, mid: str, oid: str, t: pd.Timestamp) -> float | None:
     """Probabilidad sin margen (multiplicativa, como el cierre) de `oid` en el mercado `mid` del historial de Pinnacle,
     con la última cuota activa de cada resultado publicada hasta `t`; None si falta la de algún resultado del mercado
@@ -389,12 +419,19 @@ def _result_game(g: dict) -> dict:
 
 def _settle_bet(b: dict, start: pd.Timestamp, partidos: dict, now: pd.Timestamp) -> bool:
     """Liquida una apuesta pendiente de la app con el resultado (reglas de bet365, con la oferta +20 y el pago
-    anticipado); si en GIVE_UP no hay resultado, queda «sin resultado» y no cuenta. True si ha cambiado."""
+    anticipado). Si en GIVE_UP no hay resultado, queda «sin resultado» y no cuenta. Si hay resultado pero no se puede
+    comprobar la oferta (falta la jugada a jugada o el orden de los goles: `grade` da None, y solo pasa con apuestas
+    que han perdido), cuenta como perdida: sacarla de los totales solo quitaría derrotas e inflaría el yield. True si
+    ha cambiado."""
     if b.get("estado") != PENDING or now < start + SETTLE_AFTER:
         return False
     game = partidos.get(b["game_id"])
     try:
-        res = grade(json.loads(b["liquidacion"]), _result_game(game)) if game else None
+        info = json.loads(b["liquidacion"])
+        res = grade(info, _result_game(game)) if game else None
+        if res is None and game and now - start > GIVE_UP:
+            plain = grade({**info, "early20": False, "early2": False}, _result_game(game))
+            res = plain and (plain[0], f"{plain[1]} · sin datos para comprobar la oferta: se cuenta como {plain[0]}")
     except (KeyError, TypeError, ValueError):
         res = None
     if res is None:
@@ -460,24 +497,30 @@ def _pct(x: float) -> str:
     return f"{x * 100:.0f} %"
 
 
-def _state(xs: list[float]) -> str:
+def _state(xs: list[float], done: dict[str, str] | None = None) -> str:
     """«funciona», «no_funciona» o «midiendo» con los CLV por partido en orden de inicio. Solo se decide en las
     revisiones de CHECKPOINTS, con los n primeros partidos de cada una (lo que llegue después espera a la siguiente):
     «funciona» si n ≥ GRADUATE_N y la cota inferior (media − _Z · error típico) pasa de 0; «no_funciona» si la
     superior queda por debajo. _Z reparte ALPHA entre todos los grupos y revisiones (Bonferroni), así que el error
     de dar por buena una regla que no gana es como mucho ALPHA en todo el resumen. Una revisión que no decide
-    mantiene lo de la anterior."""
+    mantiene lo de la anterior.
+
+    `done` ({"20": estado, ...}, guardado en `revisiones`) es lo que decidió cada revisión cuando llegó: no se vuelve
+    a hacer. Sin eso, al borrarse las señales de más de KEEP_DAYS los «n primeros» cambiarían cada día y cada revisión
+    se repetiría con otra muestra, que es justo lo que la corrección no cubre."""
+    done = {} if done is None else done
     state = "midiendo"
     for c in CHECKPOINTS:
-        if len(xs) < c:
-            break
-        part = xs[:c]
-        mean = sum(part) / c
-        half = _Z * (sum((x - mean) ** 2 for x in part) / (c - 1)) ** 0.5 / c ** 0.5
-        if c >= GRADUATE_N and mean - half > 0:
-            state = "funciona"
-        elif mean + half < 0:
-            state = "no_funciona"
+        if str(c) not in done:
+            if len(xs) < c:
+                break
+            part = xs[:c]
+            mean = sum(part) / c
+            half = _Z * (sum((x - mean) ** 2 for x in part) / (c - 1)) ** 0.5 / c ** 0.5
+            done[str(c)] = ("funciona" if c >= GRADUATE_N and mean - half > 0
+                            else "no_funciona" if mean + half < 0 else "midiendo")
+        if done[str(c)] != "midiendo":
+            state = done[str(c)]
     return state
 
 
@@ -511,10 +554,11 @@ def summary(log: dict, rules: Rules) -> dict:
             else:
                 rng = (f"ventaja desde {_pct(rules.min_ev)}" if band == "alta"
                        else f"ventaja de {_pct(EXPLORE_MIN_EV)} a {_pct(rules.min_ev)}")
+            done = log.setdefault("revisiones", {}).setdefault(f"{tipo}|{band}", {})
             rows.append({"clave": f"{tipo}|{band}", "nombre": _NAMES[tipo], "rango": rng,
                          "nota": _NOTES.get((tipo, band), ""),
                          "n": n, "senales": sum(len(v) for v in clusters.values()), "clv": round(mean, 4), "ic": ic,
-                         "estado": _state(xs)})
+                         "estado": _state(xs, done)})
     pending = sum(1 for e in recent if "clv" not in e and not e.get("sin_cierre"))
     first = min((e["visto"] for e in recent), default=None)
     return {"desde": first, "tipos": rows, "pendientes": pending, "total": len(recent), "banca": bank(log),

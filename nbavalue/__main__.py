@@ -21,6 +21,7 @@ from .oddspapi import OddsPapi, OddsPapiError, QuotaError
 from .selection import (BF_MAX_MARGIN, EXPLORE_MIN_EV, FAIR_EV, FOOTBALL_LEAGUES, FOOTBALL_MIN_ODDS, MAX_EXPLORE,
                         MAX_EXPLORE_FUTBOL, Rules, daily_plan, explore_candidates, grade_frame, plan_candidates)
 from .store import Store
+from .theoddsapi import TheOddsApi
 from .value import LOCAL_TZ, GameContext, RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate
 
 PARTICIPANTS_KEY = "oddspapi:participants:renovados"  # la lista de equipos se renueva como mucho una vez al día
@@ -145,7 +146,8 @@ def _nba_plan(cfg: Config, args, sched: pd.DataFrame, now: pd.Timestamp, estado:
     """(minutos de caché de las cuotas NBA, si es la consulta que apunta docs/estado.json); None: hoy no hay NBA.
     Fuera de la nube (`estado` None), las de siempre. En la ejecución de cada hora se piden si algún partido las pide
     (`horario.pending`) o, a mano (`forced`), si alguno empieza dentro del alcance; si no, se reutilizan las de la última
-    consulta mientras valgan (`horario.fresh`: siguen en la caché de data/, sin gastar), y si no, no hay NBA."""
+    consulta mientras valgan (`horario.fresh`: siguen en la caché de data/, sin gastar; `_nba` les pone su hora en
+    `cuotas_de`), y si no, no hay NBA."""
     if estado is None:
         return (0 if args.refresh_odds else cfg.odds_cache_minutes), False
     starts, last = nba_starts(sched, now), estado.get("nba")
@@ -211,7 +213,7 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store, now: pd.Timestamp,
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
         stats.warnings.append(f"Convención de hándicap invertida detectada ({disagree} vs {agree}); se corrige el signo")
-    settings = ValueSettings(cfg.kelly_fraction, cfg.initial_bankroll, sign, cfg.early_payout_until)
+    settings = ValueSettings(cfg.kelly_fraction, cfg.initial_bankroll, sign, cfg.nba_offer)
     ctxs = build_contexts(bet, participants, sched, teams, now, args.hours, stats, injuries)
     if not ctxs:
         print(_nba_window_note(bet, bet_slug, now, args.hours))
@@ -247,6 +249,11 @@ def _nba(cfg: Config, args, api: OddsPapi, store: Store, now: pd.Timestamp, esta
         out, done = (pd.DataFrame(), None, None, 0), isinstance(exc, QuotaError)
     if scheduled and done:
         estado["nba"] = now
+    # La hora de las cuotas, como en el fútbol: reutilizadas, pueden tener hasta 4 h. Con más de signals.STALE la app
+    # no las apuesta y la página avisa de cuándo son.
+    seen = now if scheduled or estado is None else estado.get("nba")
+    if not out[0].empty and seen is not None:
+        out[0]["cuotas_de"] = seen.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
     return out
 
 
@@ -259,14 +266,15 @@ def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float, estad
         return pd.DataFrame()
     ref = next((s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()), "betfair-ex")
     path = Path("docs") / futbol_diario.FILE
+    odds_api = TheOddsApi(cfg.odds_api_key, cfg.odds_api_budget) if cfg.odds_api_key and ref == "betfair-ex" else None
     last = estado.get("futbol") if estado is not None else None
     recent = last is not None and now - last < pd.Timedelta(minutes=cfg.odds_cache_minutes)
     try:
         if estado is None or (forced and not recent):
-            snap, done = futbol_diario.refresh(api, path, now, hours, cfg.bet_bookmaker, ref)
+            snap, done = futbol_diario.refresh(api, path, now, hours, cfg.bet_bookmaker, ref, odds_api=odds_api)
         else:
             snap, done = futbol_diario.refresh(api, path, now, horario.ANTES_MAX / pd.Timedelta(hours=1),
-                                               cfg.bet_bookmaker, ref, scheduled=True, last=last)
+                                               cfg.bet_bookmaker, ref, scheduled=True, last=last, odds_api=odds_api)
         if done and estado is not None:
             estado["futbol"] = now
         fut = futbol_diario.rows(snap, now, hours, cfg.football_offer, cfg.initial_bankroll, cfg.kelly_fraction)
@@ -281,12 +289,13 @@ def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float, estad
 
 
 def cmd_report(cfg: Config, args, signals_summary: dict | None = None, estado: dict | None = None,
-               forced: bool = False) -> pd.DataFrame | None:
+               forced: bool = False, prior=()) -> pd.DataFrame | None:
     """Informe del día: evalúa las cuotas de la NBA y, con FUTBOL=1, las del fútbol, elige las ganadoras (en_plan) y
     las apuestas de prueba (en_explorar) y escribe la página. Devuelve las cuotas evaluadas (None si no hay) para el
     registro de señales. `signals_summary` es el resumen del registro que va en los datos de la página (si no, el de
     docs/senales.json si existe). `estado` (docs/estado.json, en la nube) dice cuándo se pidieron las últimas cuotas de
-    cada deporte, para pedirlas solo cuando toca (`horario`); `forced`, la ejecución lanzada a mano, que las pide igual."""
+    cada deporte, para pedirlas solo cuando toca (`horario`); `forced`, la ejecución lanzada a mano, que las pide igual.
+    `prior`: las apuestas de la app de ejecuciones anteriores (`signals.placed`), que cuentan para los topes."""
     min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     rules = dataclasses.replace(_rules(cfg), min_ev=min_ev)
     if signals_summary is None:
@@ -311,12 +320,12 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None, estado: d
     plan = daily_plan(df, rules, bank, ("A", "B"))
     # en_plan: elegida por el plan sin mirar el importe (la página lo da en % de la banca y en euros con 100 €);
     # stake_plan: el importe para la banca nominal.
-    taken = plan_candidates(df, rules, ("A", "B"))
+    taken = plan_candidates(df, rules, ("A", "B"), prior)
     df["en_plan"] = df.index.isin(taken)
     df["stake_plan"] = plan["stake"].reindex(df.index)
     df["redondeada"] = plan["redondeada"].reindex(df.index)
     # en_explorar: apuestas de prueba con el importe mínimo (la misma lógica donde aún no hay pruebas)
-    df["en_explorar"] = df.index.isin(explore_candidates(df, rules, taken))
+    df["en_explorar"] = df.index.isin(explore_candidates(df, rules, taken, prior=prior))
     stamp = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
     out = cfg.reports_dir / f"value_{stamp}.csv"
     df.to_csv(out, index=False, encoding="utf-8-sig")
@@ -450,7 +459,7 @@ def _pinnacle(cfg: Config, log: dict) -> int:
 
 def _starts(cfg: Config, now: pd.Timestamp) -> dict[str, list[pd.Timestamp]]:
     """Hora de inicio de los partidos por jugar de cada deporte, de ESPN (gratis): la NBA, del calendario de la
-    temporada (en la caché de data/ si es reciente); el fútbol, con FUTBOL=1, los de las cinco grandes ligas en las
+    temporada (en la caché de data/ si es reciente); el fútbol, con FUTBOL=1, los de las ligas del informe en las
     próximas horas. Si ESPN no responde, ese deporte sale vacío (lo dice el registro)."""
     out: dict[str, list[pd.Timestamp]] = {"nba": [], "futbol": []}
     try:
@@ -484,16 +493,24 @@ def cmd_daily(cfg: Config, args) -> None:
     site.mkdir(exist_ok=True)
     estado = horario.load(site / horario.FILE)
     rules = _rules(cfg)
-    # Primero los resultados y las cuotas de cierre: con ellas el registro de señales mide el CLV de lo de anoche y
-    # el resumen de la página sale al día.
-    res = cloud.update(cfg, site / "resultados.json")
+    # Primero los resultados y las cuotas de cierre (las de los partidos con señales, aunque no salgan en la lista de
+    # terminados de la liga): con ellas el registro de señales mide el CLV de lo de anoche y el resumen de la página
+    # sale al día.
     log_path = site / signals.FILE
     try:
         log = signals.load(log_path)
-        closed = signals.settle(log, res.get("cierre") or {}, pd.Timestamp.now(tz="UTC"), res.get("partidos") or {})
     except Exception as exc:  # noqa: BLE001 - el registro es para medir: sin él, el informe sale igual
         print(f"[aviso] registro de señales: {exc}")
-        log, closed = None, 0
+        log = None
+    res = cloud.update(cfg, site / "resultados.json", wanted=signals.closing_wanted(log, start) if log else None)
+    closed = 0
+    if log is not None:
+        try:
+            closed = signals.settle(log, res.get("cierre") or {}, pd.Timestamp.now(tz="UTC"),
+                                    res.get("partidos") or {})
+        except Exception as exc:  # noqa: BLE001
+            print(f"[aviso] registro de señales: {exc}")
+            log = None
     if log is not None:
         try:
             _pinnacle(cfg, log)
@@ -502,7 +519,14 @@ def cmd_daily(cfg: Config, args) -> None:
     summary = signals.summary(log, rules) if log is not None else {}
     report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, no_ref=False,
                                      refresh_odds=False, refresh=True, no_open=True)
-    df = cmd_report(cfg, report_args, signals_summary=summary, estado=estado, forced=args.forzar)
+    prior = signals.placed(log, start) if log is not None else ()
+    try:
+        df = cmd_report(cfg, report_args, signals_summary=summary, estado=estado, forced=args.forzar, prior=prior)
+    except Exception:
+        # Las consultas hechas quedan apuntadas (el workflow sube docs/ aunque falle): si no, cada hora se volverían
+        # a pedir y pagar las mismas cuotas mientras dure el fallo. El error sigue: GitHub avisa por correo.
+        horario.save(site / horario.FILE, estado)
+        raise
     shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
     write_app_files(site)
     if log is not None:

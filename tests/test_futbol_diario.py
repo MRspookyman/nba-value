@@ -135,13 +135,87 @@ def test_espn_is_asked_by_month_and_day_by_day_if_the_month_fails():
     assert [d for _, d in new_year.calls] == ["202612", "202701"]
 
 
+class FakeOddsApi:
+    """The Odds API de mentira: los partidos de cada liga (id de OddsPapi) con Betfair y, si se da, Pinnacle."""
+
+    def __init__(self, events=(), fail=False):
+        self.events, self.fail, self.calls, self.used = list(events), fail, [], 7
+
+    def h2h(self, tid, start, end):
+        self.calls.append(tid)
+        if self.fail:
+            raise fd.theoddsapi.OddsApiError("/soccer_epl/odds -> HTTP 401")
+        return [e for e in self.events if e["_liga"] == tid]
+
+
+def odds_event(tid, start, home, away, bf, pin=None) -> dict:
+    def book(key, prices):
+        return {"key": key, "markets": [{"key": "h2h", "outcomes": [
+            {"name": home, "price": prices[0]}, {"name": "Draw", "price": prices[1]}, {"name": away, "price": prices[2]}]}]}
+    books = [book("betfair_ex_eu", bf)] + ([book("pinnacle", pin)] if pin else [])
+    return {"_liga": tid, "commence_time": start, "home_team": home, "away_team": away, "bookmakers": books}
+
+
+def test_with_the_odds_api_betfair_costs_no_oddspapi_request(tmp_path):
+    """Betfair (y Pinnacle) del fútbol de The Odds API: OddsPapi solo se gasta en bet365. Los equipos se emparejan por
+    nombre y hora, aunque vengan al revés; si The Odds API falla o no trae el partido, Betfair sale de OddsPapi."""
+    get = espn({"eng.1": [soon(2)], "esp.1": [], "ita.1": [], "ger.1": [], "fra.1": [], "eng.2": []})
+    start = (NOW + pd.Timedelta(hours=2)).isoformat()
+    book = [fixture("a", 17, start, (2.6, 3.4, 2.9), names=("Arsenal", "Chelsea"))]
+    exch = [fixture("a", 17, start, ref=(2.5, 3.5, 3.1), names=("Arsenal", "Chelsea"))]
+    swapped = odds_event(17, start, "Chelsea FC", "Arsenal FC", bf=(3.0, 3.5, 2.5), pin=(3.05, 3.45, 2.45))
+    api, alt = FakeApi(book=book, exch=exch), FakeOddsApi([swapped])
+    snap, done = fd.refresh(api, tmp_path / fd.FILE, NOW, 4, BET, REF, log=lambda _: None, get=get, odds_api=alt)
+    assert done and api.calls == [((17,), BET)] and alt.calls == [17]          # 1 petición de OddsPapi, no 2
+    f = snap["partidos"][0]
+    assert f["ref"] == {"101": 2.5, "102": 3.5, "103": 3.0} and f["pin"]["101"] == 2.45   # el 1 es el Arsenal
+    assert snap["fuente_ref"] == "the-odds-api" and f["bolsa"] == {}
+    rows = fd.rows(snap, NOW, 4, True, 10, 0.5).set_index("outcome_id")
+    p_pin = 1 / 2.45 / (1 / 3.05 + 1 / 3.45 + 1 / 2.45)
+    assert rows.loc["101", "p_pin_vivo"] == pytest.approx(p_pin)
+    assert rows.loc["101", "ev_pin_vivo"] == pytest.approx((p_pin + fd.offer_extra(p_pin)) * 2.6 - 1)
+
+    for other in (FakeOddsApi([swapped], fail=True),                            # The Odds API no responde
+                  FakeOddsApi([odds_event(17, start, "Everton", "Fulham", bf=(2.0, 3.4, 4.0))])):  # otro partido
+        api = FakeApi(book=book, exch=exch)
+        snap, done = fd.refresh(api, tmp_path / "otro.json", NOW, 4, BET, REF, log=lambda _: None, get=get,
+                                odds_api=other)
+        assert done and api.calls == [((17,), BET), ((17,), REF)]            # Betfair, de OddsPapi
+        assert snap["partidos"][0]["ref"] == {"101": 2.5, "102": 3.5, "103": 3.1} and snap["fuente_ref"] == "oddspapi"
+
+
+def test_the_odds_api_client_counts_its_credits():
+    calls = []
+
+    class R:
+        def __init__(self, status=200, used="12"):
+            self.status_code, self.headers, self.text = status, {"x-requests-used": used}, "error"
+
+        def json(self):
+            return [{"id": "e1"}]
+
+    def get(url, params=None, timeout=None):
+        calls.append((url, params))
+        return R()
+
+    client = fd.theoddsapi.TheOddsApi("k", monthly_budget=12, get=get)
+    assert client.h2h(18, NOW, NOW + pd.Timedelta(hours=4)) == [{"id": "e1"}] and client.used == 12
+    url, params = calls[0]
+    assert url.endswith("/sports/soccer_efl_champ/odds") and params["bookmakers"] == "betfair_ex_eu,pinnacle"
+    assert params["commenceTimeFrom"] == "2026-12-11T17:20:00Z" and params["markets"] == "h2h"
+    with pytest.raises(fd.theoddsapi.OddsApiError):                             # presupuesto agotado: no pide
+        client.h2h(17, NOW, NOW + pd.Timedelta(hours=4))
+    assert len(calls) == 1
+    assert set(fd.LEAGUES) <= set(fd.theoddsapi.SPORTS)                         # cada liga del informe tiene clave
+
+
 def test_refresh_leaves_the_nba_and_the_coming_days_their_requests(tmp_path):
     reserve = fd.nba_reserve(NOW) + fd.football_reserve(NOW)
     assert fd.nba_reserve(NOW) == fd.NBA_PER_DAY * 21                     # del 11 al 31 de diciembre
     assert fd.football_reserve(NOW) == fd.FUTBOL_PER_DAY * 20             # del 12 al 31
     assert fd.football_reserve(pd.Timestamp("2026-12-31T17:00:00Z")) == 0
     msgs = []
-    five = espn({slug: [soon(5)] for _, slug in fd.LEAGUES.values()})     # las cinco ligas juegan
+    five = espn({slug: [soon(5)] for _, slug in fd.LEAGUES.values()})     # las seis ligas juegan
     api = FakeApi(used=240 - reserve - 2)                                 # caben 2, hacen falta 3
     snap, done = fd.refresh(api, tmp_path / fd.FILE, NOW, 36, BET, REF, log=msgs.append, get=five)
     assert api.calls == [] and snap["generado"] is None
@@ -150,8 +224,8 @@ def test_refresh_leaves_the_nba_and_the_coming_days_their_requests(tmp_path):
 
     api = FakeApi(used=240 - reserve - 3)
     fd.refresh(api, tmp_path / fd.FILE, NOW, 36, BET, REF, log=lambda _: None, get=five)
-    assert [c[1] for c in api.calls] == [BET, REF, REF]                   # 5 ligas: Betfair en dos tandas
-    assert [len(c[0]) for c in api.calls] == [5, 3, 2]
+    assert [c[1] for c in api.calls] == [BET, REF, REF]                   # 6 ligas: Betfair en dos tandas
+    assert [len(c[0]) for c in api.calls] == [6, 3, 3]
 
 
 def test_without_betfair_nothing_is_saved_and_the_next_run_retries(tmp_path):

@@ -277,7 +277,7 @@ const SIG = JSON.parse($('signals').textContent || '{}');
 function typeKey(r) {
   if (isFut(r)) return r.en_plan ? 'futbol|alta' : 'futbol|baja';
   if (r.en_plan) return 'ganador|alta';
-  return {ganador: 'ganador|baja', principal: 'principal|alta', alternativa: 'alternativa|alta'}[r.explorar_tipo] || '';
+  return {ganador: 'ganador|baja', principal: 'principal|alta'}[r.explorar_tipo] || '';
 }
 function facts(r) {
   const t = (SIG.tipos || []).find(x => x.clave === typeKey(r)), ev = r.ev_mercado;

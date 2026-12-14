@@ -7,8 +7,9 @@ import json
 import pandas as pd
 import pytest
 
-from nbavalue.selection import (FAIR_EV, Rules, assess, bf_margin, daily_plan, explore_candidates, explore_type,
-                                grade_frame, level, signal_type, stake_to_bet, thin_betfair, verdict)
+from nbavalue.selection import (FAIR_EV, Placed, Rules, assess, bf_margin, daily_plan, explore_candidates,
+                                explore_type, grade_frame, level, local_day, plan_candidates, signal_type, stake_to_bet,
+                                thin_betfair, verdict)
 
 RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max_picks=10, max_exposure=1.0)
 WINNER = json.dumps({"kind": "moneyline", "period": "game"})
@@ -109,7 +110,8 @@ def test_only_the_full_game_winner_can_be_a_or_b(liq):
 
 @pytest.mark.parametrize("kw, expected", [
     ({}, "ganadora"),
-    ({"liquidacion": TOTAL}, "explorar"),                       # Betfair ve +4 % en un total: apuesta de prueba
+    ({"liquidacion": TOTAL, "linea_principal": True}, "explorar"),  # Betfair ve +4 % en el total: de prueba
+    ({"liquidacion": TOTAL}, "sin_validar"),                    # ... en una línea alternativa: solo se apunta
     ({"liquidacion": TEAM_TOTAL}, "sin_validar"),               # ... en los puntos de un equipo: ni de prueba
     ({"liquidacion": Q1}, "sin_validar"),                       # ... en un cuarto
     ({"p_casa": 0.25}, "descartada"),                          # Betfair 40 % y bet365 25 %: precio erróneo
@@ -129,11 +131,11 @@ def test_verdict(kw, expected):
 def test_grade_frame_adds_verdict_reason_and_market_ev():
     g = grade_frame(pd.DataFrame([pick(), pick(id="b", liquidacion=TEAM_TOTAL), pick(id="c", liquidacion=TOTAL)]),
                     RULES)
-    assert list(g["veredicto"]) == ["ganadora", "sin_validar", "explorar"]
+    assert list(g["veredicto"]) == ["ganadora", "sin_validar", "sin_validar"]
     assert g["ev_mercado"].iloc[0] == pytest.approx(0.40 * 2.60 - 1)
     assert "solo vale en el Ganador" in g["motivo"].iloc[1]
-    assert "apuesta de prueba" in g["motivo"].iloc[2]
-    assert list(g["explorar_tipo"].fillna("-")) == ["-", "-", "alternativa"]
+    assert "línea alternativa" in g["motivo"].iloc[2] and "pierden frente al cierre" in g["motivo"].iloc[2]
+    assert list(g["explorar_tipo"].fillna("-")) == ["-", "-", "-"]
 
 
 # ---------------------------------------------------------------- nivel: recomendada, prueba, aceptable, no apostar
@@ -201,7 +203,9 @@ def test_exploration_tells_the_main_line_from_the_alternatives():
     alt = pick(id="x", liquidacion=TOTAL, market_id=12, p_casa=0.30, seleccion="Over 230.5", cuota=3.5, p_ref=0.31)
     g = grade_frame(pd.DataFrame([main, alt]), RULES)
     assert list(g["linea_principal"]) == [True, False]
-    assert list(g["explorar_tipo"]) == ["principal", "alternativa"]
+    # La alternativa ya no es apuesta de prueba (pierde al cierre en el registro), pero el registro la sigue apuntando
+    assert list(g["explorar_tipo"].fillna("-")) == ["principal", "-"]
+    assert signal_type(g.iloc[1], RULES)[0] == "alternativa" and g["veredicto"].iloc[1] == "sin_validar"
 
 
 @pytest.mark.parametrize("kw", [
@@ -215,12 +219,13 @@ def test_exploration_keeps_the_safety_filters(kw):
 
 def test_exploration_picks_skip_the_winners_family_and_respect_the_limits():
     rows = [
-        pick(id="w"),                                                                          # ganadora: CHA
-        pick(id="s", liquidacion=SIDE, seleccion="Charlotte Hornets +3.5"),   # mismo lado: no
-        pick(id="t", liquidacion=TOTAL, seleccion="Over 220.5"),              # otra familia: sí
-        pick(id="g2", partido="DEN @ GS", p_ref=0.39),                        # Ganador +1,4 %
-        pick(id="t2", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Under 230.5"),
-        pick(id="t3", partido="DEN @ GS", liquidacion=TOTAL, seleccion="Over 232.5", p_ref=0.45),
+        pick(id="w", market_id=1),                                                             # ganadora: CHA
+        pick(id="s", market_id=2, liquidacion=SIDE, seleccion="Charlotte Hornets +3.5"),       # mismo lado: no
+        pick(id="t", market_id=3, liquidacion=TOTAL, seleccion="Over 220.5", p_casa=0.49),     # otra familia: sí
+        pick(id="g2", market_id=1, partido="DEN @ GS", p_ref=0.39),                            # Ganador +1,4 %
+        pick(id="t2", market_id=4, partido="DEN @ GS", liquidacion=TOTAL, seleccion="Under 230.5", p_casa=0.30),
+        pick(id="t3", market_id=5, partido="DEN @ GS", liquidacion=TOTAL, seleccion="Over 232.5", p_ref=0.45,
+             p_casa=0.49),                                                                     # la línea principal
     ]
     g = grade_frame(pd.DataFrame(rows, index=[r["id"] for r in rows]), RULES)
     assert g.loc["w", "veredicto"] == "ganadora"
@@ -228,6 +233,29 @@ def test_exploration_picks_skip_the_winners_family_and_respect_the_limits():
     assert explore_candidates(g, RULES, taken=["w"]) == ["g2", "t3", "t"]
     assert explore_candidates(g, RULES, taken=["w"], limit=2) == ["g2", "t3"]
     assert explore_candidates(g.iloc[0:0], RULES) == []
+
+
+def test_the_caps_count_the_bets_of_earlier_runs():
+    """Con una consulta por partido hay varias ejecuciones al día: los topes cuentan las apuestas ya apuntadas."""
+    start = "2026-12-15T01:00:00Z"
+    ids = {"outcome_id": "o", "inicio_utc": start}
+    rows = [pick(id="w", fixture_id="f1", market_id=1, **ids),                                    # ganadora: CHA
+            pick(id="t", fixture_id="f1", market_id=3, liquidacion=TOTAL, seleccion="Over 220.5", p_casa=0.49, **ids),
+            pick(id="g2", fixture_id="f2", market_id=1, partido="DEN @ GS", p_ref=0.39, **ids)]
+    g = grade_frame(pd.DataFrame(rows, index=[r["id"] for r in rows]), RULES)
+    day = local_day(pd.Timestamp(start))
+    assert explore_candidates(g, RULES) == ["g2", "t"]
+    four = [Placed(f"x{i}|1|o", f"G{i}", "lado", "nba", day, "explorar") for i in range(4)]
+    assert explore_candidates(g, RULES, prior=four) == []                       # ya van 4 de prueba ese día
+    assert explore_candidates(g, RULES, prior=[Placed(p.clave, p.partido, p.familia, p.grupo, "2026-12-13",
+                                                      p.categoria) for p in four]) == ["g2", "t"]  # otro día
+    assert explore_candidates(g, RULES, prior=[Placed("x|9|o", "DEN @ GS", "lado", "nba", day,
+                                                      "explorar")]) == ["t"]    # ya hay un lado de DEN @ GS
+    assert explore_candidates(g, RULES, prior=[Placed("f1|3|o", "NYK @ CHA", "puntos", "nba", day,
+                                                      "explorar")]) == ["g2", "t"]  # la misma, vista otra vez
+    # Recomendadas: otra apuesta del mismo lado ya apuntada bloquea; la misma, no
+    assert plan_candidates(g, RULES, prior=[Placed("f1|2|o", "NYK @ CHA", "lado", "nba", day, "explorar")]) == []
+    assert plan_candidates(g, RULES, prior=[Placed("f1|1|o", "NYK @ CHA", "lado", "nba", day, "explorar")]) == ["w"]
 
 
 @pytest.mark.parametrize("kelly_stake, expected", [

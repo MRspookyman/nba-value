@@ -201,6 +201,57 @@ def test_the_app_bets_are_settled_with_the_results_and_summarized():
     assert bank["desde"] == "2026-12-10T17:20:00Z"
 
 
+def test_a_loss_whose_offer_cannot_be_checked_counts_as_lost_not_as_missing():
+    """Sin jugada a jugada (o sin el orden de los goles) no se sabe si la oferta pagó: solo pasa con apuestas que
+    han perdido. Si a los 5 días sigue sin saberse, se cuenta perdida; sacarla de los totales inflaría el yield."""
+    log = {"senales": [_entry("g2|m1|a", inicio="2026-12-10T03:00:00Z",
+                              apuesta=_bet("recomendada", 3.0, 0.80, _ml(30, home=30, away=40, early20=True), "g2"))]}
+    partidos = {"g2": {"inicio_utc": "2026-12-10T03:00:00+00:00", "pts": {"30": 100, "40": 105},
+                       "quarters": {"30": [30, 30, 20, 20], "40": [20, 20, 30, 35]}, "overtime": {"30": 0, "40": 0},
+                       "max_lead_aprox": {"30": 20 - 1, "40": 6}}}         # al final de cada cuarto, +19 como mucho
+    signals.settle(log, {}, pd.Timestamp("2026-12-12T17:20:00Z"), partidos)
+    assert log["senales"][0]["apuesta"]["estado"] == "pendiente"              # aún puede llegar la jugada a jugada
+    signals.settle(log, {}, pd.Timestamp("2026-12-10T03:00:00Z") + signals.GIVE_UP + pd.Timedelta(hours=1), partidos)
+    b = log["senales"][0]["apuesta"]
+    assert (b["estado"], b["beneficio"]) == ("perdida", -0.80) and "sin datos para comprobar la oferta" in b["detalle"]
+
+
+def test_each_review_is_decided_once_even_if_old_signals_leave_the_window():
+    done = {}
+    losing = [-0.10, -0.12] * 10                                              # 20 partidos que pierden con claridad
+    assert signals._state(losing, done) == "no_funciona" and done == {"20": "no_funciona"}
+    # 120 días después las primeras ya no están: con otros 20 «primeros» la revisión de 20 no se vuelve a hacer
+    assert signals._state([0.05, 0.06] * 10, done) == "no_funciona"
+    assert signals._state([0.05, 0.06] * 10) == "midiendo"
+
+
+def test_the_nba_games_waiting_for_their_close_are_asked_by_id():
+    log = {"senales": [
+        _entry("f1|m1|a", inicio="2026-12-12T00:30:00Z"),                     # terminado, sin cierre: se pide
+        _entry("f1|m2|o", inicio="2026-12-12T00:30:00Z", tipo="principal"),   # el mismo partido
+        _entry("f2|m1|a", inicio="2026-12-12T00:30:00Z", clv=0.02),           # ya tiene cierre
+        _entry("f3|m1|a", inicio="2026-12-12T00:30:00Z", sin_cierre=True),    # ya no llegará
+        _entry("f4|101|101", inicio="2026-12-11T20:00:00Z", tipo="futbol"),   # fútbol: por futbol_diario
+        _entry("f5|m1|a", inicio="2026-12-12T09:00:00Z"),                     # aún no ha terminado
+    ]}
+    assert signals.closing_wanted(log, pd.Timestamp("2026-12-12T10:00:00Z")) == {"f1": "2026-12-12T00:30:00Z"}
+
+
+def test_placed_bets_carry_what_the_caps_need():
+    log = {"senales": [
+        _entry("f1|m1|a", partido="CHI @ ORL", mercado="Winner", inicio="2026-12-12T00:30:00Z",
+               apuesta=_bet("recomendada", 2.6, 1.25, _ml(10), "g1")),
+        _entry("f2|101|101", partido="Elche – Sevilla", mercado="Resultado final", tipo="futbol", kind="1x2",
+               inicio="2026-12-11T20:00:00Z", apuesta=_bet("explorar", 4.0, 0.10, "{}", "fut:f2")),
+        _entry("f0|m1|a", inicio="2026-12-01T00:30:00Z", apuesta=_bet("explorar", 2.0, 0.10, _ml(10), "g0")),  # vieja
+        _entry("f3|m1|a", inicio="2026-12-12T00:30:00Z"),                     # sin apuesta
+    ]}
+    got = signals.placed(log, NOW)
+    assert [(p.clave, p.partido, p.familia, p.grupo, p.dia, p.categoria) for p in got] == [
+        ("f1|m1|a", "CHI @ ORL", "lado", "nba", "2026-12-12", "recomendada"),   # 01:30 en España
+        ("f2|101|101", "Elche – Sevilla", "lado", "futbol", "2026-12-11", "explorar")]
+
+
 def test_old_signals_with_an_app_bet_are_kept_but_the_table_looks_at_the_last_months():
     old = _entry("f4|m1|a", inicio="2026-07-01T00:30:00Z", clv=0.30, p_cierre=0.5,
                  apuesta=_bet("recomendada", 2.6, 1.25, _ml(10), "g9", estado="ganada") | {"beneficio": 2.0})
@@ -297,7 +348,7 @@ def test_football_clv_recomputes_the_early_payout_at_the_closing_probability():
 
 def test_save_writes_one_signal_per_line_and_loads_back(tmp_path):
     path = tmp_path / "senales.json"
-    assert signals.load(path) == {"generado": None, "senales": []}
+    assert signals.load(path) == {"generado": None, "revisiones": {}, "senales": []}
     log = {"senales": [_entry("b|m|o", seleccion="Más de 220,5"), _entry("a|m|o", inicio="2026-12-11T00:30:00Z")]}
     signals.save(path, log, NOW)
     text = path.read_text(encoding="utf-8")
@@ -325,10 +376,15 @@ def test_daily_run_measures_last_night_before_the_report_and_logs_today(tmp_path
     (tmp_path / "docs").mkdir()
     last_night = (pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
     signals.save(tmp_path / "docs" / signals.FILE, {"senales": [_entry("f0|m1|a", inicio=last_night)]}, NOW)
-    monkeypatch.setattr(cli.cloud, "update", lambda cfg, path: {"cierre": {"f0|m1|a": 2.40, "f0|m1|b": 1.60}})
     seen = {}
 
-    def report(cfg, args, signals_summary=None, estado=None, forced=False):
+    def update(cfg, path, wanted=None):
+        seen["wanted"] = wanted
+        return {"cierre": {"f0|m1|a": 2.40, "f0|m1|b": 1.60}}
+
+    monkeypatch.setattr(cli.cloud, "update", update)
+
+    def report(cfg, args, signals_summary=None, estado=None, forced=False, prior=()):
         seen["summary"] = signals_summary
         (cfg.reports_dir / "index.html").write_text("<html></html>", encoding="utf-8")
         tomorrow = (pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1)).isoformat()
@@ -338,6 +394,7 @@ def test_daily_run_measures_last_night_before_the_report_and_logs_today(tmp_path
     checked = []
     monkeypatch.setattr(cli, "_pinnacle", lambda cfg, log: checked.append([e.get("clv") for e in log["senales"]]))
     cli.cmd_daily(cfg, SimpleNamespace(forzar=False))
+    assert seen["wanted"] == {"f0": last_night}                               # el cierre que espera la señal
     assert checked == [[pytest.approx(0.04)]]                                 # Pinnacle, después del cierre
     assert seen["summary"]["tipos"][0]["clv"] == pytest.approx(0.04)          # el cierre, antes del informe
     log = signals.load(tmp_path / "docs" / signals.FILE)

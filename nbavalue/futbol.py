@@ -35,12 +35,13 @@ FD_BASE = "https://www.football-data.co.uk/mmz4281"
 LEAGUE_TABLE = {"E0": ("Premier League", "eng.1", "England", 17), "SP1": ("LaLiga", "esp.1", "Spain", 8),
                 "I1": ("Serie A", "ita.1", "Italy", 23), "D1": ("Bundesliga", "ger.1", "Germany", 35),
                 "F1": ("Ligue 1", "fra.1", "France", 34), "N1": ("Eredivisie", "ned.1", None, None),
-                "P1": ("Primeira Liga", "por.1", None, None), "E1": ("Championship", "eng.2", None, None)}
+                "P1": ("Primeira Liga", "por.1", None, None), "E1": ("Championship", "eng.2", "England", 18)}
 LEAGUES = {code: v[0] for code, v in LEAGUE_TABLE.items()}
 ESPN_LEAGUES = {code: v[1] for code, v in LEAGUE_TABLE.items()}
-# Las del informe diario (futbol_diario.LEAGUES): id de torneo en OddsPapi -> (nombre, liga en ESPN)
+# Las del informe diario (futbol_diario.LEAGUES): id de torneo en OddsPapi -> (nombre, liga en ESPN). La Eredivisie y
+# la Primeira no tienen el pago anticipado en bet365.es: se quedan solo en el estudio.
 ODDSPAPI_LEAGUES = {v[3]: (v[0], v[1]) for v in LEAGUE_TABLE.values() if v[3] is not None}
-TOP5 = tuple(code for code, v in LEAGUE_TABLE.items() if v[3] is not None)  # las cinco grandes, las del informe diario
+TOP5 = ("E0", "SP1", "I1", "D1", "F1")  # las cinco grandes (el «por semana» del estudio)
 SEASONS = ("1920", "2021", "2122", "2223", "2324", "2425", "2526", "2627")
 SIDES = ("H", "D", "A")
 SIDE_NAMES = {"H": "Local (1)", "D": "Empate (X)", "A": "Visitante (2)"}

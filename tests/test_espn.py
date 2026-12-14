@@ -79,6 +79,26 @@ def test_result_has_overtime_and_max_lead_from_play_by_play():
     assert espn.parse_result(raw) is None
 
 
+def test_a_result_without_play_by_play_is_asked_again_until_it_has_it(tmp_path, monkeypatch):
+    """Si se guardara para siempre, la oferta +20 de una apuesta perdida no se podría comprobar nunca."""
+    from nbavalue.store import Store
+
+    raw = _summary(home_pts=120, away_pts=118)
+    comp = raw["header"]["competitions"][0]
+    comp["status"] = {"type": {"completed": True}}
+    comp["competitors"][0]["linescores"] = [{"displayValue": v} for v in ("30", "25", "28", "37")]
+    comp["competitors"][1]["linescores"] = [{"displayValue": v} for v in ("20", "35", "30", "33")]
+    full = {**raw, "plays": [{"homeScore": 10, "awayScore": 32}, {"homeScore": 120, "awayScore": 118}]}
+    answers, store = [raw, full], Store(tmp_path / "c.sqlite")
+    monkeypatch.setattr(espn, "_fetch_summary", lambda e: (e, answers.pop(0)))
+    assert "max_lead_aprox" in espn.results(store, ["401"])["401"]
+    assert "max_lead_aprox" in espn.results(store, ["401"])["401"]            # dentro de APROX_RETRY_S: de la caché
+    monkeypatch.setattr(espn, "APROX_RETRY_S", -1)                            # pasado ese tiempo, se vuelve a pedir
+    assert espn.results(store, ["401"])["401"]["max_lead"] == {"2": 2, "13": 22}
+    assert espn.results(store, ["401"])["401"]["max_lead"] == {"2": 2, "13": 22}   # completo: ya no se pide
+    assert answers == []
+
+
 def test_player_logs_and_team_sums_from_export_format():
     g = espn.parse_summary("401", _summary())
     players = pd.DataFrame([

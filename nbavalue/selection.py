@@ -5,12 +5,13 @@ El plan se calcula sobre la banca nominal; la página da el stake en % de la ban
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import defaultdict
 from dataclasses import dataclass
 
 import pandas as pd
 
 from .probability import expected_value
+from .value import LOCAL_TZ
 
 GRADES = ("A", "B", "C", "X")  # X = descartada
 
@@ -26,15 +27,17 @@ SHARP_REFS = ("betfair-ex",)
 VERDICTS = ("ganadora", "explorar", "sin_validar", "poca_ventaja", "descartada", "sin_valor")
 
 # De prueba («explorar»): la misma lógica de las ganadoras (Betfair sin margen frente a bet365, con sus filtros de cuota y
-# discrepancia) donde aún no hay pruebas: el Ganador con menos ventaja que el mínimo y el hándicap y el total del
-# partido. Se apuesta el mínimo; el CLV de cada tipo (registro de señales) decide si pasa a ganadora.
+# discrepancia) donde aún no hay pruebas: el Ganador con menos ventaja que el mínimo y la línea principal de hándicap y
+# de puntos. Se apuesta el mínimo; el CLV de cada tipo (registro de señales) decide si pasa a ganadora. Las líneas
+# alternativas ya no se apuestan (14/12/2026): en el registro de señales pierden frente al cierre (CLV −2,5 % en 43
+# señales) y el registro las sigue midiendo igual sin apostarlas.
 EXPLORE_MIN_EV = 0.01  # Ganador: de +1 % hasta el mínimo de las ganadoras
 EXPLORE_KINDS = ("spread", "total")  # hándicap y puntos totales del partido, con EV ≥ min_ev
-# Fútbol (futbol_diario): el 1X2 de las cinco grandes ligas con el pago anticipado de bet365, con EV ≥ min_ev. Es
+# Fútbol (futbol_diario): el 1X2 de las ligas del informe con el pago anticipado de bet365, con EV ≥ min_ev. Es
 # ganadora donde cumple `football_rule` (liga «fuerte» y cuota ≥ FOOTBALL_MIN_ODDS); si no, de prueba.
 FOOTBALL = "futbol"
-EXPLORE_TYPES = ("ganador", "principal", "alternativa", FOOTBALL)  # por orden de preferencia
-MAX_EXPLORE = 4  # apuestas de prueba de la NBA al día como mucho
+EXPLORE_TYPES = ("ganador", "principal", FOOTBALL)  # por orden de preferencia
+MAX_EXPLORE = 4  # apuestas de prueba de la NBA al día (de inicio, hora de España) como mucho, contando las ejecuciones
 MAX_EXPLORE_FUTBOL = 4  # y de fútbol, aparte
 MAIN_KINDS = ("spread", "total")
 
@@ -43,12 +46,16 @@ MAIN_KINDS = ("spread", "total")
 # del 95 % queda por encima de 0 y ninguna temporada sale negativa; ahí la regla es ganadora. En la Serie A también
 # gana al cierre, pero menos, con Betfair el intervalo toca el 0 y con Pinnacle la última temporada sale negativa: se
 # queda en prueba. El factor campo, la forma, la tabla y el momento de la temporada ya están en el cierre (residuo ≈ 0)
-# y no cambian el CLV de la regla: son contexto, no filtro.
+# y no cambian el CLV de la regla: son contexto, no filtro. La Championship (14/12/2026): +4,4 % [+2,6; +6,2] con
+# Betfair y +4,5 % [+3,8; +5,1] con Pinnacle, positiva en todas las temporadas y con tanto dinero en Betfair como las
+# grandes. La Segunda División también tiene la oferta, pero con Betfair no gana al cierre (+0,8 % [−0,8; +2,5]) y el
+# 43 % de sus partidos tienen poco dinero en la bolsa: no entra.
 FOOTBALL_LEAGUES = {
     "Premier League": {"betfair": 0.051, "pinnacle": 0.039, "fuerte": True},
     "LaLiga": {"betfair": 0.029, "pinnacle": 0.026, "fuerte": True},
     "Bundesliga": {"betfair": 0.039, "pinnacle": 0.048, "fuerte": True},
     "Ligue 1": {"betfair": 0.043, "pinnacle": 0.039, "fuerte": True},
+    "Championship": {"betfair": 0.044, "pinnacle": 0.045, "fuerte": True},
     "Serie A": {"betfair": 0.016, "pinnacle": 0.025, "fuerte": False},
 }
 FOOTBALL_MIN_ODDS = 2.50  # por debajo, con Betfair el CLV es ≈ 0 (20 casos en el backtest): no pasa de prueba
@@ -356,7 +363,7 @@ def explore_type(row: pd.Series, rules: Rules) -> str | None:
     if sig is None:
         return None
     kind, ev_m = sig
-    if kind != FOOTBALL and thin_betfair(row) is not None:
+    if kind == "alternativa" or (kind != FOOTBALL and thin_betfair(row) is not None):
         return None
     if kind == "ganador":
         return kind if ev_m < rules.min_ev else None
@@ -366,7 +373,6 @@ def explore_type(row: pd.Series, rules: Rules) -> str | None:
 _EXPLORE_REASON = {
     "ganador": "Betfair ve {ev} en el Ganador, menos del {min} de las ganadoras: apuesta de prueba con el mínimo",
     "principal": "Betfair ve {ev} en la línea principal, un mercado aún sin validar: apuesta de prueba con el mínimo",
-    "alternativa": "Betfair ve {ev} en una línea alternativa, donde mueve poco dinero: apuesta de prueba con el mínimo",
     FOOTBALL: "Betfair ve {ev} contando el pago anticipado de bet365 (dos goles de ventaja): apuesta de prueba con el "
               "mínimo",
 }
@@ -393,6 +399,9 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
             return "descartada", f"Betfair ve {ev_m:+.1%}, pero con poco dinero detrás (margen {m:.1%}): no es fiable"
         if is_football(row) and float(row.get("p_extra") or 0.0) <= 0:  # el empate o sin la oferta
             return "sin_validar", f"Betfair ve {ev_m:+.1%}, pero {football_rule(row)[1].split(': ', 1)[-1]}"
+        if (signal_type(row, rules) or ("",))[0] == "alternativa":
+            return "sin_validar", (f"Betfair ve {ev_m:+.1%} en una línea alternativa, donde mueve poco dinero: en el "
+                                   "registro de señales estas líneas pierden frente al cierre. Solo se apunta")
         if not validated_market(row) and not is_football(row):
             return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
                                    "(solo vale en el Ganador)")
@@ -457,14 +466,70 @@ def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
 
 
 # ----------------------------------------------------------------- plan del día
-def _family(row: pd.Series) -> str:
+def family_of(kind: str | None, mercado: str = "") -> str:
     """Grupo de correlación dentro de un partido: misma familia = apuestas que ganan o pierden juntas."""
-    kind = _info(row)["kind"]
     if kind in ("moneyline", "1x2", "spread"):
         return "lado"
     if kind in ("total", "team_total", "oddeven"):
         return "puntos"
-    return f"otro:{row['mercado']}"
+    return f"otro:{mercado}"
+
+
+def _family(row: pd.Series) -> str:
+    return family_of(_info(row)["kind"], row["mercado"])
+
+
+def local_day(ts) -> str:
+    """Día (AAAA-MM-DD) de una hora UTC en la hora de España: el «día» de los topes de apuestas."""
+    return pd.Timestamp(ts).tz_convert(LOCAL_TZ).strftime("%Y-%m-%d")
+
+
+@dataclass(frozen=True)
+class Placed:
+    """Apuesta de la app apuntada en una ejecución anterior (`signals.placed`). Con las consultas por partido hay
+    varias ejecuciones al día: sin contarlas, los topes por partido, por familia y por día solo valdrían dentro de
+    cada una."""
+    clave: str       # fixture_id|market_id|outcome_id
+    partido: str
+    familia: str
+    grupo: str       # «nba» o FOOTBALL
+    dia: str         # `local_day` del inicio
+    categoria: str   # «recomendada» o «explorar»
+
+
+class _Caps:
+    """Lo ya elegido (antes y en esta ejecución), por clave: una apuesta que se vuelve a ver no cuenta dos veces."""
+
+    def __init__(self, prior=()):
+        self.fam, self.game, self.day = defaultdict(set), defaultdict(set), defaultdict(set)
+        for p in prior:
+            self.add(p.clave, p.partido, p.familia, p.grupo, p.dia, p.categoria)
+
+    def add(self, key, game, fam, group, day, cat) -> None:
+        self.fam[(game, fam)].add(key)
+        self.game[game].add(key)
+        self.day[(group, day, cat)].add(key)
+
+    def blocked(self, key, game, fam, max_per_game: int) -> bool:
+        """Otra apuesta de la misma familia en el partido, o ya hay `max_per_game` en él."""
+        return bool(self.fam[(game, fam)] - {key}) or len(self.game[game] - {key}) >= max_per_game
+
+    def count(self, groups, day, cat, key) -> int:
+        return sum(len(self.day[(g, day, cat)] - {key}) for g in groups)
+
+
+def _row_key(idx, r: pd.Series) -> str:
+    ids = [r.get(c) for c in ("fixture_id", "market_id", "outcome_id")]
+    return "|".join(str(x) for x in ids) if all(x is not None and pd.notna(x) for x in ids) else f"fila:{idx}"
+
+
+def _row_day(r: pd.Series) -> str:
+    start = r.get("inicio_utc")
+    return local_day(pd.to_datetime(start, utc=True)) if start is not None and pd.notna(start) else ""
+
+
+def _group(r: pd.Series) -> str:
+    return FOOTBALL if is_football(r) else "nba"
 
 
 def stake_to_bet(kelly_stake: float, rules: Rules) -> tuple[float | None, bool]:
@@ -481,59 +546,55 @@ def stake_to_bet(kelly_stake: float, rules: Rules) -> tuple[float | None, bool]:
     return None, False
 
 
-def plan_candidates(graded: pd.DataFrame, rules: Rules, allowed: tuple[str, ...] = ("A", "B")) -> list:
+def plan_candidates(graded: pd.DataFrame, rules: Rules, allowed: tuple[str, ...] = ("A", "B"),
+                    prior=()) -> list:
     """Índices de las ganadoras que entran en el plan, sin mirar el importe: las mejores (nota, puntuación, EV) con
-    una sola apuesta por familia en cada partido y como mucho `max_per_game` por partido y `max_picks` en total."""
+    una sola apuesta por familia en cada partido, como mucho `max_per_game` por partido y `max_picks` recomendadas al
+    día, contando las de ejecuciones anteriores (`prior`, `Placed`)."""
     order = {g: i for i, g in enumerate(GRADES)}
     cand = graded[graded["nota"].isin(allowed) & (graded["stake"] > 0)].copy()
     cand["_o"] = cand["nota"].map(order)
     cand = cand.sort_values(["_o", "score", "EV"], ascending=[True, False, False])
-    taken, families, per_game = [], set(), Counter()
+    caps, taken = _Caps(prior), []
     for idx, r in cand.iterrows():
-        fam = (r["partido"], _family(r))
-        # Misma familia en un partido = ganan o pierden juntas; tope de apuestas por partido
-        if fam in families or per_game[r["partido"]] >= rules.max_per_game:
+        key, game, fam, group, day = _row_key(idx, r), r["partido"], _family(r), _group(r), _row_day(r)
+        # Misma familia en un partido = ganan o pierden juntas; tope de apuestas por partido y por día
+        if caps.blocked(key, game, fam, rules.max_per_game) \
+                or caps.count(("nba", FOOTBALL), day, "recomendada", key) >= rules.max_picks:
             continue
-        families.add(fam)
-        per_game[r["partido"]] += 1
+        caps.add(key, game, fam, group, day, "recomendada")
         taken.append(idx)
-        if len(taken) == rules.max_picks:
-            break
     return taken
 
 
 def explore_candidates(graded: pd.DataFrame, rules: Rules, taken: list | None = None,
-                       limit: int = MAX_EXPLORE, football_limit: int = MAX_EXPLORE_FUTBOL) -> list:
-    """Índices de las apuestas de prueba del día: veredicto «explorar», primero el Ganador, después la línea
-    principal y al final las alternativas (y dentro, más ventaja primero). Una por familia y partido, sin repetir la
-    familia de una ganadora del plan (`taken`), como mucho `max_per_game` entre las dos por partido, `limit` de la
-    NBA y `football_limit` de fútbol. Todas con el importe mínimo."""
+                       limit: int = MAX_EXPLORE, football_limit: int = MAX_EXPLORE_FUTBOL, prior=()) -> list:
+    """Índices de las apuestas de prueba: veredicto «explorar», primero el Ganador, después la línea principal y al
+    final el fútbol (y dentro, más ventaja primero). Una por familia y partido, sin repetir la familia de una ganadora
+    del plan (`taken`), como mucho `max_per_game` entre las dos por partido y, cada día, `limit` de la NBA y
+    `football_limit` de fútbol, contando las de ejecuciones anteriores (`prior`, `Placed`). Todas con el importe
+    mínimo."""
     if graded.empty or "veredicto" not in graded:
         return []
-    families, per_game = set(), Counter()
+    caps = _Caps(prior)
     for idx in taken or []:
         r = graded.loc[idx]
-        families.add((r["partido"], _family(r)))
-        per_game[r["partido"]] += 1
+        caps.add(_row_key(idx, r), r["partido"], _family(r), _group(r), _row_day(r), "recomendada")
     cand = graded[graded["veredicto"].eq("explorar")].copy()
     if cand.empty:
         return []
     order = {t: i for i, t in enumerate(EXPLORE_TYPES)}
     cand["_t"] = cand["explorar_tipo"].map(order).fillna(len(order))
     cand = cand.sort_values(["_t", "ev_mercado"], ascending=[True, False])
-    picked, count = [], Counter()
-    caps = {"nba": limit, FOOTBALL: football_limit}
+    picked = []
+    limits = {"nba": limit, FOOTBALL: football_limit}
     for idx, r in cand.iterrows():
-        group = FOOTBALL if r["explorar_tipo"] == FOOTBALL else "nba"
-        fam = (r["partido"], _family(r))
-        if count[group] >= caps[group] or fam in families or per_game[r["partido"]] >= rules.max_per_game:
+        key, game, fam, group, day = _row_key(idx, r), r["partido"], _family(r), _group(r), _row_day(r)
+        if caps.count((group,), day, "explorar", key) >= limits[group] or caps.blocked(key, game, fam,
+                                                                                       rules.max_per_game):
             continue
-        families.add(fam)
-        per_game[r["partido"]] += 1
+        caps.add(key, game, fam, group, day, "explorar")
         picked.append(idx)
-        count[group] += 1
-        if all(count[g] >= c for g, c in caps.items()):
-            break
     return picked
 
 

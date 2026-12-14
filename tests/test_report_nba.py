@@ -176,6 +176,20 @@ def test_an_oddspapi_failure_leaves_the_report_without_the_nba(monkeypatch):
     assert estado["nba"] == before                                       # sin presupuesto: no se reintenta cada hora
 
 
+def test_reused_nba_odds_say_how_old_they_are(monkeypatch):
+    """Si la ejecución la pide el fútbol, la NBA reutiliza sus cuotas de hasta 4 h: llevan su hora (`cuotas_de`)
+    para que la app no las apueste como si fueran de ahora."""
+    monkeypatch.setattr(main.nba_data, "schedule", lambda cfg, refresh=False: EVENING)
+    monkeypatch.setattr(main, "_nba_odds", lambda *a: (pd.DataFrame([{"partido": "x"}]), "bet365.es", "betfair-ex", 1))
+    before = pd.Timestamp("2026-12-13T16:17:00Z")
+    estado = {"nba": None}
+    assert main._nba(_cfg(), _args(), None, None, before, estado, False)[0]["cuotas_de"].iloc[0] == \
+        "2026-12-13T16:17:00Z"                                              # pedidas ahora
+    later = before + pd.Timedelta(hours=1, minutes=30)
+    assert main._nba(_cfg(), _args(), None, None, later, estado, False)[0]["cuotas_de"].iloc[0] == \
+        "2026-12-13T16:17:00Z"                                              # reutilizadas: las de antes
+
+
 # ---------------------------------------------------------------- de las cuotas a la página, sin red
 def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probability(monkeypatch, tmp_path):
     """`report` entero con OddsPapi y ESPN falsos: la probabilidad es la de Betfair sin margen, el Ganador con
@@ -187,7 +201,7 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
     from nbavalue.config import load_config
 
     for key, value in {"DATA_DIR": str(tmp_path / "data"), "REPORTS_DIR": str(tmp_path / "reports"), "FUTBOL": "0",
-                       "EARLY_PAYOUT_UNTIL": "", "REF_BOOKMAKER": "betfair-ex", "MIN_EV": "0.03"}.items():
+                       "NBA_OFERTA_20": "0", "REF_BOOKMAKER": "betfair-ex", "MIN_EV": "0.03"}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.chdir(tmp_path)
     start = pd.Timestamp.now(tz="UTC").floor("min") + pd.Timedelta(hours=3)

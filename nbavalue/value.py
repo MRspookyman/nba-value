@@ -12,7 +12,6 @@ import math
 import os
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -43,7 +42,7 @@ class ValueSettings:
     kelly_fraction: float
     bankroll: float
     spread_sign: int = 1  # +1: el hándicap del catálogo aplica al resultado "1" (participant1)
-    early_payout_until: date | None = None  # oferta +20 de bet365 en el ganador NBA, hasta ese día (de inicio) incluido
+    early_payout: bool = False  # oferta +20 de bet365 en el ganador NBA (NBA_OFERTA_20)
 
 
 @dataclass
@@ -305,10 +304,9 @@ def _price_row(ctx: GameContext, cat: dict, spec: MarketSpec | None, outcome: st
     """Fila de una selección con la probabilidad de la referencia. En las líneas enteras de hándicap y totales el
     empate devuelve la apuesta: `fair` es entonces la probabilidad de ganar si no hay empate, y el EV, el de esos
     casos (el real es algo menor, unos 3 céntimos por cada euro de EV)."""
-    # Oferta +20: cobra también si el equipo va +20 y pierde (solo ganador del partido con prórroga, pre-partido), en
-    # los partidos que empiezan (hora de España) hasta el último día de la oferta
-    offer = s.early_payout_until is not None and ctx.start.tz_convert(LOCAL_TZ).date() <= s.early_payout_until
-    extra = early_payout_prob(price) if offer and spec is not None and spec.kind == "moneyline" \
+    # Oferta +20: cobra también si el equipo va +20 y pierde (solo ganador del partido con prórroga, pre-partido).
+    # bet365 la renueva cada pocos meses: está siempre, salvo que NBA_OFERTA_20=0
+    extra = early_payout_prob(price) if s.early_payout and spec is not None and spec.kind == "moneyline" \
         and spec.period == "game" and spec.overtime and outcome in ("1", "2") else 0.0
     p_paid = min(fair + extra, 1.0)
     return {

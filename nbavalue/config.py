@@ -32,11 +32,13 @@ class Config:
     max_exposure: float
     hours_ahead: float
     odds_cache_minutes: float
-    early_payout_until: date | None  # oferta "+20 puntos" de bet365 en el ganador NBA: partidos que empiezan hasta ese día
     data_dir: Path
     reports_dir: Path
-    football: bool = False  # fútbol en el informe diario (FUTBOL=1): 1X2 de las cinco grandes ligas
+    nba_offer: bool = True  # oferta «20 puntos de ventaja» de bet365 en el ganador NBA (NBA_OFERTA_20)
+    football: bool = False  # fútbol en el informe diario (FUTBOL=1): 1X2 de las cinco grandes ligas y la Championship
     football_offer: bool = True  # pago anticipado de bet365 en el 1X2 (dos goles de ventaja)
+    odds_api_key: str = ""  # The Odds API (THE_ODDS_API_KEY): Betfair y Pinnacle del fútbol sin gastar OddsPapi
+    odds_api_budget: int = 480  # créditos al mes como mucho (el plan gratuito da 500)
 
 
 def _flag(value: str | None, default: bool) -> bool:
@@ -67,9 +69,11 @@ def load_config() -> Config:
         max_exposure=float(env("MAX_EXPOSURE", "1.0")),
         hours_ahead=float(env("HOURS_AHEAD", "36")),
         odds_cache_minutes=float(env("ODDS_CACHE_MINUTES", "15")),
-        early_payout_until=date.fromisoformat(v) if (v := env("EARLY_PAYOUT_UNTIL", "").strip()) else None,
         data_dir=data_dir,
         reports_dir=reports_dir,
+        nba_offer=_flag(env("NBA_OFERTA_20"), True),
         football=_flag(env("FUTBOL"), False),
         football_offer=_flag(env("FUTBOL_PAGO_ANTICIPADO"), True),
+        odds_api_key=env("THE_ODDS_API_KEY", "").strip(),
+        odds_api_budget=int(env("THE_ODDS_API_BUDGET", "480")),
     )

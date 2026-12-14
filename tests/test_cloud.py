@@ -115,6 +115,20 @@ def test_fixture_without_history_is_not_requested_again_the_same_day(env, monkey
     assert api.calls == []
 
 
+def test_signal_games_get_their_close_even_outside_the_league_list(env, monkeypatch):
+    """La fase final de la Copa NBA (otro torneo) o un partido que la lista de terminados aún no trae: si una señal
+    espera su cierre, se pide por su id (el historial es gratis) y la poda no lo borra."""
+    cfg, path, api = env
+    monkeypatch.setattr(cloud.nba_data, "game_results", lambda cfg, since: {})
+    monkeypatch.setattr(api, "price_history", lambda fid, book, outcome_id=None: (
+        api.calls.append((fid, book)) or (HISTORY if fid == "cup1" else {})))
+    out = cloud.update(cfg, path, NOW, log=lambda _: None, wanted={"cup1": START.isoformat()})
+    assert out["cierre"]["cup1|101|1"] == 1.85
+    assert api.calls[0] == ("cup1", "bet365.es")                             # las de las señales, primero
+    again = cloud.update(cfg, path, NOW, log=lambda _: None, wanted={"cup1": START.isoformat()})
+    assert again["cierre"]["cup1|101|1"] == 1.85
+
+
 def test_closing_price_ignores_quarter_markets_and_suspended_or_live_prices():
     assert cloud.closing_prices(HISTORY, cloud.game_markets(CATALOG), START) == {"101|1": 1.85}
 

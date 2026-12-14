@@ -206,7 +206,8 @@ def season_games(store: Store, season: str, log=print, skip=frozenset()) -> list
     with ThreadPoolExecutor(8) as pool:
         for n, (e, raw) in enumerate(pool.map(_fetch_summary, todo), 1):
             store.cache_put(f"espn:summary2:{e}", parse_summary(e, raw) or {})
-            _put_result(store, e, raw)
+            if (res := parse_result(raw)) is not None:
+                _put_result(store, e, res)
             if log and n % 200 == 0:
                 log(f"  descargados {n}/{len(todo)}")
     for e in ids:
@@ -259,21 +260,32 @@ def parse_result(data: dict) -> dict | None:
             "overtime": overtime, key: {h: int(max(0, max(margins))), a: int(max(0, -min(margins)))}}
 
 
-def _put_result(store: Store, event_id: str, raw: dict) -> None:
-    res = parse_result(raw)
-    if res is not None:
-        store.cache_put(f"espn:result:{event_id}", res)
+# Resultado sin jugada a jugada (`max_lead_aprox`): ESPN a veces la publica horas después. Se guarda poco tiempo para
+# volver a pedirlo; si se guardara para siempre, la oferta +20 de una apuesta perdida no se podría comprobar nunca.
+APROX_RETRY_S = 6 * 3600
+
+
+def _put_result(store: Store, event_id: str, res: dict) -> None:
+    """Los resultados con jugada a jugada se guardan para siempre; los aproximados, con otra clave y APROX_RETRY_S."""
+    store.cache_put(f"espn:result:{event_id}" if "max_lead" in res else f"espn:result_aprox:{event_id}", res)
+
+
+def _cached_result(store: Store, event_id: str) -> dict | None:
+    full = store.cache_get(f"espn:result:{event_id}", FOREVER)
+    if full is not None and "max_lead" in full:  # los de antes de APROX_RETRY_S podían ser aproximados: se repiten
+        return full
+    return store.cache_get(f"espn:result_aprox:{event_id}", APROX_RETRY_S)
 
 
 def results(store: Store, event_ids: list[str]) -> dict[str, dict]:
-    """Resultados de los partidos terminados de la lista (los terminados se guardan para siempre)."""
-    out = {e: r for e in event_ids if (r := store.cache_get(f"espn:result:{e}", FOREVER)) is not None}
+    """Resultados de los partidos terminados de la lista (`_put_result`: los completos se guardan para siempre)."""
+    out = {e: r for e in event_ids if (r := _cached_result(store, e)) is not None}
     todo = [e for e in event_ids if e not in out]
     with ThreadPoolExecutor(8) as pool:
         for e, raw in pool.map(_fetch_summary, todo):
             res = parse_result(raw)
             if res is not None:
-                store.cache_put(f"espn:result:{e}", res)
+                _put_result(store, e, res)
                 out[e] = res
     return out
 

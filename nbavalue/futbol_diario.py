@@ -1,4 +1,5 @@
-"""Fútbol en el informe diario: el resultado final (1X2) de las cinco grandes ligas con el pago anticipado de bet365.
+"""Fútbol en el informe diario: el resultado final (1X2) de las cinco grandes ligas y la Championship con el pago
+anticipado de bet365.
 
 La regla (ESTUDIO.md, «Fútbol: la regla y el pago anticipado»): apostar al 1 o al 2 en bet365 cuando Betfair Exchange
 sin margen, más lo que añade el pago anticipado (bet365 da por ganada la apuesta si el equipo se pone dos goles por
@@ -35,7 +36,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from . import horario
+from . import horario, theoddsapi
 from .futbol import ESPN, ODDSPAPI_LEAGUES, _rows, leads, name_score, parse_goals
 from .oddspapi import OddsPapiError, QuotaError
 from .probability import devig, expected_value, kelly
@@ -85,6 +86,7 @@ def _int(x) -> int | None:
 def load(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     return {"generado": data.get("generado"), "casa": data.get("casa"), "referencia": data.get("referencia"),
+            "fuente_ref": data.get("fuente_ref"),
             "partidos": [f for f in data.get("partidos") or [] if isinstance(f, dict) and f.get("fixture_id")]}
 
 
@@ -92,7 +94,7 @@ def save(path: Path, snap: dict) -> Path:
     """Un partido por línea, por hora de inicio (los diffs de git se leen bien)."""
     items = sorted(snap["partidos"], key=lambda f: (f["inicio_utc"], str(f["fixture_id"])))
     body = ",\n".join(json.dumps(f, ensure_ascii=False, separators=(",", ":"), sort_keys=True) for f in items)
-    head = json.dumps({k: snap.get(k) for k in ("generado", "casa", "referencia")}, ensure_ascii=False,
+    head = json.dumps({k: snap.get(k) for k in ("generado", "casa", "referencia", "fuente_ref")}, ensure_ascii=False,
                       separators=(",", ":"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(head[:-1] + f',"partidos":[\n{body}\n]}}\n', encoding="utf-8")
@@ -240,11 +242,39 @@ def _depth(f: dict, slug: str) -> dict[str, dict]:
     return out
 
 
+def alt_reference(book: list[dict], events: list[dict]) -> dict[str, dict]:
+    """Betfair (y Pinnacle, si está) de The Odds API para los partidos de bet365 de OddsPapi: {fixture_id: {"ref":
+    {outcomeId: cuota}, "pin": ...}}. Se emparejan como con ESPN (`match_event`: hora y nombres); si The Odds API da
+    los equipos al revés, se giran el 1 y el 2."""
+    evs = [{"_inicio": pd.to_datetime(e.get("commence_time"), utc=True), "local": e.get("home_team") or "",
+            "local_corto": e.get("home_team") or "", "visitante": e.get("away_team") or "",
+            "visitante_corto": e.get("away_team") or "", "_ev": e} for e in events if e.get("commence_time")]
+    out: dict[str, dict] = {}
+    for f in book:
+        start = pd.to_datetime(f.get("startTime"), utc=True, errors="coerce")
+        if pd.isna(start) or not f.get("fixtureId"):
+            continue
+        m = match_event({"inicio_utc": start.isoformat(), "local": f.get("participant1Name") or "",
+                         "visitante": f.get("participant2Name") or ""}, evs)
+        if m is None:
+            continue
+        e, swapped = m[0]["_ev"], m[1]
+        entry = {}
+        for key, book_key in (("ref", theoddsapi.BETFAIR), ("pin", theoddsapi.PINNACLE)):
+            if (p := theoddsapi.prices(e, book_key)) is not None:
+                one, two = (p["away"], p["home"]) if swapped else (p["home"], p["away"])
+                entry[key] = {"101": one, "102": p["draw"], "103": two}
+        if "ref" in entry:
+            out[str(f["fixtureId"])] = entry
+    return out
+
+
 def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, now: pd.Timestamp,
-          until: pd.Timestamp) -> int:
+          until: pd.Timestamp, alt: dict[str, dict] | None = None) -> int:
     """Añade o actualiza en `snap` los partidos por empezar (hasta `until`) con las cuotas 1X2 de las dos casas, y
-    quita los de hace más de WINDOW. Devuelve cuántos partidos tienen cuotas nuevas; `generado` (y las casas) solo
-    cambia si hay alguno."""
+    quita los de hace más de WINDOW. Betfair sale de `exch` (OddsPapi, con su libro de órdenes) o, con `alt`
+    (`alt_reference`), de The Odds API, con Pinnacle si lo da (`pin`). Devuelve cuántos partidos tienen cuotas
+    nuevas; `generado` (y las casas) solo cambia si hay alguno."""
     ex = {str(f.get("fixtureId")): f for f in exch}
     by_id = {str(f["fixture_id"]): f for f in snap["partidos"]}
     n = 0
@@ -255,32 +285,55 @@ def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, no
             continue
         if f.get("participant1Id") is None or f.get("participant2Id") is None:
             continue
-        b, x = _prices(f, bet), _prices(ex.get(fid) or {}, ref)
+        other = (alt or {}).get(fid) or {}
+        b = _prices(f, bet)
+        x = other.get("ref") if alt is not None else _prices(ex.get(fid) or {}, ref)
         if b is None or x is None:
             continue
-        by_id[fid] = {**by_id.get(fid, {}), "fixture_id": fid, "torneo": tid, "liga": LEAGUES[tid][0],
-                      "inicio_utc": _iso(start), "p1": f["participant1Id"], "p2": f["participant2Id"],
-                      "local": f.get("participant1Name") or "", "visitante": f.get("participant2Name") or "",
-                      "enlace": ((f.get("bookmakerOdds") or {}).get(bet) or {}).get("fixturePath") or "",
-                      "visto": _iso(now), "casa": b, "ref": x, "bolsa": _depth(ex.get(fid) or {}, ref)}
+        entry = {**by_id.get(fid, {}), "fixture_id": fid, "torneo": tid, "liga": LEAGUES[tid][0],
+                 "inicio_utc": _iso(start), "p1": f["participant1Id"], "p2": f["participant2Id"],
+                 "local": f.get("participant1Name") or "", "visitante": f.get("participant2Name") or "",
+                 "enlace": ((f.get("bookmakerOdds") or {}).get(bet) or {}).get("fixturePath") or "",
+                 "visto": _iso(now), "casa": b, "ref": x,
+                 "bolsa": {} if alt is not None else _depth(ex.get(fid) or {}, ref)}
+        entry.pop("pin", None)
+        if other.get("pin"):
+            entry["pin"] = other["pin"]
+        by_id[fid] = entry
         n += 1
     snap["partidos"] = [f for f in by_id.values() if pd.Timestamp(f["inicio_utc"]) >= now - WINDOW]
     if n:
-        snap.update(generado=_iso(now), casa=bet, referencia=ref)
+        snap.update(generado=_iso(now), casa=bet, referencia=ref,
+                    fuente_ref="the-odds-api" if alt is not None else "oddspapi")
     return n
 
 
+def _alt_events(odds_api, leagues: list[int], now: pd.Timestamp, hours: float, log) -> list[dict] | None:
+    """Los partidos de `leagues` con Betfair y Pinnacle de The Odds API (1 crédito por liga con partidos), o None si
+    no hay cliente o falla alguna liga: entonces Betfair sale de OddsPapi, como antes."""
+    if odds_api is None:
+        return None
+    end = now + pd.Timedelta(hours=hours)
+    try:
+        events = [e for t in leagues for e in odds_api.h2h(t, now, end)]
+    except (theoddsapi.OddsApiError, requests.RequestException, ValueError) as exc:
+        log(f"[aviso] Fútbol: sin Betfair de The Odds API ({exc}); se pide a OddsPapi")
+        return None
+    return events
+
+
 def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, ref_wanted: str, log=print,
-            get=None, scheduled: bool = False, last: pd.Timestamp | None = None) -> tuple[dict, bool]:
+            get=None, scheduled: bool = False, last: pd.Timestamp | None = None,
+            odds_api=None) -> tuple[dict, bool]:
     """docs/futbol.json al día: pide las cuotas 1X2 de bet365 y de Betfair de las ligas con partidos en las próximas
     `hours` horas según ESPN. Con `scheduled` (la ejecución de cada hora), solo si alguno de esos partidos pide ya sus
     cuotas (`horario.pending`; `last`, la última consulta del fútbol).
 
     Nunca toca la reserva de la NBA para el resto del mes (`nba_reserve`) ni la del fútbol de los días que quedan
-    (`football_reserve`). Cuesta 1 petición de bet365 y 1 de Betfair por cada REF_CHUNK ligas (3 con las cinco; 2 con
-    hasta tres ligas). Devuelve el contenido y si la consulta queda hecha: pedida, aunque no traiga cuotas, o
-    imposible por el presupuesto. Si falla OddsPapi o ninguna petición de Betfair sale bien, no se guarda nada y
-    queda por hacer (la ejecución siguiente lo reintenta)."""
+    (`football_reserve`). Cuesta 1 petición de OddsPapi para bet365 (todas las ligas) y, para Betfair, 1 por cada
+    REF_CHUNK ligas o ninguna si Betfair sale de The Odds API (`odds_api`, `theoddsapi`). Devuelve el contenido y si
+    la consulta queda hecha: pedida, aunque no traiga cuotas, o imposible por el presupuesto. Si falla OddsPapi o no
+    llega ningún precio de Betfair, no se guarda nada y queda por hacer (la ejecución siguiente lo reintenta)."""
     snap = load(path)
     events: list[dict] = []
     starts: list[pd.Timestamp] = []
@@ -290,9 +343,10 @@ def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, r
         return snap, False
     leagues = [t for t, n in ahead.items() if n]
     if not leagues:
-        log(f"Fútbol: ningún partido de las cinco grandes ligas en las próximas {hours:.0f} h; no se piden cuotas")
+        log(f"Fútbol: ningún partido de las ligas del informe en las próximas {hours:.0f} h; no se piden cuotas")
         return snap, False
-    need = 1 + math.ceil(len(leagues) / REF_CHUNK)
+    alt_events = _alt_events(odds_api, leagues, now, hours, log)
+    need = 1 if alt_events is not None else 1 + math.ceil(len(leagues) / REF_CHUNK)
     try:
         used, limit = api.usage()
         cap = min(api.monthly_budget, limit or api.monthly_budget)
@@ -310,18 +364,22 @@ def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, r
         log(f"[aviso] Fútbol: sin cuotas de bet365 ({exc})")
         return snap, isinstance(exc, QuotaError)
     exch: list[dict] = []
-    ok = 0
-    for i in range(0, len(leagues), REF_CHUNK):
+    alt = alt_reference(_rows(book), alt_events) if alt_events is not None else None
+    if alt is not None and not alt:
+        log("[aviso] Fútbol: The Odds API no trae Betfair de estos partidos; se pide a OddsPapi")
+        alt = None
+    ok = alt is not None
+    for i in range(0, len(leagues) if alt is None else 0, REF_CHUNK):
         part = leagues[i:i + REF_CHUNK]
         try:
             exch += api.odds_by_tournaments(part, ref)
-            ok += 1
+            ok = True
         except (OddsPapiError, requests.RequestException) as exc:
             log(f"[aviso] Fútbol: sin cuotas de Betfair de las ligas {part} ({exc})")
     if not ok:
         log("[aviso] Fútbol: sin Betfair no se guarda nada; se reintenta en la ejecución siguiente")
         return snap, False
-    n = merge(snap, _rows(book), _rows(exch), bet, ref, now, now + pd.Timedelta(hours=hours) + KEEP_AHEAD)
+    n = merge(snap, _rows(book), _rows(exch), bet, ref, now, now + pd.Timedelta(hours=hours) + KEEP_AHEAD, alt)
     form = attach_form(snap, events, now)
     if n:
         save(path, snap)
@@ -330,7 +388,8 @@ def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, r
     except (OddsPapiError, requests.RequestException):
         spent = ""
     names = ", ".join(LEAGUES[t][0] for t in leagues)
-    log(f"Fútbol: cuotas 1X2 de {n} partidos, de {bet} y {ref} ({names}){spent}; forma de ESPN en {form}")
+    source = f" de The Odds API ({odds_api.used} créditos este mes)" if alt is not None else ""
+    log(f"Fútbol: cuotas 1X2 de {n} partidos, de {bet} y {ref}{source} ({names}){spent}; forma de ESPN en {form}")
     return snap, True
 
 
@@ -358,6 +417,10 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
             continue  # Betfair sin liquidez en este partido: su precio no sirve de referencia
         p_ref = dict(zip(order, devig([x[o] for o in order])))
         p_book = dict(zip(order, devig([b[o] for o in order]))) if 0.98 <= s_book <= BOOK_MAX_OVERROUND else {}
+        pin = f.get("pin") or {}
+        # Pinnacle en el momento de la decisión (con The Odds API): se apunta para medir si confirmar con él mejora la
+        # regla, como en el estudio de fútbol (+5 % de CLV cuando también veía ventaja, +1 % cuando no). No decide.
+        p_pin = dict(zip(order, devig([pin[o] for o in order]))) if set(pin) == set(SIDES) else {}
         names = {"1": f["local"], "X": "Empate", "2": f["visitante"]}
         for oid, side in SIDES.items():
             price, p = float(b[oid]), p_ref[oid]
@@ -385,6 +448,9 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
                 "liga": f.get("liga") or "", "cuotas_de": seen, "forma_local": f.get("forma_local") or "",
                 "forma_visitante": f.get("forma_visitante") or "",
                 **((f.get("bolsa") or {}).get(oid) or {}),
+                **({"p_pin_vivo": p_pin[oid],
+                    "ev_pin_vivo": expected_value(min(p_pin[oid] + (offer_extra(p_pin[oid]) if extra else 0.0), 1.0),
+                                                  0.0, price)} if p_pin else {}),
             })
     return pd.DataFrame(out)
 

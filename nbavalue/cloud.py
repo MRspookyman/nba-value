@@ -86,22 +86,36 @@ def _books(cfg: Config, api: OddsPapi) -> list[str]:
 
 
 def _update_closing(cfg: Config, data: dict, since: pd.Timestamp, store: Store, api: OddsPapi, log,
-                    football: set[str] = frozenset()) -> None:
+                    football: set[str] = frozenset(), wanted: dict[str, str] | None = None) -> None:
     """Cierres NBA de los partidos terminados de la ventana. Poda los de partidos que ya no están en ella, salvo los
-    de `football` (los partidos de fútbol de la ventana, que no salen en la lista de la NBA)."""
+    de `football` (los partidos de fútbol de la ventana, que no salen en la lista de la NBA).
+
+    `wanted` ({fixture_id: inicio}, `signals.closing_wanted`): los partidos NBA con señales que esperan su cierre. Van
+    primero y no dependen de la lista de terminados de la liga (1 petición al día, en caché 24 h): esa lista no trae
+    los torneos aparte (la fase final de la Copa NBA) y, pedida de madrugada, aún no tiene los partidos de esa noche.
+    El historial de cada partido es gratis."""
+    wanted = {str(k): v for k, v in (wanted or {}).items()}
     try:
         catalog = api.markets()
-        fixtures = api.finished_fixtures(cfg.tournament_id, since)
         books = _books(cfg, api)
     except (OddsPapiError, requests.RequestException) as exc:
         log(f"[aviso] OddsPapi: sin cuotas de cierre nuevas ({exc}); se conservan las anteriores")
         return
-    live = {str(f["fixtureId"]) for f in fixtures} | set(football)
-    data["cierre"] = {k: v for k, v in data["cierre"].items() if k.split("|", 1)[0] in live}
+    try:
+        fixtures = api.finished_fixtures(cfg.tournament_id, since)
+        live = {str(f["fixtureId"]) for f in fixtures} | set(football) | set(wanted)
+        data["cierre"] = {k: v for k, v in data["cierre"].items() if k.split("|", 1)[0] in live}
+    except (OddsPapiError, requests.RequestException) as exc:
+        log(f"[aviso] OddsPapi: sin la lista de partidos terminados ({exc}); solo los cierres de las señales")
+        fixtures = []
+    listed = {str(f["fixtureId"]) for f in fixtures}
+    fixtures = [{"fixtureId": fid, "startTime": start} for fid, start in wanted.items() if fid not in listed] + fixtures
     done = {k.split("|", 1)[0] for k in data["cierre"]}
     todo = [f for f in fixtures if str(f["fixtureId"]) not in done
             and store.cache_get(f"cierre:vacio:{f['fixtureId']}", EMPTY_RETRY_S) is None]
-    todo = sorted(todo, key=lambda f: f["startTime"], reverse=True)[:MAX_FIXTURES_PER_RUN]  # lo reciente primero
+    # Primero los de las señales y, dentro, lo reciente primero
+    todo = sorted(todo, key=lambda f: (str(f["fixtureId"]) in wanted, f["startTime"]), reverse=True)
+    todo = todo[:MAX_FIXTURES_PER_RUN]
     keep = game_markets(catalog)
     for f in todo:
         fid, start = str(f["fixtureId"]), pd.Timestamp(f["startTime"])
@@ -133,8 +147,9 @@ def _update_football(cfg: Config, data: dict, snap: dict, now: pd.Timestamp, sto
         log(f"[aviso] fútbol: sin resultados nuevos ({exc}); se conservan los anteriores")
 
 
-def update(cfg: Config, path: Path, now: pd.Timestamp | None = None, log=print) -> dict:
-    """Actualiza y escribe `path`; devuelve el contenido escrito."""
+def update(cfg: Config, path: Path, now: pd.Timestamp | None = None, log=print,
+           wanted: dict[str, str] | None = None) -> dict:
+    """Actualiza y escribe `path`; devuelve el contenido escrito. `wanted`: ver `_update_closing`."""
     now = now if now is not None else pd.Timestamp.now(tz="UTC")
     since = (now - WINDOW).normalize()
     data = load(path)
@@ -147,7 +162,8 @@ def update(cfg: Config, path: Path, now: pd.Timestamp | None = None, log=print) 
     except (OSError, ValueError) as exc:
         log(f"[aviso] {futbol_diario.FILE} ilegible ({exc}); sin resultados de fútbol")
         snap = {"partidos": []}
-    _update_closing(cfg, data, since, store, api, log, football=futbol_diario.fixture_ids(snap, since))
+    _update_closing(cfg, data, since, store, api, log, football=futbol_diario.fixture_ids(snap, since),
+                    wanted=wanted)
     _update_football(cfg, data, snap, now, store, api, log)
     out = {"generado": now.isoformat(timespec="seconds"), **data}
     path.parent.mkdir(parents=True, exist_ok=True)

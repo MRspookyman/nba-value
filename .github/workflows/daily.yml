@@ -31,14 +31,16 @@ env:
   KELLY_FRACTION: "0.5"
   MIN_STAKE: "0.10"
   INITIAL_BANKROLL: "10"
-  EARLY_PAYOUT_UNTIL: "2026-12-31"
+  # Oferta «20 puntos de ventaja» de bet365 en el ganador NBA: bet365 la renueva cada pocos meses. 0 si desaparece
+  # o no te la ofrece (sin ella, casi no hay recomendadas de la NBA: su ventaja es la oferta).
+  NBA_OFERTA_20: "1"
   # Unas 215 peticiones al mes con las consultas por partido (cálculo en nbavalue/horario.py) más las del botón
   # «Actualizar» (de 2 a 5 cada vez); el fútbol nunca toca la reserva de la NBA (futbol_diario.nba_reserve).
   MONTHLY_REQUEST_BUDGET: "240"
-  # Fútbol (1X2 de las cinco grandes ligas): recomendada en cuatro ligas y de prueba en la Serie A, por debajo de 2,50
-  # o con poco dinero en Betfair (selection.football_rule). 2 o 3 peticiones por consulta, siempre que quede reserva
-  # para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago anticipado (dos goles de ventaja): sin
-  # la oferta, el estudio no encontró ventaja.
+  # Fútbol (1X2 de las cinco grandes ligas y la Championship): recomendada en cinco ligas y de prueba en la Serie A,
+  # por debajo de 2,50 o con poco dinero en Betfair (selection.football_rule). 2 o 3 peticiones por consulta, siempre
+  # que quede reserva para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago anticipado (dos goles de
+  # ventaja): sin la oferta, el estudio no encontró ventaja.
   FUTBOL: "1"
   FUTBOL_PAGO_ANTICIPADO: "1"
   PYTHONIOENCODING: utf-8
@@ -76,6 +78,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
         env:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          # Opcional (gratis, 500 créditos al mes): Betfair y Pinnacle del fútbol sin gastar OddsPapi
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
           FORZAR: ${{ github.event_name == 'workflow_dispatch' && '--forzar' || '' }}
         run: python -m nbavalue daily $FORZAR
       - name: Guardar la caché aunque falle el informe
@@ -85,7 +89,9 @@ jobs:
           path: data
           key: daily-${{ github.run_id }}
       - name: Publicar docs/
-        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
+        # También si falla el informe: entonces solo cambian estado.json (las consultas ya hechas, para no volver a
+        # pagarlas cada hora) y resultados.json, que se escriben enteros
+        if: always() && (github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true')
         env:
           MOTIVO: ${{ github.event_name == 'workflow_dispatch' && 'a mano' || steps.due.outputs.motivo }}
         run: |

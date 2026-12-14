@@ -309,7 +309,8 @@ En los dos deportes la probabilidad es la de Betfair Exchange sin margen y los f
 | Bundesliga | +3,9 % | +4,8 % | Recomendada |
 | LaLiga | +2,9 % [+0,8; +5,0] | +2,6 % | Recomendada |
 | Serie A | +1,6 % [−0,2; +3,3] | +2,5 % (2025-26: −2,0 %) | De prueba |
-| Eredivisie, Primeira, Championship | — | +4,8 %, +4,5 %, +4,4 % | No están en el informe diario |
+| Championship | +4,4 % [+2,6; +6,2] | +4,5 % | Recomendada (desde el 14/12/2026, ver «Más alcance») |
+| Eredivisie, Primeira | — | +4,8 %, +4,5 % | Fuera: bet365.es no les da el pago anticipado |
 
 - **Por cuota** (Betfair): de 1,30 a 2,50, +0,7 % con solo 20 apuestas; de 2,50 a 3,50, +2,0 %; de 3,50 a 4,25, +4,0 %; de 4,25 a 5, +4,8 %. Por debajo de 2,50 no hay muestra: de prueba (`FOOTBALL_MIN_ODDS`).
 - **Casa o fuera:** +3,8 % y +3,9 %. No cambia nada.
@@ -399,6 +400,72 @@ Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfai
 - **Lo que no se usa:** el porcentaje de apuestas del público (no hay datos gratis y no sirve), el movimiento de la cuota como señal (ya está en el cierre; se mide con el CLV) y las cuotas de otras casas en directo. Cada casa más cuesta 1 petición por informe: Pinnacle en la NBA y en el fútbol serían unas 3 al día, unas 90 al mes, y el plan gratuito (250) ya va justo con la NBA y el fútbol.
 - **Pinnacle a posteriori, en real:** en vez de pedir Pinnacle en directo, el registro de señales lo comprueba gratis cuando el partido ha terminado (`signals.pinnacle`): qué probabilidad daba Pinnacle cuando se vio la cuota y si también veía ventaja, y el CLV frente a su cierre. Así se sabrá con apuestas reales si, como en el estudio, las señales que Pinnacle confirma ganan más al cierre, antes de gastar peticiones en ello.
 
+### Más alcance: otras ligas y deportes con pago anticipado (14 de diciembre de 2026)
+
+Toda la ventaja de la app sale de las ofertas de pago anticipado de bet365 valoradas con el precio de Betfair: sin la oferta, las recomendadas de la NBA y del fútbol tienen EV negativo (de −1,4 % a −5 % en las de la banca de la app). Por eso, para tener más apuestas hay que buscar más partidos con oferta, no otras reglas.
+
+**Ofertas de bet365.es** (páginas de promociones, 14/12/2026; todas «para clientes elegibles», en el mercado Ganador o Resultado final, sencillas y sin *cash out*):
+
+| Oferta | Dónde |
+|---|---|
+| NBA, 20 puntos | Toda la NBA (en uso) |
+| Fútbol, 2 goles | Premier, LaLiga, Serie A, Bundesliga, Ligue 1, Championship, Segunda División, Champions, Europa League, Conference, Copa del Rey, Libertadores y selecciones. No la Eredivisie ni la Primeira |
+| Baloncesto, 18 puntos | Euroliga, Liga ACB, Copa del Rey y Supercopa (y torneos FIBA) |
+| NFL, 17 puntos | Toda la NFL hasta la Super Bowl (14/02/2027) |
+
+La NHL (3 goles) y la MLB (5 carreras) solo tienen oferta en bet365 de Estados Unidos.
+
+**Fútbol: ligas con oferta que no estaban.** El estudio de fútbol (`futbol.py`, mismas funciones, regla con ventaja ≥ 3 %):
+
+| Liga | Betfair 2024-26: apuestas/semana, CLV [IC 95 %] | Pinnacle 2019-26: CLV [IC 95 %] | Partidos con poco dinero en Betfair (margen ≥ 4 %) | Decisión |
+|---|---|---|---|---|
+| Championship | 1,2, +4,4 % [+2,6; +6,2] (por temporada +6,3 %, +3,4 %, +2,4 %) | +4,5 % [+3,8; +5,1], ninguna temporada por debajo de +2,7 % | 0,2 % | **Recomendada**, como las grandes |
+| Segunda División | 1,6, +0,8 % [−0,8; +2,5] | +3,6 % [+2,6; +4,6] | 42,7 % | Fuera: con Betfair no gana al cierre, la oferta paga menos que la media (1,47 % frente a 1,81 %) y con su propia tabla de la oferta da −1,2 % |
+
+La Championship añade unas 1,2 recomendadas por semana con Betfair (3,3 con Pinnacle) y aguanta con la tabla de la oferta calculada solo con sus partidos. Su id en OddsPapi es 18 (página de la liga en oddspapi.io). La Champions, la Europa League y la Conference también tienen la oferta; el historial gratuito de OddsPapi (desde enero de 2026) permitió probar la regla en las dos primeras y no gana al cierre (backtest abajo).
+
+**Otros deportes: cuánto vale la oferta.** Misma medida que en la NBA: de cada partido-equipo, si llegó a la ventaja de la oferta y no ganó (el empate cuenta como no ganar). Fuentes gratuitas: ESPN (NFL y NBA), la API oficial de la Euroliga y la de la ACB; la probabilidad de ganar, de la cuota de cierre (NFL de nflverse, NBA de `historico/`) o de un Elo (Euroliga y ACB).
+
+| Oferta | Partidos-equipo | Llega y no gana [IC 95 %] | En cuotas de 2,5 a 5 | EV que añade por apuesta | Apuestas a cuota 2,5-5 por semana | Temporada |
+|---|---|---|---|---|---|---|
+| NBA +20 | 5.150 | 1,20 % [0,94; 1,54] | 1,73 % | +5,8 % | 25 | oct–abr |
+| NFL +17 | 5.934 (2016-26) | 0,98 % [0,76; 1,26] | 1,51 % [1,0; 2,3] | +5,1 % | 6,5 | sep–feb |
+| Euroliga +18 | 3.102 (2022-27) | 0,58 % [0,37; 0,92] | 0,50 % | +1,6 % | 6,4 | oct–may |
+| ACB +18 | 2.236 (2023-27) | 0,63 % [0,37; 1,05] | 0,77 % | +2,6 % | 4,5 | sep–jun |
+
+- **Euroliga y ACB, no:** a 40 minutos, ponerse 18 arriba casi cierra el partido (solo lo pierde el 3 % de los que llegan, frente al 5 % de la NBA a +20). La oferta añade un 1,5-2,5 %, menos de la mitad que en la NBA y muy por debajo del margen de bet365 en el ganador (~6 %). Además Betfair mueve poco dinero en la ACB.
+- **NFL, la única que vale por apuesta lo mismo que la NBA,** pero con cuatro veces menos partidos, casi todos el domingo, y una temporada que acaba el 14/02/2027. No se añade ahora:
+  - **Presupuesto:** cada franja de partidos (jueves, domingo a las 19:00, 22:05 y 02:20, lunes) costaría 2 peticiones; unas 35 al mes, que con la NBA y el fútbol no caben en las 250 del plan gratuito.
+  - **La regla, sin una oferta fiable:** con el historial de Betfair gana al cierre, pero solo por una tasa de la oferta medida con muy pocos casos (backtest abajo).
+  - **Cuándo:** para la temporada 2027 (septiembre), si la oferta aguanta (ver abajo) y con un plan de pago de OddsPapi si hace falta. Lo que hay que añadir: el torneo de la NFL en OddsPapi (id 31, ganador en el mercado 141), el calendario y la jugada a jugada de ESPN para liquidar la oferta.
+
+**Backtest con el historial gratuito de OddsPapi (14/12/2026).** La regla de la app (Betfair sin margen + la oferta ≥ 3 % frente a bet365), con las cuotas 2 h antes del inicio y el CLV frente al cierre. Gastó 3 peticiones (la lista de partidos de cada competición); el historial no cuesta nada.
+
+| Competición | Partidos | Apuestas (por semana) | CLV frente a Betfair | CLV frente a Pinnacle | CLV sin la oferta | Decisión |
+|---|---|---|---|---|---|---|
+| NFL 2026 (15 semanas) | 207 | 14 (0,9) | +7,4 % [+4,8; +10,5] | +10,3 % [+7,0; +13,7] | −0,6 % | No por ahora |
+| Champions 2026/27 (6 semanas) | 108 | 4 (0,7) | −3,5 % | −2,5 % | −9,9 % | No |
+| Europa League 2026/27 (6 semanas) | 108 | 8 (1,3) | +0,5 % | +1,1 % | −6,3 % | No |
+| Las dos copas juntas | 216 | 12 | −0,8 % [−6,1; +4,0] | −0,1 % [−5,1; +4,7] | −7,5 % | No |
+
+- **NFL:** pasa la vara de la app, pero toda la ventaja es la oferta, y casi todas las apuestas caen en el tramo de 20–30 % de probabilidad, donde «llega a +17 y no gana» sale del 2,02 % con solo 14 casos (el doble que los tramos vecinos; en 2023–2025, 1,06 %). Con la tasa media (1,0 %) la regla deja 3 apuestas en toda la temporada. Hace falta una medida de la oferta más firme antes de añadirla; montar un deporte nuevo para 9 semanas que quedan no compensa.
+- **Copas europeas:** bet365 cobra en ellas de 6 a 10 puntos de margen frente al cierre, y la oferta de 2 goles casi nunca lo cubre. Además, en el 27 % de los partidos bet365 no tenía precio 2 h antes. El resultado cambia de signo entre 2 h y 4 h: es ruido.
+
+**De dónde sacar los datos.** El límite real de la app es el presupuesto de peticiones, así que se revisaron todas las fuentes (14/12/2026):
+
+| Fuente | Qué da | Coste | Uso en la app |
+|---|---|---|---|
+| OddsPapi | bet365.es, Betfair (con libro de órdenes) y Pinnacle; historial de los partidos terminados desde enero de 2026 | 250 peticiones/mes; el historial, gratis | bet365.es (la única fuente gratuita con sus cuotas), Betfair de la NBA, cierres y backtests |
+| The Odds API | Betfair Exchange (`betfair_ex_eu`), Pinnacle y unas 40 casas; NBA, NFL, Euroliga y casi todas las ligas y copas de fútbol. bet365 solo de Australia | 500 créditos/mes gratis (1 por liga y mercado; sin partidos, gratis) | **Nueva, opcional:** Betfair y Pinnacle del fútbol, para que OddsPapi solo pague bet365 |
+| API de Betfair | Betfair directo, con una clave «diferida» gratuita | Gratis con cuenta | No sirve: bloquea las IP de EE. UU., que son las de GitHub Actions |
+| dino.markets | bet365 de EE. UU. (Nueva Jersey) y el 1X2 del fútbol de bet365; 2.500 créditos/mes | Gratis | No: no son las cuotas de bet365.es ni lleva sus ofertas |
+| Odds-API.io, SportsGameOdds, SharpAPI, OpticOdds, OddsRelay | bet365 (varias, también bet365.es) | De 65 a 499 $/mes; OddsRelay, 14 días de prueba | No: de pago |
+| football-data.co.uk, ESPN, API de la Euroliga y de la ACB, nflverse | Históricos de cuotas del fútbol, resultados, jugada a jugada, cierres de la NFL | Gratis | Estudios y liquidación |
+
+Con The Odds API cada consulta del fútbol cuesta 1 petición de OddsPapi en vez de 2 o 3 (unas 30–40 al mes menos), y añadir una liga que juega a la misma hora que otra no cuesta nada de OddsPapi: bet365 trae todas las ligas en la misma petición.
+
+**Volumen y presupuesto con la Championship:** sus partidos del sábado coinciden casi siempre con los de la Premier (la misma consulta: bet365 trae todas las ligas en 1 petición y Betfair 3 por petición). Los de entre semana y los viernes añaden consultas, unas 10-15 peticiones al mes. Si el mes va justo, la reserva de la NBA manda y alguna franja de fútbol se queda sin consultar (`futbol_diario.refresh` lo dice en el registro).
+
 ## 2. Plan
 
 ### Configuración (en `.github/workflows/daily.yml`)
@@ -410,8 +477,8 @@ Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfai
 | `MAX_ODDS` | `5` | La oferta +20 vale más en cuotas de 3,5 a 5 |
 | `KELLY_FRACTION` | `0.5` | Riesgo alto pero acotado (antes era `1.0`) |
 | `MIN_STAKE` | `0.10` | Mínimo de bet365.es |
-| `EARLY_PAYOUT_UNTIL` | `2026-12-31` | Te aparece la oferta; si bet365 la renueva, cambia la fecha; si desaparece, déjalo vacío |
-| `FUTBOL` | `1` | 1X2 de las cinco grandes ligas: recomendada en cuatro, de prueba en la Serie A y con cuota < 2,50 |
+| `NBA_OFERTA_20` | `1` | bet365 renueva la oferta +20 cada pocos meses: se da por hecha; `0` si desaparece o no te la ofrecen |
+| `FUTBOL` | `1` | 1X2 de las cinco grandes ligas y la Championship: recomendada en cinco, de prueba en la Serie A y con cuota < 2,50 |
 | `FUTBOL_PAGO_ANTICIPADO` | `1` | Suma el «Pago anticipado» de bet365 (dos goles de ventaja); sin él no hay ventaja: `0` si bet365 lo quita |
 
 Todo se ejecuta en GitHub Actions, sin tu PC. Cada hora (en el minuto 17) una comprobación gratuita con el calendario de ESPN decide si toca pedir cuotas: las de cada partido se piden una vez, normalmente entre 1¼ y 2¼ h antes del inicio (hasta 15 minutos antes si GitHub se salta una ejecución), y cada consulta trae todos los partidos de ese deporte que empiezan en las 4 h siguientes. Además, una ejecución fija cada mañana (la primera después de las 8:00 de Madrid) liquida resultados y apuestas. Las peticiones salen de las 250 del plan gratuito (el tope del programa es 240; ver «Presupuesto de peticiones» en el README). La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
@@ -448,7 +515,7 @@ Todo se ejecuta en GitHub Actions, sin tu PC. Cada hora (en el minuto 17) una co
 ### Fuera del plan, salvo que la evidencia cambie
 
 - Props, cuartos y puntos de un equipo (sin precio de Betfair; la app ya no los valora). El modelo propio que los valoraba se quitó el 13/12/2026.
-- Hándicap, puntos totales y líneas alternativas con importe de Kelly: por ahora solo como prueba con el mínimo, hasta que el registro de señales diga que funcionan.
+- Hándicap y puntos totales con importe de Kelly: por ahora la línea principal solo como prueba con el mínimo, hasta que el registro de señales diga que funciona. Las líneas alternativas, ni de prueba: en el registro pierden frente al cierre (CLV −2,5 % en 43 señales, 14/12/2026); se siguen apuntando.
 - Referencias de Kalshi y Polymarket, y apuestas combinadas.
 - Seguir los movimientos de bet365.
 - Recuperar pérdidas subiendo el stake.
