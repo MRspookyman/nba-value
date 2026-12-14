@@ -9,10 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
+import os
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -21,9 +22,8 @@ from .markets import MarketSpec, classify
 from .nba_data import match_team
 from .probability import devig, expected_value, kelly
 
-LOCAL_TZ = datetime.now().astimezone().tzinfo
-
-_LADDER_RE = re.compile(r"^(\d+)\+$")
+# Hora de España (la de la página y los registros), con sus cambios de horario: en la nube, TZ=Europe/Madrid
+LOCAL_TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Madrid")
 
 
 @dataclass
@@ -35,7 +35,6 @@ class GameContext:
     home_slot: int
     label: str
     game_id: str = ""  # id NBA (para liquidar con los resultados)
-    date_et: pd.Timestamp | None = None
     injuries: dict[int, list[Injury]] = field(default_factory=dict)  # team_id -> bajas (parte de ESPN)
 
 
@@ -44,7 +43,7 @@ class ValueSettings:
     kelly_fraction: float
     bankroll: float
     spread_sign: int = 1  # +1: el hándicap del catálogo aplica al resultado "1" (participant1)
-    early_payout: bool = False  # oferta de bet365: el ganador NBA se paga si el equipo llega a +20
+    early_payout_until: date | None = None  # oferta +20 de bet365 en el ganador NBA, hasta ese día (de inicio) incluido
 
 
 @dataclass
@@ -94,8 +93,7 @@ def build_contexts(fixtures: list[dict], participants: dict[str, str], sched: pd
         ctxs[f["fixtureId"]] = GameContext(
             fixture_id=f["fixtureId"], start=start, team=team, name=names,
             home_slot=1 if home == team[1] else 2, label=f"{game['away_tri']} @ {game['home_tri']}",
-            game_id=str(game["game_id"]), date_et=game["date_et"],
-            injuries={t: injuries.get(t, []) for t in (home, away)},
+            game_id=str(game["game_id"]), injuries={t: injuries.get(t, []) for t in (home, away)},
         )
     return ctxs
 
@@ -124,9 +122,6 @@ def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
     """Probabilidades justas (sin margen) de un mercado completo, excluyente y con margen razonable."""
     if not ref_market or not ref_market.get("marketActive", True):
         return None
-    outcome_names = [o["outcomeName"] for o in catalog["outcomes"]]
-    if any(_LADDER_RE.match(n) for n in outcome_names):
-        return None  # escalera "1+, 2+, ...": resultados no excluyentes, no se puede quitar el margen
     prices: dict[str, float] = {}
     for oid, oc in ref_market.get("outcomes", {}).items():
         pl = (oc.get("players") or {}).get(player_key)
@@ -263,8 +258,7 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                     row.update(depth)
                     row["p_casa"] = book_fair
                     row["aviso"] = warning
-                    row["contexto"] = ""
-                    stats.counts[f"valorado: {row['fuente']}"] += 1
+                    stats.counts["valorado"] += 1
                     row["link"] = book.get("fixturePath") or ""
                     settle = _settle_info(ctx, cat, spec, outcome, settings.spread_sign)
                     if row["p_extra"]:
@@ -292,7 +286,7 @@ def pick_id(fixture_id: str, market_id: str, outcome_id: str, player_key: str) -
 
 def _settle_info(ctx: GameContext, cat: dict, spec: MarketSpec | None, outcome: str, spread_sign: int) -> dict:
     """Lo necesario para liquidar la apuesta con el resultado oficial; kind='manual' si no se sabe."""
-    if spec is None or cat.get("playerProp"):
+    if spec is None:
         return {"kind": "manual"}
     home, away = ctx.team[ctx.home_slot], ctx.team[3 - ctx.home_slot]
     info = {"kind": spec.kind, "period": spec.period, "ot": spec.overtime, "line": spec.line, "outcome": outcome,
@@ -311,8 +305,10 @@ def _price_row(ctx: GameContext, cat: dict, spec: MarketSpec | None, outcome: st
     """Fila de una selección con la probabilidad de la referencia. En las líneas enteras de hándicap y totales el
     empate devuelve la apuesta: `fair` es entonces la probabilidad de ganar si no hay empate, y el EV, el de esos
     casos (el real es algo menor, unos 3 céntimos por cada euro de EV)."""
-    # Oferta +20: cobra también si el equipo va +20 y pierde (solo ganador del partido con prórroga, pre-partido)
-    extra = early_payout_prob(price) if s.early_payout and spec is not None and spec.kind == "moneyline" \
+    # Oferta +20: cobra también si el equipo va +20 y pierde (solo ganador del partido con prórroga, pre-partido), en
+    # los partidos que empiezan (hora de España) hasta el último día de la oferta
+    offer = s.early_payout_until is not None and ctx.start.tz_convert(LOCAL_TZ).date() <= s.early_payout_until
+    extra = early_payout_prob(price) if offer and spec is not None and spec.kind == "moneyline" \
         and spec.period == "game" and spec.overtime and outcome in ("1", "2") else 0.0
     p_paid = min(fair + extra, 1.0)
     return {
@@ -328,7 +324,6 @@ def _price_row(ctx: GameContext, cat: dict, spec: MarketSpec | None, outcome: st
         "cuota_justa": 1 / p_paid if p_paid > 0 else math.inf,
         "EV": expected_value(p_paid, 0.0, price),
         "stake": round(s.bankroll * s.kelly_fraction * kelly(p_paid, 0.0, price), 2),
-        "fuente": "ref",
     }
 
 

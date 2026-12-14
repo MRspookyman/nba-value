@@ -120,7 +120,8 @@ def match_team(name: str, teams: pd.DataFrame) -> int | None:
 def game_results(cfg: Config, since: pd.Timestamp) -> dict[str, dict]:
     """Partidos terminados que empezaron desde `since`, por game_id:
     {"inicio_utc": ISO, "pts": {team_id: int}, "quarters": {team_id: [q1, q2, q3, q4]},
-     "overtime": {team_id: int}, "max_lead": {team_id: int}} (máxima ventaja según la jugada a jugada)."""
+     "overtime": {team_id: int}, "max_lead": {team_id: int}} (máxima ventaja según la jugada a jugada; sin ella,
+     "max_lead_aprox": la del final de cada periodo, cota inferior)."""
     since = pd.Timestamp(since)
     since = since.tz_localize("UTC") if since.tzinfo is None else since
     sched = schedule(cfg)
@@ -134,5 +135,6 @@ def game_results(cfg: Config, since: pd.Timestamp) -> dict[str, dict]:
     out = {}
     for gid, r in raw.items():
         out[gid] = {"inicio_utc": r["inicio_utc"],
-                    **{k: {int(t): v for t, v in r[k].items()} for k in ("pts", "quarters", "overtime", "max_lead")}}
+                    **{k: {int(t): v for t, v in r[k].items()}
+                       for k in ("pts", "quarters", "overtime", "max_lead", "max_lead_aprox") if k in r}}
     return out

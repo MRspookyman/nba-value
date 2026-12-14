@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 from .oddspapi import OddsPapi, OddsPapiError
 
@@ -88,7 +89,7 @@ def history_probe(api: OddsPapi, fixture_ids: list[str], books: list[str], label
             part = books[i:i + 3]
             try:
                 data = api._get("historical-odds", billable=False, fixtureId=fid, bookmakers=",".join(part)) or {}
-            except (OddsPapiError, ValueError) as exc:
+            except (OddsPapiError, requests.RequestException, ValueError) as exc:
                 out.append(f"  {fid} {part}: error ({exc})")
                 continue
             got = data.get("bookmakers") or {}

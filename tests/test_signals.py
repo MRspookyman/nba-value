@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from nbavalue import signals
+from nbavalue.futbol_diario import offer_extra
 from nbavalue.selection import Rules, signal_type
 
 RULES = Rules(min_ev=0.03, max_odds=5.0, kelly_fraction=0.5, min_stake=0.10, max_picks=10, max_exposure=0.25)
@@ -19,7 +21,7 @@ def row(rid="w", kind="moneyline", period="game", cuota=2.60, p_ref=0.40, p_casa
     """Una cuota del informe ya evaluada (grade_frame): por defecto, Ganador con +4 % según Betfair."""
     base = {"id": rid, "partido": "CHI @ ORL", "mercado": "Winner (incl. overtime)", "seleccion": "Chicago Bulls",
             "cuota": cuota, "p": p_ref, "p_modelo": p_ref, "p_ref": p_ref, "p_casa": p_casa, "p_push": 0.0,
-            "p_extra": 0.0, "fuente": "ref", "casa_ref": "betfair-ex", "ref_fiable": "sharp",
+            "p_extra": 0.0, "casa_ref": "betfair-ex", "ref_fiable": "sharp",
             "liquidacion": json.dumps({"kind": kind, "period": period}), "linea_principal": main,
             "fixture_id": "f1", "market_id": f"m-{rid}", "outcome_id": f"o-{rid}", "inicio_utc": TIP,
             "veredicto": "ganadora", "en_plan": False, "en_explorar": False}
@@ -37,8 +39,9 @@ def row(rid="w", kind="moneyline", period="game", cuota=2.60, p_ref=0.40, p_casa
     ({"cuota": 6.0, "p_ref": 0.20, "p_casa": 0.16}, None),          # cuota fuera de rango
     ({"p_casa": 0.25}, None),                                       # Betfair y bet365 a 15 puntos
     ({"casa_ref": "kalshi"}, None),                                 # sin Betfair
-    ({"kind": "1x2", "deporte": "futbol"}, ("futbol", 0.04)),       # fútbol: resultado final
-    ({"kind": "1x2", "deporte": "futbol", "p_ref": 0.392}, ("futbol", 0.0192)),
+    ({"kind": "1x2", "deporte": "futbol", "p_extra": 0.01}, ("futbol", 0.066)),  # fútbol: 1 o 2 con el pago anticipado
+    ({"kind": "1x2", "deporte": "futbol", "p_ref": 0.392, "p_extra": 0.01}, ("futbol", 0.0452)),
+    ({"kind": "1x2", "deporte": "futbol"}, None),                   # sin el pago anticipado (o el empate): no
     ({"kind": "1x2"}, None),                                        # 1X2 de baloncesto (sin prórroga): no
 ])
 def test_signal_type(kw, expected):
@@ -61,6 +64,8 @@ def test_record_logs_signals_of_games_not_started_and_updates_later_sightings():
     assert (t["tipo"], t["kind"], t["propuesta"]) == ("principal", "total", False)
     assert w["visto"] == "2026-12-11T17:20:00Z" and w["inicio"] == "2026-12-12T00:30:00Z"
     assert "p_push" not in w and "p_extra" not in w                     # los ceros no se guardan
+    assert (w["regla"], w["cuota_regla"], w["visto_regla"]) == (True, 2.60, "2026-12-11T17:20:00Z")
+    assert t["regla"] is False and "cuota_regla" not in t
     assert "bf_margen" not in w and "bf_dinero" not in w                # sin precios de Betfair, nada
     log2 = {"senales": []}
     signals.record(log2, pd.DataFrame([row("m", cuota_ref=2.5, cuota_ref_otra=1.66, bf_dinero=412.5)]), NOW, RULES)
@@ -78,6 +83,11 @@ def test_record_logs_signals_of_games_not_started_and_updates_later_sightings():
 
 
 def _entry(key, ev=0.04, cuota=2.60, inicio="2026-12-12T00:30:00Z", tipo="ganador", kind="moneyline", **kw):
+    """Una señal apuntada; con `clv`, su probabilidad de cierre (sin empate ni oferta) y, si no se dice, vista como
+    ganadora con ventaja desde el mínimo (señal de antes del campo `regla`)."""
+    if "clv" in kw and "p_cierre" not in kw:
+        kw["p_cierre"] = (1 + kw["clv"]) / cuota
+    kw.setdefault("veredicto", "ganadora" if ev >= 0.03 else "explorar")
     return {"clave": key, "tipo": tipo, "kind": kind, "cuota": cuota, "ev": ev, "inicio": inicio,
             "visto": "2026-12-11T17:20:00Z", **kw}
 
@@ -220,9 +230,12 @@ def test_summary_groups_by_type_and_band_and_counts_each_game_once():
     hi = rows["ganador|alta"]
     assert (hi["n"], hi["senales"], hi["clv"], hi["estado"]) == (3, 3, 0.04, "midiendo")
     assert hi["ic"][0] == pytest.approx(0.04 - 1.96 * 0.01 / 3 ** 0.5, abs=1e-4)
-    assert (hi["nombre"], hi["rango"], hi["nota"]) == ("Ganador del partido", "ventaja desde 3 %",
+    assert (hi["nombre"], hi["rango"], hi["nota"]) == ("Ganador del partido",
+                                                       "cumple la regla: ventaja desde 3 % y sus filtros",
                                                        "la regla de las ganadoras")
-    assert rows["ganador|baja"]["ic"] is None and rows["ganador|baja"]["rango"] == "ventaja de 1 % a 3 %"
+    assert rows["ganador|baja"]["ic"] is None
+    assert rows["ganador|baja"]["rango"] == "ventaja desde 1 % sin cumplir la regla"
+    assert rows["alternativa|alta"]["rango"] == "ventaja desde 3 %"
     assert rows["ganador|baja"]["nota"] == ""
     alt = rows["alternativa|alta"]
     assert (alt["n"], alt["senales"]) == (2, 3) and alt["clv"] == pytest.approx((0.05 - 0.02) / 2)
@@ -243,10 +256,43 @@ def test_summary_has_a_row_for_football():
     ([0.05, 0.03] * 20, "midiendo"),           # positivo pero sin la muestra
     ([-0.05, -0.03] * 10, "no_funciona"),      # 20 partidos, intervalo por debajo de 0
     ([0.10, -0.10] * 30, "midiendo"),          # el intervalo cruza el 0
+    # Con los 60 el intervalo del 95 % ya queda por encima de 0, pero en la revisión de los 50 primeros no basta con
+    # el reparto entre grupos y revisiones: se espera a la de 100
+    ([0.10, -0.06] * 25 + [0.05] * 10, "midiendo"),
+    ([0.05, 0.03] * 25 + [-0.30] * 40, "funciona"),  # decidido en la revisión de 50; los de después, a la de 100
 ])
 def test_summary_states(clvs, state):
     log = {"senales": [_entry(f"g{i}|ml|a", clv=c) for i, c in enumerate(clvs)]}
     assert signals.summary(log, RULES)["tipos"][0]["estado"] == state
+
+
+def test_the_rule_band_follows_the_rule_flag_and_its_price():
+    rules_ok = _entry("g1|ml|a", ev=0.02, clv=0.0, regla=True, cuota_regla=2.86)      # cumplió más tarde, a 2,86
+    thin = _entry("g2|ml|a", ev=0.05, clv=0.03, regla=False)                         # ventaja, pero poco dinero
+    legacy_bet = _entry("g3|ml|a", ev=0.02, clv=0.01, apuesta=_bet("recomendada", 2.73, 1.0, _ml(10), "g3"))
+    rows = {r["clave"]: r for r in signals.summary({"senales": [rules_ok, thin, legacy_bet]}, RULES)["tipos"]}
+    p1, p3 = 1 / 2.60, 1.01 / 2.60
+    assert rows["ganador|alta"]["n"] == 2
+    assert rows["ganador|alta"]["clv"] == pytest.approx(((p1 * 2.86 - 1) + (p3 * 2.73 - 1)) / 2, abs=1e-4)
+    assert (rows["ganador|baja"]["n"], rows["ganador|baja"]["clv"]) == (1, 0.03)
+
+
+def test_a_signal_that_later_meets_the_rule_keeps_that_price():
+    log = {"senales": []}
+    signals.record(log, pd.DataFrame([row("w", p_ref=0.392, veredicto="explorar")]), NOW, RULES)
+    assert log["senales"][0]["regla"] is False
+    later = NOW + pd.Timedelta(hours=2)
+    signals.record(log, pd.DataFrame([row("w", cuota=2.70, veredicto="ganadora")]), later, RULES)
+    signals.record(log, pd.DataFrame([row("w", cuota=2.50, veredicto="explorar")]), later, RULES)
+    e = log["senales"][0]
+    assert (e["regla"], e["cuota_regla"], e["visto_regla"], e["cuota"]) == (True, 2.70, "2026-12-11T19:20:00Z", 2.60)
+
+
+def test_football_clv_recomputes_the_early_payout_at_the_closing_probability():
+    from nbavalue.futbol_diario import offer_extra
+    e = _entry("x1|101|101", tipo="futbol", kind="1x2", cuota=3.0, p_extra=0.0175)
+    assert signals.clv(e, 0.30) == pytest.approx((0.30 + offer_extra(0.30)) * 3.0 - 1)
+    assert signals.clv({**e, "tipo": "ganador"}, 0.30) == pytest.approx((0.30 + 0.0175) * 3.0 - 1)
 
 
 def test_save_writes_one_signal_per_line_and_loads_back(tmp_path):
@@ -282,7 +328,7 @@ def test_daily_run_measures_last_night_before_the_report_and_logs_today(tmp_path
     monkeypatch.setattr(cli.cloud, "update", lambda cfg, path: {"cierre": {"f0|m1|a": 2.40, "f0|m1|b": 1.60}})
     seen = {}
 
-    def report(cfg, args, signals_summary=None):
+    def report(cfg, args, signals_summary=None, estado=None, forced=False):
         seen["summary"] = signals_summary
         (cfg.reports_dir / "index.html").write_text("<html></html>", encoding="utf-8")
         tomorrow = (pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1)).isoformat()
@@ -291,7 +337,7 @@ def test_daily_run_measures_last_night_before_the_report_and_logs_today(tmp_path
     monkeypatch.setattr(cli, "cmd_report", report)
     checked = []
     monkeypatch.setattr(cli, "_pinnacle", lambda cfg, log: checked.append([e.get("clv") for e in log["senales"]]))
-    cli.cmd_daily(cfg, None)
+    cli.cmd_daily(cfg, SimpleNamespace(forzar=False))
     assert checked == [[pytest.approx(0.04)]]                                 # Pinnacle, después del cierre
     assert seen["summary"]["tipos"][0]["clv"] == pytest.approx(0.04)          # el cierre, antes del informe
     log = signals.load(tmp_path / "docs" / signals.FILE)
@@ -347,7 +393,8 @@ def test_pinnacle_checks_each_finished_signal_when_it_was_seen_and_at_the_close(
     assert by["f1|m1|a"]["clv_pin"] == pytest.approx(close * 2.60 - 1, abs=1e-4)
     assert by["f1|m2|o"]["sin_pin"] is True
     p1 = (1 / 3.0) / (1 / 3.0 + 1 / 3.4 + 1 / 2.5)                  # a la hora de sus cuotas (9:30), no a la de la señal
-    assert by["f1|m3|1"]["ev_pin"] == pytest.approx((p1 + 0.02) * 3.2 - 1, abs=1e-4)   # con el pago anticipado
+    # con el pago anticipado recalculado con la probabilidad de Pinnacle
+    assert by["f1|m3|1"]["ev_pin"] == pytest.approx((p1 + offer_extra(p1)) * 3.2 - 1, abs=1e-4)
     assert by["f1|m4|1"]["sin_pin"] is True
     assert "p_pin" not in by["f2|m1|a"] and not by["f2|m1|a"].get("sin_pin")
     assert "p_pin" not in by["f3|m1|a"]
@@ -385,9 +432,15 @@ def test_pinnacle_summary_splits_the_clv_by_what_pinnacle_said():
     assert signals.summary(log, RULES)["pinnacle"] == ps
 
 
-def test_record_keeps_when_the_football_odds_were_taken():
-    log = {"senales": []}
+def test_record_keeps_when_the_football_odds_were_taken_and_does_not_bet_old_odds():
     tomorrow = (NOW + pd.Timedelta(days=1)).isoformat()
-    df = pd.DataFrame([row("w", inicio_utc=tomorrow, cuotas_de="2026-12-11T09:30:00Z")])
-    signals.record(log, df, NOW, RULES)
-    assert log["senales"][0]["cuotas_de"] == "2026-12-11T09:30:00Z"
+    bet = {"en_plan": True, "game_id": "g1", "liquidacion": _ml(10), "inicio_utc": tomorrow}
+    old, fresh = {"senales": []}, {"senales": []}
+    signals.record(old, pd.DataFrame([row("w", cuotas_de="2026-12-11T09:30:00Z", **bet)]), NOW, RULES)
+    signals.record(fresh, pd.DataFrame([row("w", cuotas_de="2026-12-11T15:30:00Z", **bet)]), NOW, RULES)
+    (o,), (f,) = old["senales"], fresh["senales"]
+    assert o["cuotas_de"] == "2026-12-11T09:30:00Z" and "apuesta" not in o and o["propuesta"] is False  # 8 h: no
+    assert f["apuesta"]["categoria"] == "recomendada" and f["propuesta"] is True                        # 2 h: sí
+    # Con las mismas cuotas viejas, una señal ya apuntada no se toca
+    signals.record(old, pd.DataFrame([row("w", cuotas_de="2026-12-11T09:30:00Z", **bet)]), NOW, RULES)
+    assert old["senales"][0]["vistas"] == 1

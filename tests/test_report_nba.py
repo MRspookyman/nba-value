@@ -1,15 +1,15 @@
-"""Mensajes del informe sobre las cuotas NBA."""
+"""Mensajes del informe sobre las cuotas NBA, cuándo se piden en la nube y el informe entero sin red."""
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+import requests
 
-from nbavalue.__main__ import (
-    NBA_ODDS_WITHIN,
-    _nba_fixture_sample,
-    _nba_window_note,
-    next_nba_start,
-)
+import nbavalue.__main__ as main
+from nbavalue.__main__ import _nba_fixture_sample, _nba_window_note, nba_starts
+from nbavalue.oddspapi import OddsPapiError, QuotaError
 from nbavalue.value import LOCAL_TZ
 
 NOW = pd.Timestamp("2026-12-12T00:33:00Z")
@@ -121,38 +121,59 @@ def test_only_nba_tournaments_with_games_are_kept(tmp_path):
     assert calls == [("tournaments", {"sportId": 11})]               # la segunda vez, de la caché
 
 
-# ---------------------------------------------------------------- la NBA espera a una revisión más cercana
-def test_next_nba_start_is_the_first_game_still_to_play():
-    sched = SCHED.assign(status=[3, 1])                                   # el primero ya terminó
-    assert next_nba_start(sched, NOW) == pd.Timestamp("2026-12-13T01:00:00Z")
-    assert next_nba_start(SCHED, NOW) == pd.Timestamp("2026-12-12T01:00:00Z")
-    assert next_nba_start(SCHED, pd.Timestamp("2026-12-14T00:00:00Z")) is None   # sin calendario: no se sabe
+# ---------------------------------------------------------------- la NBA en la ejecución de cada hora
+EVENING = SCHED.assign(start_utc=pd.to_datetime(["2026-12-13T18:00:00Z", "2026-12-14T00:30:00Z"], utc=True))
 
 
-def test_no_nba_odds_when_the_first_game_is_more_than_8_hours_away(monkeypatch, capsys):
-    from types import SimpleNamespace
+def _args(**kw):
+    return SimpleNamespace(**{"refresh": False, "refresh_odds": False, "hours": 36, **kw})
 
-    import nbavalue.__main__ as main
 
-    sched = SCHED.assign(start_utc=pd.to_datetime(["2026-12-13T18:00:00Z", "2026-12-14T00:30:00Z"], utc=True))
-    monkeypatch.setattr(main, "_nba", lambda cfg, refresh: (sched, TEAMS, None, None))
+def test_nba_starts_are_the_games_still_to_play():
+    assert nba_starts(SCHED.assign(status=[3, 1]), NOW) == [pd.Timestamp("2026-12-13T01:00:00Z")]  # el 1.º terminó
+    assert nba_starts(SCHED, pd.Timestamp("2026-12-14T00:00:00Z")) == []
 
-    class NoApi:
-        def __getattr__(self, name):
-            raise AssertionError(f"OddsPapi.{name}")
 
-    args = SimpleNamespace(refresh=False, refresh_odds=False)
-    morning = pd.Timestamp("2026-12-13T09:59:00Z")                      # el primero, dentro de 8 h 1 min
-    df, *rest = main._nba_odds(_cfg(), args, NoApi(), None, morning)
-    assert df.empty and rest == [None, None, 0]                         # ni una petición
-    first = sched["start_utc"].iloc[0].tz_convert(LOCAL_TZ)              # en la hora del sistema (Madrid en la nube)
-    assert f"NBA: el primer partido empieza el {first:%d/%m a las %H:%M}, dentro de más de 8 h" in capsys.readouterr().out
-    assert sched["start_utc"].iloc[0] - morning > NBA_ODDS_WITHIN
+def test_in_the_cloud_nba_odds_are_asked_when_a_game_asks_for_them_and_reused_while_fresh(capsys):
+    estado = {"nba": None}
+    morning = pd.Timestamp("2026-12-13T09:17:00Z")                       # el primero, dentro de casi 9 h
+    assert main._nba_plan(_cfg(), _args(), EVENING, morning, estado, False) == (None, False)
+    first = EVENING["start_utc"].iloc[0].tz_convert(LOCAL_TZ)
+    assert f"el siguiente empieza el {first:%d/%m a las %H:%M}" in capsys.readouterr().out
 
-    with pytest.raises(AssertionError, match="OddsPapi.markets"):       # dentro de 8 h: se piden
-        main._nba_odds(_cfg(), args, NoApi(), None, morning + pd.Timedelta(minutes=2))
-    with pytest.raises(AssertionError, match="OddsPapi.markets"):       # a mano con --refresh-odds, siempre
-        main._nba_odds(_cfg(), SimpleNamespace(refresh=False, refresh_odds=True), NoApi(), None, morning)
+    before = pd.Timestamp("2026-12-13T16:17:00Z")                        # 1 h 43 min antes: se piden
+    assert main._nba_plan(_cfg(), _args(), EVENING, before, estado, False) == (15, True)
+    estado["nba"] = before
+    an_hour_later = before + pd.Timedelta(hours=1)                       # las de hace 1 h, de la caché
+    assert main._nba_plan(_cfg(), _args(), EVENING, an_hour_later, estado, False) == (61, False)
+
+    assert main._nba_plan(_cfg(), _args(), EVENING, morning, {"nba": None}, True) == (15, True)   # a mano
+    assert main._nba_plan(_cfg(), _args(hours=6), EVENING, morning, {"nba": None}, True) == (None, False)
+    assert main._nba_plan(_cfg(), _args(), EVENING, morning, None, False) == (15, False)  # en local, siempre
+    assert main._nba_plan(_cfg(), _args(refresh_odds=True), EVENING, morning, None, False) == (0, False)
+
+
+def test_an_oddspapi_failure_leaves_the_report_without_the_nba(monkeypatch):
+    monkeypatch.setattr(main.nba_data, "schedule", lambda cfg, refresh=False: EVENING)
+    monkeypatch.setattr(main.nba_data, "teams_from_schedule", lambda sched: TEAMS)
+    monkeypatch.setattr(main.nba_data, "player_logs", lambda cfg, refresh=False: None)
+
+    class Down:
+        def __init__(self, exc):
+            self.exc = exc
+
+        def markets(self):
+            raise self.exc
+
+    before = pd.Timestamp("2026-12-13T16:17:00Z")
+    for exc in (OddsPapiError("/v4/markets -> HTTP 500"), requests.ConnectionError("sin red")):
+        estado = {"nba": None}
+        df, *rest = main._nba(_cfg(), _args(), Down(exc), None, before, estado, False)
+        assert df.empty and rest == [None, None, 0]
+        assert estado["nba"] is None                                     # la ejecución siguiente lo reintenta
+    estado = {"nba": None}
+    main._nba(_cfg(), _args(), Down(QuotaError("presupuesto alcanzado")), None, before, estado, False)
+    assert estado["nba"] == before                                       # sin presupuesto: no se reintenta cada hora
 
 
 # ---------------------------------------------------------------- de las cuotas a la página, sin red
@@ -163,7 +184,6 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
     import json
     import re
 
-    import nbavalue.__main__ as main
     from nbavalue.config import load_config
 
     for key, value in {"DATA_DIR": str(tmp_path / "data"), "REPORTS_DIR": str(tmp_path / "reports"), "FUTBOL": "0",
@@ -174,7 +194,9 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
     sched = pd.DataFrame({"game_id": ["401"], "start_utc": [start], "status": [1], "home_id": [2], "away_id": [24],
                           "home_tri": ["BOS"], "away_tri": ["SA"], "date_et": [start.tz_localize(None).normalize()]})
     plogs = pd.DataFrame(columns=["PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "GAME_ID", "GAME_DATE", "MIN"])
-    monkeypatch.setattr(main, "_nba", lambda cfg, refresh: (sched, TEAMS, plogs, pd.Timestamp("2026-12-13")))
+    monkeypatch.setattr(main.nba_data, "schedule", lambda cfg, refresh=False: sched)
+    monkeypatch.setattr(main.nba_data, "teams_from_schedule", lambda s: TEAMS)
+    monkeypatch.setattr(main.nba_data, "player_logs", lambda cfg, refresh=False: plogs)
     monkeypatch.setattr(main, "fetch_injuries", lambda store: ([], None))
 
     def market(mid, mtype, handicap, outcomes):
@@ -216,7 +238,7 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
 
     fair = (1 / 2.40) / (1 / 2.40 + 1 / 1.70)
     bos = df[df["seleccion"] == "Boston Celtics"].iloc[0]
-    assert set(df["fuente"]) == {"ref"} and "p_modelo" not in df
+    assert "p_modelo" not in df
     assert bos["p"] == pytest.approx(fair) and bos["EV"] == pytest.approx(fair * 2.60 - 1)
     assert bos["veredicto"] == "ganadora" and bos["en_plan"] and bos["nivel"] == "recomendada"
     assert len(df) == 2  # el total no tiene precio de Betfair: no se valora
@@ -225,3 +247,5 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
     assert [r["seleccion"] for r in rows if r["en_plan"]] == ["Boston Celtics"]
     assert "peso_modelo" not in json.loads(re.search(r'<script id="planinfo" type="application/json">(.*?)</script>',
                                                       html, re.S)[1])
+    stricter = main.cmd_report(cfg, argparse.Namespace(**{**vars(args), "min_ev": 0.10}), signals_summary={})
+    assert not stricter.loc[stricter["seleccion"] == "Boston Celtics", "en_plan"].any()   # --min-ev también elige

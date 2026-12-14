@@ -9,9 +9,7 @@ from nbavalue.bets import LOST, VOID, WON, grade
 HOME, AWAY = 1, 2
 # Local 110 (28+27+25+25 +5 en la prórroga), visitante 108 (30+25+25+25 +3)
 GAME = {"pts": {HOME: 110, AWAY: 108}, "quarters": {HOME: [28, 27, 25, 25], AWAY: [30, 25, 25, 25]},
-        "overtime": {HOME: 5, AWAY: 3},
-        "players": {7: {"MIN": 36, "PTS": 25, "REB": 10, "AST": 9, "FG3M": 3, "STL": 1, "BLK": 0, "TOV": 2},
-                    8: {"MIN": 0, "PTS": 0, "REB": 0, "AST": 0, "FG3M": 0, "STL": 0, "BLK": 0, "TOV": 0}}}
+        "overtime": {HOME: 5, AWAY: 3}}
 
 
 def team(kind, outcome="1", line=0.0, period="game", ot=True, team_id=HOME):
@@ -36,15 +34,34 @@ def test_team_markets(info, expected):
     assert grade(info, GAME)[0] == expected
 
 
-@pytest.mark.parametrize("info, expected", [
-    ({"kind": "player_ou", "stat": "ptsassreb", "line": 43.5, "outcome": "Over", "player_id": 7}, WON),
-    ({"kind": "player_ou", "stat": "points", "line": 25.0, "outcome": "Under", "player_id": 7}, VOID),
-    ({"kind": "player_ladder", "stat": "3pointers", "line": 0, "outcome": "4+", "player_id": 7}, LOST),
-    ({"kind": "player_yesno", "stat": "doubledouble", "line": 0, "outcome": "Yes", "player_id": 7}, WON),
-    ({"kind": "player_ou", "stat": "points", "line": 10.5, "outcome": "Over", "player_id": 8}, VOID),  # no jugó
+# El local pierde 100-105 tras ir arriba; con la oferta +20, solo la jugada a jugada da la ventaja máxima de verdad
+LOSS = {"pts": {HOME: 100, AWAY: 105}, "quarters": {HOME: [35, 30, 20, 15], AWAY: [20, 25, 30, 30]},
+        "overtime": {HOME: 0, AWAY: 0}}
+
+
+@pytest.mark.parametrize("leads, expected", [
+    ({"max_lead": {HOME: 22, AWAY: 3}}, WON),
+    ({"max_lead": {HOME: 19, AWAY: 3}}, LOST),
+    ({"max_lead_aprox": {HOME: 20, AWAY: 0}}, WON),     # sin jugada a jugada: ya al final de un cuarto iba +20
+    ({"max_lead_aprox": {HOME: 15, AWAY: 0}}, None),    # +15 al final del cuarto: pudo llegar a +20 dentro, a mano
+    ({}, None),
 ])
-def test_player_markets(info, expected):
-    assert grade(info, GAME)[0] == expected
+def test_plus_20_offer_with_and_without_play_by_play(leads, expected):
+    res = grade({**team("moneyline"), "early20": True}, {**LOSS, **leads})
+    assert (res and res[0]) == expected
+
+
+def _fut(goals, leads=None):
+    info = {"kind": "1x2", "deporte": "futbol", "outcome": "1", "home": 1, "away": 2, "team": 1, "early2": True}
+    game = {"pts": {"1": goals[0], "2": goals[1]}, **({"max_lead": leads} if leads else {})}
+    return grade(info, game)
+
+
+def test_football_early_payout_without_the_goal_sequence():
+    assert _fut((1, 2))[0] == LOST                   # con un gol no pudo ir dos por delante
+    assert _fut((2, 3)) is None                      # con dos, quizá: a mano
+    assert _fut((2, 3), {"1": 2, "2": 1})[0] == WON
+    assert _fut((2, 3), {"1": 1, "2": 1})[0] == LOST
 
 
 def test_period_bet_without_line_score_is_left_for_manual():

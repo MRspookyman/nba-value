@@ -17,6 +17,11 @@ on:
       - ".github/workflows/futbol.yml"
 permissions:
   contents: read
+# En el grupo de la actualización diaria: el sondeo y la actualización leen las peticiones del mes al empezar, y a la
+# vez las dos pasarían el control del presupuesto
+concurrency:
+  group: daily
+  cancel-in-progress: false
 jobs:
   futbol:
     runs-on: ubuntu-latest

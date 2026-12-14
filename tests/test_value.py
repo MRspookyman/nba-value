@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -84,10 +85,10 @@ REF_PRICES = {"111": {"111": 1.40, "112": 3.20}, "500": {"500": 1.95, "501": 1.9
 PARTICIPANTS = {"10": "Boston Celtics", "20": "Los Angeles Lakers"}
 
 
-def _evaluate(refs, injuries=None, early_payout=False):
+def _evaluate(refs, injuries=None, early_payout_until=None):
     stats = RunStats()
     ctxs = build_contexts(_odds("bet365", BET_PRICES), PARTICIPANTS, _schedule(), _teams(), NOW, 36, stats, injuries)
-    settings = ValueSettings(kelly_fraction=0.25, bankroll=100, early_payout=early_payout)
+    settings = ValueSettings(kelly_fraction=0.25, bankroll=100, early_payout_until=early_payout_until)
     df = evaluate(_odds("bet365", BET_PRICES), "bet365", refs, MARKETS, ctxs, settings, stats)
     return ctxs, df, stats
 
@@ -120,7 +121,7 @@ def test_moneyline_uses_the_devigged_reference(run):
     _, df, _ = run
     r = _row(df, "Winner (incl. overtime)", "Boston")
     fair = devig([1.40, 3.20])[0]
-    assert r["fuente"] == "ref" and r["casa_ref"] == "pinnacle" and r["ref_fiable"] == "sharp"
+    assert r["casa_ref"] == "pinnacle" and r["ref_fiable"] == "sharp"
     assert r["p_ref"] == pytest.approx(fair) and r["p"] == pytest.approx(fair)
     assert r["EV"] == pytest.approx(fair * 1.45 - 1) and r["cuota_justa"] == pytest.approx(1 / fair)
     assert r["stake"] == pytest.approx(round(100 * 0.25 * kelly(fair, 0.0, 1.45), 2))
@@ -150,7 +151,7 @@ def test_markets_without_reference_are_not_valued(run):
     assert set(df["mercado"]) == {"Winner (incl. overtime)", "Handicap (incl. overtime)",
                                   "Over Under (incl. overtime)"}
     assert stats.counts["sin referencia"] == 4 and stats.counts["prop de jugador (sin referencia)"] == 2
-    assert stats.counts["valorado: ref"] == len(df) == 6
+    assert stats.counts["valorado"] == len(df) == 6
 
 
 def test_spread_sign_detection():
@@ -224,7 +225,7 @@ def test_doubtful_star_is_flagged_and_an_out_one_is_not():
 def test_early_payout_only_adds_value_to_the_winner_market():
     refs = [("betfair-ex", _odds("betfair-ex", REF_PRICES))]
     _, plain, _ = _evaluate(refs)
-    _, offer, _ = _evaluate(refs, early_payout=True)
+    _, offer, _ = _evaluate(refs, early_payout_until=date(2026, 12, 10))   # el partido empieza el 10 (en España)
     w0, w1 = _row(plain, "Winner (incl. overtime)", "Lakers"), _row(offer, "Winner (incl. overtime)", "Lakers")
     # 3.10 está en el tramo 2.5-3.5: 1.65 % de ir +20 y perder
     assert w1["p_extra"] == pytest.approx(0.0165) and w1["p"] == pytest.approx(w0["p"])
@@ -234,6 +235,12 @@ def test_early_payout_only_adds_value_to_the_winner_market():
     total = _row(offer, "Over Under (incl. overtime)", "Over")
     assert total["p_extra"] == 0 and "early20" not in json.loads(total["liquidacion"])
     assert w1["p_casa"] == pytest.approx(devig([1.45, 3.10])[1])
+
+
+def test_early_payout_follows_the_game_date_not_the_run_date():
+    # La ejecución es del 9 y la oferta acaba el 9, pero el partido empieza el 10 a la 1:30 en España: sin oferta
+    _, ended, _ = _evaluate([("betfair-ex", _odds("betfair-ex", REF_PRICES))], early_payout_until=date(2026, 12, 9))
+    assert (ended["p_extra"] == 0).all() and not any("early20" in s for s in ended["liquidacion"])
 
 
 def test_thin_reference_far_from_book_is_ignored():
@@ -248,7 +255,7 @@ def test_thin_reference_close_to_book_is_confirmed_and_sharp_is_preferred():
     kalshi = _odds("kalshi", {"600": {"600": 1.93, "601": 1.97}})
     _, df, _ = _evaluate([("kalshi", kalshi)])
     over = _row(df, "Over Under (incl. overtime)", "Over")
-    assert over["fuente"] == "ref" and over["casa_ref"] == "kalshi" and over["ref_fiable"] == "confirmada"
+    assert over["casa_ref"] == "kalshi" and over["ref_fiable"] == "confirmada"
     _, df, _ = _evaluate([("betfair-ex", _odds("betfair-ex", REF_PRICES)), ("kalshi", kalshi)])
     over = _row(df, "Over Under (incl. overtime)", "Over")
     assert over["casa_ref"] == "betfair-ex" and over["ref_fiable"] == "sharp"

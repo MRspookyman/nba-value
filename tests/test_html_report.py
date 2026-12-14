@@ -1,5 +1,6 @@
 """Página «Qué apostar»: datos que lleva el informe, las apuestas que enseña por días y en palabras (su JS, ejecutado
-con node en hora de Madrid), nada guardado del usuario y JS que compila."""
+con node en hora de Madrid), el botón «Actualizar» (con GitHub de mentira), solo el token guardado del usuario y JS
+que compila."""
 
 from __future__ import annotations
 
@@ -13,17 +14,17 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from nbavalue.__main__ import RUN_TIMES_UTC
 from nbavalue.bets import grade
 from nbavalue.html_report import candidates, write_app_files, write_html, write_signals
 
-STATE = {"banca_nominal": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25,
-         "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "max_gap": 0.12,
+STATE = {"banca_nominal": 100.0, "banca": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25,
+         "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "futbol_min_odds": 2.5, "max_gap": 0.12,
          "generado": "2026-12-10T16:30:00+00:00", "hasta_utc": "2026-12-12T04:30:00+00:00",
-         "revisiones_utc": ["17:17", "22:17", "10:17 0,6"], "actualizar": None}
+         "consulta_antes_h": [1, 3], "repo": "o/r", "workflow": "daily.yml",
+         "actualizar": "https://github.com/o/r/actions/workflows/daily.yml"}
 C4_FIELDS = {"id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "cuota", "cuota_otra", "cuota_ref",
              "cuota_ref_otra", "p", "p_ref", "p_casa", "p_push", "p_extra", "EV", "ev_mercado", "veredicto", "categoria",
-             "en_plan", "nota", "score", "fuente", "casa_ref", "ref_fiable", "stake_plan", "liquidacion",
+             "en_plan", "nota", "score", "casa_ref", "ref_fiable", "stake_plan", "liquidacion",
              "fixture_id", "market_id", "outcome_id", "game_id"}
 HOME, AWAY = 1, 2
 
@@ -34,7 +35,7 @@ def _pick(pid, nota, stake_plan, kind="moneyline", outcome="1", team=HOME):
     return {"id": pid, "inicio": "10/12 01:30", "inicio_utc": "2026-12-10T00:30:00+00:00", "partido": "BOS @ NYK",
             "mercado": "Winner (incl. overtime)", "seleccion": "Knicks", "cuota": 1.9, "cuota_justa": 1.7,
             "p": 0.55, "p_ref": 0.55, "p_push": 0.0, "p_extra": 0.01, "EV": 0.064, "stake": 2.1,
-            "stake_plan": stake_plan, "fuente": "ref", "casa_ref": "pinnacle", "aviso": "", "contexto": "",
+            "stake_plan": stake_plan, "casa_ref": "pinnacle", "aviso": "",
             "link": "", "nota": nota, "score": 70, "a_favor": "EV alto", "en_contra": "",
             "liquidacion": json.dumps(info), "fixture_id": "id100", "market_id": "111", "outcome_id": "112",
             "game_id": "401700001"}
@@ -71,7 +72,7 @@ def test_report_embeds_every_main_line_with_its_verdict_and_state(tmp_path):
     assert rows["aaa111"]["stake_plan"] == 3.5
     assert {rows[i]["categoria"] for i in ("bbb222", "ddd444", "ddd445")} == {"sin_valor"}
     assert _embedded(html, "planinfo") == STATE
-    assert "'10/12 16:30'" in html
+    assert '"10/12 16:30"' in html and 'BOOK = "bet365"' in html
 
 
 def test_candidates_keep_main_lines_and_only_the_valuable_alternatives():
@@ -117,21 +118,8 @@ def test_candidates_without_verdicts_or_rows():
     assert row["veredicto"] == "sin_valor" and row["categoria"] == "sin_valor" and not row["en_plan"]
 
 
-def test_run_times_match_the_workflow_schedule():
-    yml = (Path(__file__).parents[1] / ".github" / "workflows" / "daily.yml").read_text(encoding="utf-8")
-    crons = re.findall(r'cron: "(\d+) (\d+) \* \* ([\d,*]+)"', yml)
-    assert len(crons) == len(RUN_TIMES_UTC)
-    assert sorted(f"{int(h):02d}:{int(m):02d}" + ("" if d == "*" else f" {d}") for m, h, d in crons) \
-        == sorted(RUN_TIMES_UTC)
-
-
-# ---------------------------------------------------------------- liquidación (bets.grade)
-# Mismo partido que tests/test_bets.py: local 110 (28+27+25+25 +5 en la prórroga), visitante 108 (30+25+25+25 +3)
-GAME = {"pts": {"1": 110, "2": 108}, "quarters": {"1": [28, 27, 25, 25], "2": [30, 25, 25, 25]},
-        "overtime": {"1": 5, "2": 3}, "max_lead": {"1": 9, "2": 6}}
-LOSS = {"pts": {"1": 100, "2": 112}, "quarters": {"1": [25] * 4, "2": [28] * 4}, "overtime": {"1": 0, "2": 0}}
-
-
+# ---------------------------------------------------------------- liquidación del fútbol (bets.grade)
+# Goles por id de participante; 2-2 tras ir 2-0 (el local llegó a ir dos goles arriba)
 DRAW = {"pts": {"11": 2, "12": 2}, "max_lead": {"11": 2, "12": 0}}
 
 
@@ -141,26 +129,7 @@ def foot(outcome, **extra):
     return info if outcome == "X" else {**info, "team": 11 if outcome == "1" else 12}
 
 
-def team(kind, outcome="1", line=0.0, period="game", ot=True, team_id=HOME, **extra):
-    return {"kind": kind, "outcome": outcome, "line": line, "period": period, "ot": ot, "home": HOME, "away": AWAY,
-            "team": team_id, **extra}
-
-
-CASES = [
-    (team("moneyline"), GAME, "ganada"),                                # gana el local en la prórroga
-    (team("moneyline", ot=False), GAME, "devuelta"),                    # empate 105-105 a tiempo reglamentario
-    (team("spread", line=-2.0), GAME, "devuelta"),                      # gana por 2 exactos con -2
-    (team("spread", "2", line=1.5, team_id=AWAY), GAME, "perdida"),     # visitante +1.5 pierde por 2
-    (team("total", "Over", 218.0), GAME, "devuelta"),
-    (team("total", "Under", 217.5, ot=False), GAME, "ganada"),          # 210 a tiempo reglamentario
-    (team("team_total", "Under", 108.5, team_id=AWAY), GAME, "ganada"),
-    (team("total", "Over", 57.5, period="q1", ot=False), GAME, None),   # por periodos: a mano
-    (team("total", "Under", 217.5, ot=False), {**GAME, "quarters": None}, None),  # sin cuartos: a mano
-    (team("moneyline", early20=True), {**LOSS, "max_lead": {"1": 22, "2": 3}}, "ganada"),  # oferta +20
-    (team("moneyline", early20=True), {**LOSS, "max_lead": {"1": 19, "2": 15}}, "perdida"),
-    (team("moneyline", early20=True), LOSS, None),                      # sin jugada a jugada: a mano
-    (team("moneyline"), LOSS, "perdida"),
-    # Fútbol: goles por id de participante; 2-2 tras ir 2-0 (el local llegó a ir dos goles arriba)
+@pytest.mark.parametrize("info, game, expected", [
     (foot("1"), DRAW, "perdida"),
     (foot("1", early2=True), DRAW, "ganada"),                           # pago anticipado
     (foot("2", early2=True), DRAW, "perdida"),
@@ -168,11 +137,8 @@ CASES = [
     (foot("1", early2=True), {"pts": DRAW["pts"]}, None),               # sin el orden de los goles: a mano
     (foot("2"), {"pts": {"11": 1, "12": 3}}, "ganada"),
     (foot("1"), {"pts": {}}, None),
-]
-
-@pytest.mark.parametrize("n", [i for i, (info, _, _) in enumerate(CASES) if info.get("deporte") == "futbol"])
-def test_python_grades_football(n):
-    info, game, expected = CASES[n]
+])
+def test_python_grades_football(info, game, expected):
     got = grade(info, game)
     assert (got and got[0]) == expected
 
@@ -194,8 +160,9 @@ def test_the_daily_run_puts_the_signals_of_this_report_in_the_page(tmp_path):
 # DOM mínimo para ejecutar la página con node: cada elemento guarda lo que se le escribe, y la hora es fija
 _DOM = """
 const blocks = __BLOCKS__, els = {};
-globalThis.document = {getElementById: id => els[id] ??= {textContent: blocks[id] ?? '', innerHTML: ''},
-                       addEventListener() {}, hidden: false};
+globalThis.document = {getElementById: id => els[id] ??= {textContent: blocks[id] ?? '', innerHTML: '', setAttribute() {},
+                                                          focus() {}},
+                       addEventListener() {}, querySelectorAll: () => [], hidden: false};
 globalThis.addEventListener = () => {};
 globalThis.matchMedia = () => ({matches: false});
 const T = Date.parse(__NOW__), RealDate = Date;
@@ -210,16 +177,16 @@ NOW = "2026-12-10T17:00:00Z"               # jueves 10, 18:00 en Madrid: media h
 LATER = "2026-12-11T00:30:00+00:00"        # un partido que a esa hora aún no ha empezado: viernes 11, 1:30
 
 
-def _render(html: str, now: str, tmp_path: Path) -> dict[str, str]:
+def _render(html: str, now: str, tmp_path: Path, before: str = "", after: str = _SHOW) -> dict[str, str]:
     """Ejecuta el JS de la página con node a la hora `now`, en hora de Madrid: lo que escribe en cada elemento (list,
-    notice, rules…)."""
+    notice, rules…). `before` va antes de la página (otros dobles) y `after` después (lo que se enseña)."""
     if shutil.which("node") is None:
         pytest.skip("node no está en el PATH")
     blocks = dict(re.findall(r'<script id="(\w+)" type="application/json">(.*?)</script>', html, re.DOTALL))
     code = "\n".join(re.findall(r"<script>(.*?)</script>", html, re.DOTALL))
     js = tmp_path / "render.js"
-    js.write_text(_DOM.replace("__BLOCKS__", json.dumps(blocks)).replace("__NOW__", json.dumps(now)) + code + "\n"
-                  + _SHOW, encoding="utf-8")
+    js.write_text(_DOM.replace("__BLOCKS__", json.dumps(blocks)).replace("__NOW__", json.dumps(now)) + before + code
+                  + "\n" + after, encoding="utf-8")
     run = subprocess.run(["node", str(js)], capture_output=True, text=True, check=True,
                          env={**os.environ, "TZ": "Europe/Madrid"})
     return json.loads(run.stdout)
@@ -295,15 +262,27 @@ def test_the_page_shows_only_what_the_app_proposes(tmp_path):
     assert "Kelly fraccionado (×0,25)" in page["rules"] and page["notice"] == ""
 
 
-@pytest.mark.parametrize("now, expected", [
-    ("2026-12-11T23:00:00Z", "hoy hacia las 11:17"),    # sábado, 0:00 en Madrid: la de la mañana del fin de semana
-    ("2026-12-10T23:00:00Z", "hoy hacia las 18:17"),    # viernes, 0:00: entre semana no hay revisión de mañana
-    ("2026-12-13T12:00:00Z", "hoy hacia las 18:17"),    # domingo, 13:00
-    ("2026-12-13T22:30:00Z", "mañana hacia las 18:17"),  # domingo, 23:30: el lunes ya no hay de mañana
-])
-def test_the_next_review_knows_the_weekend_morning_one(tmp_path, now, expected):
-    page = _render(_page(pd.DataFrame([_pick("aaa111", "A", 3.5)]), tmp_path), now, tmp_path)
-    assert page["when"].endswith(f"próxima revisión {expected}")
+def test_the_minimum_odds_keep_the_rules_floors(tmp_path):
+    """La cuota mínima no baja de la mínima de las reglas (1,30) ni, en las recomendadas del fútbol, de la suya (2,50:
+    por debajo solo serían de prueba); los importes van con la banca de planInfo."""
+    fut = {**_pick("fff666", "A", 1.0), "deporte": "futbol", "partido": "Hoffenheim – Bayern", "mercado": "Resultado final",
+           "seleccion": "TSG Hoffenheim", "cuota": 2.6, "p": 0.40, "p_extra": 0.02, "veredicto": "ganadora",
+           "en_plan": True, "inicio_utc": "2026-12-11T14:30:00+00:00", "fixture_id": "id200", "market_id": "900",
+           "outcome_id": "901", "game_id": "fut:1"}
+    df = pd.DataFrame([
+        {**_pick("aaa111", "A", 3.5), "cuota": 1.32, "p": 0.80, "p_extra": 0.0, "veredicto": "ganadora",
+         "en_plan": True, "inicio_utc": LATER},                         # por EV bastaría 1,28
+        fut,                                                             # por EV bastaría 2,43
+        {**fut, "id": "fff667", "outcome_id": "902", "seleccion": "Bayern", "cuota": 2.3, "p": 0.47, "p_extra": 0.0,
+         "veredicto": "explorar", "en_plan": False, "en_explorar": True},  # de prueba: solo la del EV
+    ])
+    page = _render(_page(df, tmp_path, {**STATE, "banca": 200.0}), NOW, tmp_path)
+    assert re.findall(r'<p class="meta cond">(.*?)</p>', page["list"]) == [
+        "Solo si bet365 paga 1,30 o más.", "Solo si bet365 paga 2,50 o más y el partido muestra «Pago anticipado».",
+        "Solo si bet365 paga 2,18 o más."]
+    # Kelly completo (0,8 × 0,32 − 0,2) / 0,32 = 17,5 % × 0,25 × 200 €
+    assert re.findall(r'<p class="stake">Apuesta <b>(.*?)</b></p>', page["list"])[0] == "8,75\u00a0€"
+    assert page["rules"].startswith("Importes para una banca de 200 €")
 
 
 def _score(home: int, away: int, regulation: tuple[int, int] | None = None) -> dict:
@@ -363,26 +342,125 @@ def test_the_page_says_why_there_is_nothing_to_bet(tmp_path):
     gone = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}])  # empezó a las 0:30
     page = _render(_page(gone, tmp_path), NOW, tmp_path)
     assert "Ahora no hay ninguna apuesta" in page["list"] and "La única de este informe ya ha empezado." in page["list"]
+    assert "Las cuotas se vuelven a mirar entre 1 y 3 h antes de cada partido." in page["list"]
+    assert page["when"] == "Actualizado 10/12 16:30 · las cuotas se miran entre 1 y 3 h antes de cada partido"
     none = pd.DataFrame([{**_pick("bbb222", "X", float("nan")), "veredicto": "sin_valor", "inicio_utc": LATER}])
     assert "Ninguna cuota cumple las reglas ahora mismo." in _render(_page(none, tmp_path), NOW, tmp_path)["list"]
 
 
 def test_the_page_warns_when_the_odds_are_old(tmp_path):
+    """Pasadas 3 h avisa y ofrece actualizar, haya apuestas o no; «ahora mismo» solo con la página reciente."""
     df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True, "inicio_utc": LATER}])
-    html = _page(df, tmp_path, {**STATE, "actualizar": "https://github.com/o/r/actions/workflows/daily.yml"})
+    html = _page(df, tmp_path)
     assert _render(html, "2026-12-10T18:00:00Z", tmp_path)["notice"] == ""         # hora y media: aún valen
     old = _render(html, "2026-12-10T20:45:00Z", tmp_path)["notice"]
-    assert "Las cuotas son de hace 4 h" in old and 'href="https://github.com/o/r/actions/workflows/daily.yml"' in old
+    assert "Las cuotas son de hace 4 h y pueden haber cambiado: antes de apostar" in old
+    assert "data-upd>Actualizar ahora</button>" in old
+    none = pd.DataFrame([{**_pick("bbb222", "X", float("nan")), "veredicto": "sin_valor", "inicio_utc": LATER}])
+    page = _render(_page(none, tmp_path), "2026-12-11T16:30:00Z", tmp_path)       # un día después, sin apuestas
+    assert "Las cuotas son de hace 24 h y pueden haber cambiado." in page["notice"] and "data-upd" in page["notice"]
+    assert "ahora mismo" not in page["list"] and "Ninguna cuota de este informe cumple las reglas." in page["list"]
 
 
-def test_the_page_starts_simple_and_keeps_nothing_of_the_user(tmp_path):
-    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app; los datos
-    del informe siguen en la página."""
+# GitHub de mentira para el botón «Actualizar»: almacenamiento en memoria, fetch que contesta por orden y apunta cada
+# llamada (status 0: sin conexión), esperas sin espera y recarga apuntada; al acabar, lo que ha pasado
+_GITHUB = """
+const calls = [], replies = __REPLIES__, mem = __MEM__;
+for (const [area, m] of Object.entries(mem))
+  globalThis[area] = {getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; }};
+globalThis.fetch = async (url, opt = {}) => {
+  calls.push({method: opt.method || 'GET', url, auth: opt.headers?.Authorization ?? null, body: opt.body ?? null});
+  const [status, body] = replies.shift();
+  if (!status) throw new TypeError('Failed to fetch');
+  return {status, ok: status >= 200 && status < 300, json: async () => body, text: async () => body};
+};
+globalThis.setTimeout = f => f();
+let reloaded = false;
+globalThis.location = {reload() { reloaded = true; }};
+process.on('exit', () => console.log(JSON.stringify({calls, mem, reloaded, left: replies.length,
+  status: $("updstatus").innerHTML, form: $("updform").innerHTML, busy: Boolean($("upd").disabled)})));
+"""
+API = "https://api.github.com/repos/o/r/actions/workflows/daily.yml"
+RUNS = API + "/runs?event=workflow_dispatch&per_page=1"
+TOKEN = {"localStorage": {"nbavalue.gh": "github_pat_x"}, "sessionStorage": {}}
+
+
+def _github(tmp_path: Path, replies: list, mem: dict, click: bool = True) -> dict:
+    html = _page(pd.DataFrame([_pick("aaa111", "A", 3.5)]), tmp_path)
+    fake = _GITHUB.replace("__REPLIES__", json.dumps(replies)).replace("__MEM__", json.dumps(mem))
+    return _render(html, NOW, tmp_path, fake, "els.upd.onclick();" if click else "")
+
+
+def _published(generado: str) -> str:
+    return f'<html><script id="planinfo" type="application/json">{{"generado": "{generado}"}}</script></html>'
+
+
+def test_the_update_button_runs_the_workflow_and_reloads_the_new_page(tmp_path):
+    """Lanza daily.yml con el token del navegador, espera a su ejecución (no a la manual de antes) y a que GitHub
+    Pages publique una página más nueva, y recarga."""
+    old_run = {"id": 5, "status": "completed", "conclusion": "success"}
+    got = _github(tmp_path, [
+        [200, {"workflow_runs": [old_run]}], [204, None],
+        [200, {"workflow_runs": [old_run]}],                                  # la nueva aún no aparece
+        [200, {"workflow_runs": [{"id": 6, "status": "in_progress"}]}],
+        [200, {"workflow_runs": [{"id": 6, "status": "completed", "conclusion": "success"}]}],
+        [200, _published(STATE["generado"])],                                 # Pages aún no la ha publicado
+        [200, _published("2026-12-10T17:04:00+00:00")]], TOKEN)
+    assert [(c["method"], c["url"]) for c in got["calls"]] == [
+        ("GET", RUNS), ("POST", API + "/dispatches"), ("GET", RUNS), ("GET", RUNS), ("GET", RUNS),
+        ("GET", "index.html"), ("GET", "index.html")]
+    assert {c["auth"] for c in got["calls"][:5]} == {"Bearer github_pat_x"}
+    assert json.loads(got["calls"][1]["body"]) == {"ref": "main"}
+    assert got["reloaded"] and got["left"] == 0 and got["mem"]["sessionStorage"] == {}
+
+
+def test_the_update_resumes_after_leaving_the_page(tmp_path):
+    """La actualización en curso sigue al volver (sessionStorage), aunque se haya olvidado el token."""
+    desde = int(pd.Timestamp(NOW).timestamp() * 1000) - 2 * 60_000            # lanzada hace 2 min
+    running = {"fase": "run", "prev": 5, "desde": desde, "gen": STATE["generado"]}
+    got = _github(tmp_path, [[200, {"workflow_runs": [{"id": 6, "status": "completed", "conclusion": "success"}]}],
+                             [200, _published("2026-12-10T17:04:00+00:00")]],
+                  {"localStorage": {}, "sessionStorage": {"nbavalue.upd": json.dumps(running)}}, click=False)
+    assert [c["auth"] for c in got["calls"]] == [None, None] and got["reloaded"] and got["left"] == 0
+
+
+@pytest.mark.parametrize("replies, says, token_kept", [
+    ([[401, {"message": "Bad credentials"}]], "GitHub no acepta el token (error 401)", False),
+    ([[200, {"workflow_runs": []}], [403, {"message": "Resource not accessible"}]],
+     "GitHub no acepta el token (error 403)", False),
+    ([[200, {"workflow_runs": []}], [422, {"message": "No ref found"}]],
+     'GitHub no ha lanzado la actualización (error 422). <a href="https://github.com/o/r/actions/workflows/daily.yml"',
+     True),
+    ([[0, None]], "No se ha podido contactar con GitHub", True),
+    ([[200, {"workflow_runs": []}], [204, None],
+      [200, {"workflow_runs": [{"id": 7, "status": "completed", "conclusion": "failure",
+                                "html_url": "https://github.com/o/r/actions/runs/7"}]}]],
+     'La actualización ha fallado en GitHub. <a href="https://github.com/o/r/actions/runs/7"', True),
+])
+def test_the_update_button_explains_what_went_wrong(tmp_path, replies, says, token_kept):
+    """Token rechazado (se borra), error de GitHub o sin conexión (con el enlace a Actions) y ejecución fallida (con
+    su enlace): el botón vuelve a estar disponible y no queda nada en curso."""
+    got = _github(tmp_path, replies, TOKEN)
+    assert says in got["status"] and not got["busy"] and got["left"] == 0 and got["mem"]["sessionStorage"] == {}
+    assert ("nbavalue.gh" in got["mem"]["localStorage"]) == token_kept
+
+
+def test_the_update_button_asks_for_the_token_first(tmp_path):
+    got = _github(tmp_path, [], {"localStorage": {}, "sessionStorage": {}})
+    assert got["calls"] == [] and 'id="tokenform"' in got["form"] and 'type="password"' in got["form"]
+    assert 'href="https://github.com/settings/personal-access-tokens/new"' in got["form"]
+
+
+def test_the_page_starts_simple_and_keeps_nothing_of_the_user_but_the_token(tmp_path):
+    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app; del usuario
+    solo se guarda el token de GitHub del botón «Actualizar». Los datos del informe siguen en la página."""
     html = _page(pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}]), tmp_path)
     ui = re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", html, flags=re.DOTALL)
-    for gone in ("localStorage", "Ya la he apostado", "Mis apuestas", "apuestas.html", 'id="filters"', "Aceptable",
+    for gone in ("localStorage.", "Ya la he apostado", "Mis apuestas", "apuestas.html", 'id="filters"', "Aceptable",
                  "Por qué", "appbank", "Cómo va la app"):
         assert gone not in ui
+    assert {key for area, key in re.findall(r"kept\('(\w+)', (\w+)", ui) if area == "localStorage"} == {"GH_KEY"}
+    assert "GH_KEY = 'nbavalue.gh'" in ui
     assert {"data", "planinfo", "signals"} <= set(re.findall(r'<script id="(\w+)"', html)) and 'id="cards"' not in html
 
 

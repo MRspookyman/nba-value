@@ -8,9 +8,15 @@ cierre sin margen de bet365. El CLV es la medida del backtest y la que antes con
 el beneficio con 500).
 
 Una señal es una cuota (partido|mercado|selección) y vale la primera vez que la vio la página, que es cuando se puede
-apostar; si se vuelve a ver, se apunta la última cuota aparte. El resumen agrupa por tipo y por tramo de ventaja
-(desde el mínimo de las ganadoras o por debajo) y cuenta cada partido y mercado una vez, porque las líneas de un
-mismo partido (Más de 220,5, de 222,5...) ganan o pierden juntas.
+apostar; si se vuelve a ver, se apunta la última cuota aparte. El resumen agrupa por tipo y por tramo y cuenta cada
+partido y mercado una vez, porque las líneas de un mismo partido (Más de 220,5, de 222,5...) ganan o pierden juntas.
+En el Ganador y el fútbol, el tramo «alta» es la regla de verdad: cada señal guarda si la página la dio por ganadora
+(`regla`, con todos sus filtros: ventaja mínima, dinero en Betfair y, en el fútbol, liga, cuota y pago anticipado)
+y con qué cuota (`cuota_regla`, la primera vez que la cumplió, aunque antes se viera con menos ventaja); su CLV se
+mide con esa cuota. En el hándicap y los puntos, el tramo es la ventaja de la primera vez (desde el mínimo o menos).
+
+Las cuotas del fútbol pueden ser de una toma anterior (`cuotas_de`): con más de STALE de antigüedad la señal se apunta
+(con esa hora), pero la app no apuesta, porque ese precio puede ya no estar.
 
 «La app con 100 €» (`bank`): cada apuesta que propone la página (las recomendadas del plan y las de prueba) se apunta
 en su señal (`apuesta`) con la cuota del momento y el stake sobre una banca de BANK €: las recomendadas, Kelly
@@ -30,18 +36,20 @@ gastar peticiones en pedir Pinnacle en directo. `pinnacle_summary` lo resume por
 from __future__ import annotations
 
 import json
-import math
 from collections import defaultdict
 from pathlib import Path
+from statistics import NormalDist
 
 import pandas as pd
 import requests
 
 from .bets import LOST, VOID, WON, grade
+from .futbol_diario import offer_extra
 from .oddspapi import OddsPapiError
 from .probability import kelly
 from .selection import (
     EXPLORE_MIN_EV,
+    FOOTBALL,
     Rules,
     _info,
     bf_margin,
@@ -53,9 +61,17 @@ FILE = "senales.json"
 KEEP_DAYS = 120          # se borran las señales de partidos de hace más de 4 meses
 SETTLE_AFTER = pd.Timedelta(hours=4)  # el partido ya ha terminado
 GIVE_UP = pd.Timedelta(days=5)        # sin cuota de cierre en 5 días ya no llegará (resultados.json guarda 21)
-GRADUATE_N = 50          # «funciona»: al menos 50 partidos y todo el intervalo del 95 % por encima de 0
-VERDICT_N = 20           # «no funciona»: al menos 20 partidos y todo el intervalo por debajo de 0
+GRADUATE_N = 50          # «funciona»: al menos 50 partidos (ver `_state`)
+VERDICT_N = 20           # «no funciona»: al menos 20 partidos
+# «Qué funciona» se decide solo en estas revisiones (n partidos, por orden de inicio), no en cada ejecución: mirar el
+# intervalo del 95 % cada día en 8 grupos daría «funciona» por azar mucho más del 5 % de las veces. El 5 % de error se
+# reparte (Bonferroni) entre los 8 grupos y las 5 revisiones: cada prueba, de una cola, con 0,05 / 40.
+CHECKPOINTS = (VERDICT_N, GRADUATE_N, 100, 200, 400)
+ALPHA = 0.05
 TYPES = ("ganador", "principal", "alternativa", "futbol")
+_Z = NormalDist().inv_cdf(1 - ALPHA / (len(TYPES) * 2 * len(CHECKPOINTS)))
+RULE_TYPES = ("ganador", FOOTBALL)  # tipos con regla de ganadoras: su tramo «alta» es la regla (`_rule_price`)
+STALE = pd.Timedelta(hours=3)  # cuotas más viejas: no se apuestan como si fueran de ahora
 _NAMES = {"ganador": "Ganador del partido", "principal": "Línea principal de hándicap y puntos",
           "alternativa": "Líneas alternativas de hándicap y puntos",
           "futbol": "Fútbol: resultado final con el pago anticipado"}
@@ -91,9 +107,10 @@ def _num(x, nd: int = 4) -> float:
 
 
 def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
-    """Añade las señales de `df` (el informe ya evaluado, con `linea_principal`) de partidos que aún no han empezado.
-    Una señal ya apuntada solo guarda la última cuota, cuántas veces se ha visto y si la página la propuso. Devuelve
-    cuántas son nuevas."""
+    """Añade las señales de `df` (el informe ya evaluado, con `linea_principal` y `veredicto`) de partidos que aún no
+    han empezado. Una señal ya apuntada solo guarda la última cuota, cuántas veces se ha visto, si la página la propuso
+    y si pasó a cumplir la regla. Con cuotas de más de STALE (`cuotas_de`) no se apuesta ni se actualiza una señal ya
+    apuntada. Devuelve cuántas son nuevas."""
     if df is None or df.empty:
         return 0
     by_key = {e["clave"]: e for e in log["senales"]}
@@ -109,33 +126,71 @@ def record(log: dict, df: pd.DataFrame, now: pd.Timestamp, rules: Rules) -> int:
             continue
         tipo, ev = sig
         key = f"{r['fixture_id']}|{r['market_id']}|{r['outcome_id']}"
+        seen = r["cuotas_de"] if isinstance(r.get("cuotas_de"), str) and r["cuotas_de"] else None
+        stale = seen is not None and now - pd.Timestamp(seen) > STALE
         chosen = bool(r.get("en_plan")) or bool(r.get("en_explorar"))
         if key in by_key:
+            if stale:
+                continue
             e = by_key[key]
             e["vistas"] = e.get("vistas", 1) + 1
             e["cuota_ult"], e["ev_ult"], e["visto_ult"] = _num(r["cuota"], 3), round(ev, 4), _iso(now)
             e["propuesta"] = e.get("propuesta", False) or chosen
+            _mark_rule(e, r, now)
             _propose(e, r, ev, now, rules)
             continue
         e = {"clave": key, "partido": r.get("partido"), "seleccion": r.get("seleccion"), "mercado": r.get("mercado"),
-             "kind": _info(r).get("kind"), "tipo": tipo, "veredicto": r.get("veredicto"), "propuesta": chosen,
-             "cuota": _num(r["cuota"], 3), "p_ref": _num(r.get("p_ref")), "ev": round(ev, 4),
-             "visto": _iso(now), "inicio": _iso(start), "vistas": 1}
+             "kind": _info(r).get("kind"), "tipo": tipo, "veredicto": r.get("veredicto"),
+             "propuesta": chosen and not stale, "cuota": _num(r["cuota"], 3), "p_ref": _num(r.get("p_ref")),
+             "ev": round(ev, 4), "visto": _iso(now), "inicio": _iso(start), "vistas": 1}
         for col in ("p_push", "p_extra"):
             if (v := _num(r.get(col))) > 0:
                 e[col] = v
-        if isinstance(r.get("cuotas_de"), str) and r["cuotas_de"]:  # fútbol: las cuotas pueden ser de antes
-            e["cuotas_de"] = _iso(r["cuotas_de"])
+        if seen is not None:  # fútbol: las cuotas pueden ser de antes
+            e["cuotas_de"] = _iso(seen)
         # Dinero en Betfair cuando salió la señal, para medir más adelante si el CLV depende de él
         if (m := bf_margin(r)) is not None:
             e["bf_margen"] = round(m, 4)
         if (v := _num(r.get("bf_dinero"), 2)) > 0:
             e["bf_dinero"] = v
-        _propose(e, r, ev, now, rules)
+        _mark_rule(e, r, now)
+        if not stale:
+            _propose(e, r, ev, now, rules)
         log["senales"].append(e)
         by_key[key] = e
         new += 1
     return new
+
+
+def _legacy_rule(e: dict) -> tuple[float, str] | None:
+    """(cuota, cuándo) con la que una señal de antes del campo `regla` cumplió la regla, deducido con prudencia: vista
+    por primera vez como ganadora, o con apuesta recomendada de la app; si no, None (no cuenta como regla)."""
+    if e.get("veredicto") == "ganadora":
+        return e["cuota"], e["visto"]
+    b = e.get("apuesta")
+    if b and b.get("categoria") == "recomendada":
+        return b["cuota"], b["propuesta"]
+    return None
+
+
+def _mark_rule(e: dict, r: pd.Series, now: pd.Timestamp) -> None:
+    """`regla`: la página dio la cuota por ganadora (cumple la regla con todos sus filtros); `cuota_regla` y
+    `visto_regla`, la primera vez. Una vez cumplida, se queda. Las señales de antes del campo, con `_legacy_rule`."""
+    if "regla" not in e:
+        old = _legacy_rule(e)
+        e["regla"] = old is not None
+        if old:
+            e["cuota_regla"], e["visto_regla"] = old
+    if not e["regla"] and r.get("veredicto") == "ganadora":
+        e["regla"], e["cuota_regla"], e["visto_regla"] = True, _num(r["cuota"], 3), _iso(now)
+
+
+def _rule_price(e: dict) -> float | None:
+    """La cuota con la que la señal cumplió la regla, o None si no la cumplió."""
+    if "regla" in e:
+        return e.get("cuota_regla") if e["regla"] else None
+    old = _legacy_rule(e)
+    return old[0] if old else None
 
 
 def _bet(r: pd.Series, ev: float, now: pd.Timestamp, rules: Rules) -> dict | None:
@@ -190,8 +245,11 @@ def closing_prob(index: dict, key: str) -> float | None:
 
 def clv(entry: dict, p_close: float) -> float:
     """CLV de la señal: su EV con la probabilidad de cierre en lugar de la de Betfair (con el empate exacto y la oferta
-    +20, como el EV)."""
+    +20, como el EV). En el fútbol, el pago anticipado se recalcula con la probabilidad de cierre (`offer_extra`), como
+    en el backtest."""
     push, extra = entry.get("p_push", 0.0), entry.get("p_extra", 0.0)
+    if entry.get("tipo") == FOOTBALL and extra:
+        extra = min(offer_extra(p_close), 1.0 - p_close)
     return (p_close * (1 - push) + extra) * entry["cuota"] + push - 1
 
 
@@ -277,15 +335,32 @@ def _mean_by_game(items: list[dict], key: str) -> tuple[int, float | None]:
     return len(xs), (round(sum(xs) / len(xs), 4) if xs else None)
 
 
+def _band(e: dict, rules: Rules) -> str:
+    """«alta» o «baja»: en RULE_TYPES, si la señal cumplió la regla; en el resto, si su ventaja llegaba al mínimo."""
+    if e["tipo"] in RULE_TYPES:
+        return "alta" if _rule_price(e) is not None else "baja"
+    return "alta" if e["ev"] >= rules.min_ev else "baja"
+
+
+def _close_value(e: dict, band: str) -> float | None:
+    """El CLV que cuenta en el resumen, con la probabilidad de cierre: el de la cuota de la regla en el tramo «alta»
+    de RULE_TYPES; si no, el de la cuota de la señal. None si aún no hay cierre."""
+    if "p_cierre" not in e:
+        return None
+    price = _rule_price(e) if band == "alta" and e["tipo"] in RULE_TYPES else e["cuota"]
+    return clv({**e, "cuota": price}, e["p_cierre"])
+
+
 def pinnacle_summary(log: dict, rules: Rules) -> dict:
     """Las señales comprobadas con Pinnacle, por tipo y tramo como `summary`: CLV medio frente al cierre de Pinnacle y,
     partidas según Pinnacle también viera ventaja en la cuota de la señal (`ev_pin` ≥ 0) o no, el CLV de cada grupo
-    frente al cierre de bet365 (`clv`) y al de Pinnacle. n = partidos y mercados distintos."""
+    frente al cierre de bet365 (`clv`) y al de Pinnacle. n = partidos y mercados distintos. Los de Pinnacle son con la
+    cuota de la primera vez que se vio la señal."""
     recent = [e for e in _recent(log) if "clv_pin" in e]
     rows = []
     for tipo in TYPES:
         for band in ("alta", "baja"):
-            items = [e for e in recent if e["tipo"] == tipo and (e["ev"] >= rules.min_ev) == (band == "alta")]
+            items = [e for e in recent if e["tipo"] == tipo and _band(e, rules) == band]
             if not items:
                 continue
             n, mean = _mean_by_game(items, "clv_pin")
@@ -306,7 +381,7 @@ def _result_game(g: dict) -> dict:
     if g.get("deporte") == "futbol":
         return g
     out = {"quarters": None, "overtime": {}, **g}
-    for k in ("pts", "quarters", "overtime", "max_lead"):
+    for k in ("pts", "quarters", "overtime", "max_lead", "max_lead_aprox"):
         if isinstance(out.get(k), dict):
             out[k] = {int(t): v for t, v in out[k].items()}
     return out
@@ -385,37 +460,61 @@ def _pct(x: float) -> str:
     return f"{x * 100:.0f} %"
 
 
+def _state(xs: list[float]) -> str:
+    """«funciona», «no_funciona» o «midiendo» con los CLV por partido en orden de inicio. Solo se decide en las
+    revisiones de CHECKPOINTS, con los n primeros partidos de cada una (lo que llegue después espera a la siguiente):
+    «funciona» si n ≥ GRADUATE_N y la cota inferior (media − _Z · error típico) pasa de 0; «no_funciona» si la
+    superior queda por debajo. _Z reparte ALPHA entre todos los grupos y revisiones (Bonferroni), así que el error
+    de dar por buena una regla que no gana es como mucho ALPHA en todo el resumen. Una revisión que no decide
+    mantiene lo de la anterior."""
+    state = "midiendo"
+    for c in CHECKPOINTS:
+        if len(xs) < c:
+            break
+        part = xs[:c]
+        mean = sum(part) / c
+        half = _Z * (sum((x - mean) ** 2 for x in part) / (c - 1)) ** 0.5 / c ** 0.5
+        if c >= GRADUATE_N and mean - half > 0:
+            state = "funciona"
+        elif mean + half < 0:
+            state = "no_funciona"
+    return state
+
+
 def summary(log: dict, rules: Rules) -> dict:
-    """CLV por tipo y tramo de ventaja («Qué funciona»): n = partidos y mercados distintos (la media de
-    sus líneas), CLV medio, intervalo del 95 % (aproximación normal) y estado: «funciona» (n ≥ GRADUATE_N y el
-    intervalo por encima de 0), «no_funciona» (n ≥ VERDICT_N y por debajo de 0) o «midiendo»."""
-    groups: dict[tuple[str, str], dict[tuple[str, str], list[float]]] = defaultdict(lambda: defaultdict(list))
+    """CLV por tipo y tramo («Qué funciona»): n = partidos y mercados distintos (la media de sus líneas), CLV medio,
+    intervalo del 95 % (aproximación normal, descriptivo: se recalcula cada día) y estado según `_state`."""
+    groups: dict[tuple[str, str], dict[tuple[str, str], list]] = defaultdict(lambda: defaultdict(list))
     recent = _recent(log)
     for e in recent:
         if "clv" in e:
-            band = "alta" if e["ev"] >= rules.min_ev else "baja"
-            groups[(e["tipo"], band)][(e["clave"].split("|")[0], e.get("kind") or "")].append(e["clv"])
+            band = _band(e, rules)
+            if (v := _close_value(e, band)) is not None:
+                groups[(e["tipo"], band)][(e["clave"].split("|")[0], e.get("kind") or "")].append((e["inicio"], v))
     rows = []
     for tipo in TYPES:
         for band in ("alta", "baja"):
             clusters = groups.get((tipo, band))
             if not clusters:
                 continue
-            xs = [sum(v) / len(v) for v in clusters.values()]
+            ordered = sorted(clusters.values(), key=lambda v: min(t for t, _ in v))
+            xs = [sum(x for _, x in v) / len(v) for v in ordered]
             n, mean = len(xs), sum(xs) / len(xs)
             ic = None
             if n >= 2:
-                sd = math.sqrt(sum((x - mean) ** 2 for x in xs) / (n - 1))
-                half = 1.96 * sd / math.sqrt(n)
+                sd = (sum((x - mean) ** 2 for x in xs) / (n - 1)) ** 0.5
+                half = 1.96 * sd / n ** 0.5
                 ic = [round(mean - half, 4), round(mean + half, 4)]
-            state = ("funciona" if ic and n >= GRADUATE_N and ic[0] > 0
-                     else "no_funciona" if ic and n >= VERDICT_N and ic[1] < 0 else "midiendo")
-            rng = (f"ventaja desde {_pct(rules.min_ev)}" if band == "alta"
-                   else f"ventaja de {_pct(EXPLORE_MIN_EV)} a {_pct(rules.min_ev)}")
+            if tipo in RULE_TYPES:
+                rng = (f"cumple la regla: ventaja desde {_pct(rules.min_ev)} y sus filtros" if band == "alta"
+                       else f"ventaja desde {_pct(EXPLORE_MIN_EV)} sin cumplir la regla")
+            else:
+                rng = (f"ventaja desde {_pct(rules.min_ev)}" if band == "alta"
+                       else f"ventaja de {_pct(EXPLORE_MIN_EV)} a {_pct(rules.min_ev)}")
             rows.append({"clave": f"{tipo}|{band}", "nombre": _NAMES[tipo], "rango": rng,
                          "nota": _NOTES.get((tipo, band), ""),
                          "n": n, "senales": sum(len(v) for v in clusters.values()), "clv": round(mean, 4), "ic": ic,
-                         "estado": state})
+                         "estado": _state(xs)})
     pending = sum(1 for e in recent if "clv" not in e and not e.get("sin_cierre"))
     first = min((e["visto"] for e in recent), default=None)
     return {"desde": first, "tipos": rows, "pendientes": pending, "total": len(recent), "banca": bank(log),

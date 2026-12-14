@@ -1,12 +1,14 @@
-# Descarga temporadas pasadas de ESPN (partidos, cajas de jugadores y líneas de cierre) y las guarda en
-# historico/ para mejorar el modelo sin conexión. Se lanza a mano o al cambiar este archivo.
+# Descarga de ESPN una temporada (partidos, cajas de jugadores y líneas de cierre) y la guarda en historico/: el
+# informe diario lee de ahí la temporada actual (bajas de cada equipo) y solo pide a ESPN lo que falte. Por defecto,
+# la temporada actual, la única que lee el código; a mano se pueden pedir otras. Se lanza a mano o al cambiar este
+# archivo.
 name: historico
 on:
   workflow_dispatch:
     inputs:
       seasons:
-        description: "Temporadas separadas por espacios"
-        default: "2021-22 2022-23 2023-24 2024-25 2025-26 2026-27"
+        description: "Temporadas separadas por espacios (vacío: la actual)"
+        default: ""
   push:
     paths:
       - ".github/workflows/historico.yml"
@@ -23,9 +25,11 @@ jobs:
       - run: pip install -q -r requirements.txt
       - name: Descargar temporadas
         env:
-          SEASONS: ${{ inputs.seasons || '2021-22 2022-23 2023-24 2024-25 2025-26 2026-27' }}
+          SEASONS: ${{ inputs.seasons }}
           PYTHONIOENCODING: utf-8
-        run: for s in $SEASONS; do python -m nbavalue backtest --season "$s" --export historico; done
+        run: |
+          if [ -z "$SEASONS" ]; then python -m nbavalue historico --export historico; exit; fi
+          for s in $SEASONS; do python -m nbavalue historico --season "$s" --export historico; done
       - name: Guardar en el repositorio
         run: |
           git config user.name "github-actions[bot]"
@@ -33,5 +37,13 @@ jobs:
           git add historico
           git diff --cached --quiet && exit 0
           git commit -m "Histórico ESPN: $(ls historico | tr '\n' ' ')"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          # Si otra ejecución ha subido algo entretanto, se rehace encima y se reintenta (hasta 3 veces)
+          for i in 1 2 3; do
+            if git pull --rebase origin "${GITHUB_REF_NAME}"; then
+              git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            else
+              git rebase --abort || true
+            fi
+            sleep $((i * 10))
+          done
+          exit 1

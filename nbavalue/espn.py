@@ -224,7 +224,9 @@ def _fetch_summary(event_id: str) -> tuple[str, dict]:
 def parse_result(data: dict) -> dict | None:
     """Resultado de un partido terminado: puntos, cuartos, prórroga y máxima ventaja de cada equipo.
 
-    Claves por id de equipo como texto (formato JSON). None si el partido no ha terminado."""
+    `max_lead` sale de la jugada a jugada. Si ESPN no la trae, no hay `max_lead` sino `max_lead_aprox`: la mayor
+    ventaja al final de cada periodo, cota inferior de la máxima (la oferta +20 solo se da por cobrada si llega a 20;
+    si no, se liquida a mano). Claves por id de equipo como texto (formato JSON). None si el partido no ha terminado."""
     comp = ((data.get("header") or {}).get("competitions") or [{}])[0]
     if not (((comp.get("status") or {}).get("type") or {}).get("completed")):
         return None
@@ -246,14 +248,15 @@ def parse_result(data: dict) -> dict | None:
         hs = _num(p.get("homeScore")) if _num(p.get("homeScore")) is not None else hs
         as_ = _num(p.get("awayScore")) if _num(p.get("awayScore")) is not None else as_
         margins.append(hs - as_)
+    key = "max_lead"
     if not margins:  # sin jugada a jugada: ventaja al final de cada periodo (cota inferior de la máxima)
+        key = "max_lead_aprox"
         ch = ca = 0
         for qh, qa in zip(quarters[h] + [overtime[h]], quarters[a] + [overtime[a]]):
             ch, ca = ch + qh, ca + qa
             margins.append(ch - ca)
     return {"inicio_utc": pd.Timestamp(comp.get("date")).isoformat(), "pts": pts, "quarters": quarters,
-            "overtime": overtime,
-            "max_lead": {h: int(max(0, max(margins))), a: int(max(0, -min(margins)))}}
+            "overtime": overtime, key: {h: int(max(0, max(margins))), a: int(max(0, -min(margins)))}}
 
 
 def _put_result(store: Store, event_id: str, raw: dict) -> None:

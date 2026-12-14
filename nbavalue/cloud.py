@@ -2,7 +2,8 @@
 medir el CLV del registro de señales.
 
 {"generado": ISO UTC,
- "partidos": {game_id ESPN: {"inicio_utc", "pts", "quarters", "overtime", "max_lead"},  # por team_id ESPN
+ "partidos": {game_id ESPN: {"inicio_utc", "pts", "quarters", "overtime", "max_lead" o, sin jugada a jugada,
+                             "max_lead_aprox" (la ventaja al final de cada cuarto: cota inferior)},  # por team_id ESPN
               "fut:<fixture_id>": {"inicio_utc", "deporte": "futbol", "pts", "max_lead"}},  # por participante
  "cierre": {"fixture_id|market_id|outcome_id": cuota de bet365 justo antes del inicio}}
 
@@ -29,7 +30,7 @@ from .store import Store
 
 WINDOW = pd.Timedelta(days=21)
 KINDS = ("moneyline", "spread", "total")
-GAME_FIELDS = ("pts", "quarters", "overtime", "max_lead")
+GAME_FIELDS = ("pts", "quarters", "overtime", "max_lead", "max_lead_aprox")
 # /historical-odds tarda 5,1 s por llamada: la primera ejecución completa la ventana en varias pasadas
 MAX_FIXTURES_PER_RUN = 40
 EMPTY_RETRY_S = 24 * 3600  # partido sin historial de bet365: no se vuelve a pedir hasta el día siguiente

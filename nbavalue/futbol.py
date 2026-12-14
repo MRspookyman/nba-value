@@ -8,8 +8,8 @@ bet365)? Es un estudio: no toca el informe diario ni la página.
   al cierre sin margen de Pinnacle (la referencia habitual en fútbol; el de Betfair si falta) y de bet365 (el del
   registro de señales), y lo que habrían ganado con el resultado real.
 - `discover`: qué ligas de OddsPapi tienen ahora cuotas 1X2 de bet365.es y de Betfair Exchange, con el id del torneo
-  y del mercado, y cuántas señales hay en este momento. Gasta unas 5 peticiones y se para antes de comerse las que
-  necesita la NBA.
+  y del mercado, y las señales de este momento con la regla del informe diario (futbol_diario y selection). Gasta
+  unas 5 peticiones y se para antes de comerse las que necesitan la NBA y el fútbol del resto del mes.
 """
 
 from __future__ import annotations
@@ -27,10 +27,20 @@ import numpy as np
 import pandas as pd
 import requests
 
+from .bets import FOOTBALL_LEAD
+
 FD_BASE = "https://www.football-data.co.uk/mmz4281"
-LEAGUES = {"E0": "Premier League", "SP1": "LaLiga", "I1": "Serie A", "D1": "Bundesliga", "F1": "Ligue 1",
-           "N1": "Eredivisie", "P1": "Primeira Liga", "E1": "Championship"}
-TOP5 = ("E0", "SP1", "I1", "D1", "F1")
+# Las ligas, en un solo sitio: código de football-data.co.uk -> (nombre, liga en ESPN, país e id de torneo en OddsPapi;
+# sin id, la liga solo está en el estudio). Los ids son los de Sportradar, que usa OddsPapi (la NBA es el 132).
+LEAGUE_TABLE = {"E0": ("Premier League", "eng.1", "England", 17), "SP1": ("LaLiga", "esp.1", "Spain", 8),
+                "I1": ("Serie A", "ita.1", "Italy", 23), "D1": ("Bundesliga", "ger.1", "Germany", 35),
+                "F1": ("Ligue 1", "fra.1", "France", 34), "N1": ("Eredivisie", "ned.1", None, None),
+                "P1": ("Primeira Liga", "por.1", None, None), "E1": ("Championship", "eng.2", None, None)}
+LEAGUES = {code: v[0] for code, v in LEAGUE_TABLE.items()}
+ESPN_LEAGUES = {code: v[1] for code, v in LEAGUE_TABLE.items()}
+# Las del informe diario (futbol_diario.LEAGUES): id de torneo en OddsPapi -> (nombre, liga en ESPN)
+ODDSPAPI_LEAGUES = {v[3]: (v[0], v[1]) for v in LEAGUE_TABLE.values() if v[3] is not None}
+TOP5 = tuple(code for code, v in LEAGUE_TABLE.items() if v[3] is not None)  # las cinco grandes, las del informe diario
 SEASONS = ("1920", "2021", "2122", "2223", "2324", "2425", "2526", "2627")
 SIDES = ("H", "D", "A")
 SIDE_NAMES = {"H": "Local (1)", "D": "Empate (X)", "A": "Visitante (2)"}
@@ -216,7 +226,7 @@ def candidates(df: pd.DataFrame) -> pd.DataFrame:
         part = pd.DataFrame({"partido": df.index, "liga": df["liga"].to_numpy(), "temporada": df["temporada"].to_numpy(),
                              "fecha": df["fecha"].to_numpy(), "resultado": side, "cuota": book[side].to_numpy(),
                              "gana": df["FTR"].eq(side).to_numpy(), "con_goles": top["H"].notna().to_numpy(),
-                             "alcanza": (top[side] >= 2).to_numpy() if side in top else False})
+                             "alcanza": (top[side] >= FOOTBALL_LEAD).to_numpy() if side in top else False})
         for col, p in {**probs, **raw}.items():
             part[col] = p[side].to_numpy()
         parts.append(part[settled])
@@ -281,8 +291,6 @@ def metrics(sig: pd.DataFrame, suffix: str = "", offer=None) -> dict:
 # dos goles por delante, aunque luego no gane. Para medir lo que vale hace falta el orden de los goles, que no está en
 # football-data.co.uk: sale del marcador de ESPN (gratis, también desde GitHub Actions).
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
-ESPN_LEAGUES = {"E0": "eng.1", "SP1": "esp.1", "I1": "ita.1", "D1": "ger.1", "F1": "fra.1", "N1": "ned.1",
-                "P1": "por.1", "E1": "eng.2"}
 EXTRA_BINS = np.round(np.arange(0.0, 1.0001, 0.1), 2)
 
 
@@ -897,11 +905,10 @@ def _others_section(cand: pd.DataFrame, df: pd.DataFrame) -> list[str]:
 
 # --------------------------------------------------------------------------------------------------- OddsPapi
 FOOTBALL_SPORT_ID = 10
-# (categoría, nombre, id esperado) de las ligas que interesan. Los ids son los de Sportradar, que OddsPapi usa (la NBA
-# es el 132); se busca por nombre y, si no aparece, por id.
-TARGETS = (("England", "Premier League", 17), ("Spain", "LaLiga", 8), ("Italy", "Serie A", 23),
-           ("Germany", "Bundesliga", 35), ("France", "Ligue 1", 34), ("International Clubs", "UEFA Champions League", 7))
-NBA_RESERVE = 120  # el estudio no sigue si quedan menos peticiones libres en el mes: son las de la NBA
+# (categoría, nombre, id esperado) de las ligas que se buscan: las del informe diario y la Champions. Se busca por nombre
+# y, si no aparece, por id.
+TARGETS = tuple((v[2], v[0], v[3]) for v in LEAGUE_TABLE.values() if v[3] is not None) \
+    + (("International Clubs", "UEFA Champions League", 7),)
 
 
 def _norm(s) -> str:
@@ -942,67 +949,58 @@ def one_x_two(catalog: list[dict], sport_id: int) -> dict | None:
     return (pref or cands or [None])[0]
 
 
-def fixture_signals(book: list[dict], exch: list[dict], bet: str, ref: str, market: dict, now: pd.Timestamp,
-                    min_ev: float = 0.01) -> tuple[list[dict], dict[str, dict]]:
-    """Señales 1X2 de partidos por empezar con cuotas de las dos casas, y cuántos partidos tiene cada torneo."""
-    from .probability import devig
-    from .value import BOOK_MAX_OVERROUND, REF_MAX_OVERROUND, market_prices
+def fixture_signals(book: list[dict], exch: list[dict], bet: str, ref: str, now: pd.Timestamp, rules,
+                    offer: bool = True) -> tuple[pd.DataFrame, dict[str, dict]]:
+    """Señales 1X2 de los partidos por empezar con cuotas de las dos casas, con la regla del informe diario: las filas
+    de `futbol_diario.rows` (con el pago anticipado si `offer`) valoradas con `selection.grade_frame` y que son señal
+    (`selection.signal_type`), de más ventaja a menos; y cuántos partidos tiene cada torneo con cuotas de cada casa."""
+    from . import futbol_diario as fd
+    from .selection import grade_frame, signal_type
 
-    mid = str(market["marketId"])
-    order = [str(o["outcomeId"]) for o in market["outcomes"]]
-    ex = {str(f.get("fixtureId")): f for f in exch}
     count: dict[str, dict] = {}
-
-    def prices(f: dict, slug: str, limit: float) -> dict[str, float] | None:
-        m = (((f.get("bookmakerOdds") or {}).get(slug) or {}).get("markets") or {}).get(mid)
-        p = market_prices(m, "0")
-        if sorted(p) != sorted(order) or not 0.98 <= sum(1 / x for x in p.values()) <= limit:
-            return None
-        return p
-
     for f in exch:
         count.setdefault(str(f.get("tournamentId")), {"bet": 0, "ref": 0, "ambas": 0})["ref"] += \
-            prices(f, ref, REF_MAX_OVERROUND) is not None
-    out = []
+            fd._prices(f, ref) is not None
+    ex = {str(f.get("fixtureId")) for f in exch if fd._prices(f, ref) is not None}
     for f in book:
         c = count.setdefault(str(f.get("tournamentId")), {"bet": 0, "ref": 0, "ambas": 0})
-        b = prices(f, bet, BOOK_MAX_OVERROUND)
-        c["bet"] += b is not None
-        x = prices(ex.get(str(f.get("fixtureId")), {}), ref, REF_MAX_OVERROUND)
-        if b is None or x is None:
-            continue
-        c["ambas"] += 1
-        start = pd.to_datetime(f.get("startTime"), utc=True, errors="coerce")
-        if pd.isna(start) or start <= now:
-            continue
-        p_ref = dict(zip(order, devig([x[o] for o in order])))
-        p_book = dict(zip(order, devig([b[o] for o in order])))
-        for o, side in zip(order, SIDES):
-            ev = p_ref[o] * b[o] - 1
-            if ev >= min_ev and MIN_ODDS <= b[o] <= MAX_ODDS and abs(p_ref[o] - p_book[o]) <= MAX_GAP:
-                out.append({"torneo": str(f.get("tournamentId")), "partido": f"{f.get('participant1Name') or f.get('participant1Id')} – "
-                            f"{f.get('participant2Name') or f.get('participant2Id')}", "inicio": start,
-                            "apuesta": SIDE_NAMES[side], "cuota": b[o], "p_ref": p_ref[o], "ev": ev})
-    return sorted(out, key=lambda s: -s["ev"]), count
+        has = fd._prices(f, bet) is not None
+        c["bet"] += has
+        c["ambas"] += has and str(f.get("fixtureId")) in ex
+    snap = {"generado": None, "partidos": []}
+    horizon = pd.Timedelta(days=60)
+    fd.merge(snap, book, exch, bet, ref, now, now + horizon)
+    df = fd.rows(snap, now, horizon / pd.Timedelta(hours=1), offer, 1.0, rules.kelly_fraction)
+    if df.empty:
+        return df, count
+    df = grade_frame(df.sort_values("EV", ascending=False), rules)
+    return df[[signal_type(r, rules) is not None for _, r in df.iterrows()]], count
 
 
-def discover(api, bet_wanted: str, ref_wanted: str, log=print, max_calls: int = 7) -> str:
+def discover(api, bet_wanted: str, ref_wanted: str, rules, offer: bool = True, log=print, max_calls: int = 7,
+             now: pd.Timestamp | None = None) -> str:
     """Informe en Markdown: ligas de fútbol de OddsPapi con cuotas 1X2 de bet365.es y de Betfair Exchange ahora
-    mismo, ids de torneo y de mercado, y las señales de este momento. Se para al llegar a `max_calls` peticiones o si
-    el mes se queda con menos de NBA_RESERVE libres."""
+    mismo, ids de torneo y de mercado, y las señales de este momento (`fixture_signals`). Se para al llegar a
+    `max_calls` peticiones o si no deja las que necesitan la NBA y el fútbol el resto del mes
+    (`futbol_diario.nba_reserve` y `football_reserve`, frente a MONTHLY_REQUEST_BUDGET o el límite del plan)."""
+    from .futbol_diario import football_reserve, nba_reserve
     from .oddspapi import OddsPapiError
 
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
     used0, limit = api.usage()
+    cap = min(api.monthly_budget, limit or api.monthly_budget)
+    reserve = nba_reserve(now) + football_reserve(now)
     L = ["# Fútbol en OddsPapi: qué ligas tienen bet365.es y Betfair", "",
-         f"Peticiones del mes antes de empezar: {used0} de {limit}."]
+         f"Peticiones del mes antes de empezar: {used0} de {cap}; se guardan {reserve} para la NBA y el fútbol del "
+         "resto del mes."]
 
     def room() -> bool:
         used, _ = api.usage()
-        return used - used0 < max_calls and used < limit - NBA_RESERVE
+        return used - used0 < max_calls and used + reserve < cap
 
     def end(msg: str) -> str:
         used, _ = api.usage()
-        return "\n".join(L + ["", msg, "", f"Peticiones gastadas: {used - used0} (van {used} de {limit} este mes)."]) + "\n"
+        return "\n".join(L + ["", msg, "", f"Peticiones gastadas: {used - used0} (van {used} de {cap} este mes)."]) + "\n"
 
     bet, ref = api.resolve_bookmaker(bet_wanted), api.resolve_bookmaker(ref_wanted)
     pin = api.resolve_bookmaker("pinnacle")
@@ -1058,16 +1056,17 @@ def discover(api, bet_wanted: str, ref_wanted: str, log=print, max_calls: int = 
         f0 = book[0]
         log(f"Ejemplo de partido: claves {sorted(f0)}; mercados de bet365: "
             f"{len(((f0.get('bookmakerOdds') or {}).get(bet) or {}).get('markets') or {})}")
-    sig, count = fixture_signals(book, exch, bet, ref, market, pd.Timestamp.now(tz="UTC"))
+    sig, count = fixture_signals(book, exch, bet, ref, now, rules, offer)
     names = {str(t["tournamentId"]): _tournament_name(t) for t in found}
     L += ["", "## Cuotas 1X2 ahora mismo", "",
           f"bet365 pedido para {len(ids[:5])} ligas y Betfair para {min(3, len(ids))}.", "",
           "| Liga | Partidos con bet365 | Con Betfair | Con las dos |", "|---|---|---|---|"]
     L += [f"| {names.get(t, t)} | {c['bet']} | {c['ref']} | {c['ambas']} |" for t, c in count.items()]
-    L += ["", f"## Señales de ahora (ventaja de 1 % o más según Betfair, filtros de las ganadoras): {len(sig)}", ""]
-    if sig:
-        L += ["| Liga | Partido | Inicio (UTC) | Apuesta | Cuota bet365 | Prob. Betfair | Ventaja |",
-              "|---|---|---|---|---|---|---|"]
-        L += [f"| {names.get(s['torneo'], s['torneo'])} | {s['partido']} | {s['inicio']:%d/%m %H:%M} | {s['apuesta']} "
-              f"| {s['cuota']:.2f} | {s['p_ref'] * 100:.1f} % | {_pct(s['ev'])} |" for s in sig[:25]]
+    L += ["", f"## Señales de ahora (ventaja de 1 % o más según Betfair{' con el pago anticipado' if offer else ''}, "
+          f"filtros de las ganadoras): {len(sig)}", ""]
+    if not sig.empty:
+        L += ["| Liga | Partido | Inicio | Apuesta | Cuota bet365 | Prob. Betfair | Ventaja | Veredicto |",
+              "|---|---|---|---|---|---|---|---|"]
+        L += [f"| {r.liga} | {r.partido} | {r.inicio} | {r.seleccion} | {r.cuota:.2f} | {r.p_ref * 100:.1f} % "
+              f"| {_pct(r.ev_mercado)} | {r.veredicto} |" for r in sig.head(25).itertuples()]
     return end("Fin del sondeo.")

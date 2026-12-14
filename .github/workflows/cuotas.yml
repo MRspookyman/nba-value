@@ -2,9 +2,12 @@
 # terminados que ya están en la caché del informe diario (sus últimas 3 semanas): qué casa acierta más y si la regla
 # de Betfair mejora cuando Pinnacle también ve ventaja. No gasta peticiones: MONTHLY_REQUEST_BUDGET=0 corta cualquier
 # llamada de pago. Lee la caché del informe diario sin modificarla; el historial descargado se guarda en su propia
-# caché y cada ejecución solo añade los partidos nuevos. Se lanza a mano o al cambiar el código del estudio.
+# caché y cada ejecución solo añade los partidos nuevos (y los dos lados de Betfair a los que solo tenían uno). Se
+# lanza a mano o al cambiar el código del estudio.
 # A mano, con «desde» (AAAA-MM-DD), pide a OddsPapi la lista de partidos terminados desde ese día: 1 petición, y el
-# historial de los que falten (gratis, unos 11 s por partido). Así la muestra no se queda en las 3 semanas de la caché.
+# historial de los que falten (gratis, unos 16 s por partido). Así la muestra no se queda en las 3 semanas de la caché.
+# El informe (reports/cuotas_otras_casas.md, con los ids de los partidos usados) se sube al repositorio: las cifras de
+# ESTUDIO.md se pueden rehacer con él.
 name: cuotas
 on:
   workflow_dispatch:
@@ -14,19 +17,21 @@ on:
         required: false
         default: ""
   push:
-    branches: [main]  # una sola copia: el historial gratuito admite una llamada cada 5 s por clave
+    branches: [main]
     paths:
       - "nbavalue/backtest_cuotas.py"
       - ".github/workflows/cuotas.yml"
 permissions:
-  contents: read
-concurrency:  # nunca dos a la vez: se pisarían el límite de una llamada cada 5 s
+  contents: write  # sube el informe
+# Su propio grupo: nunca dos estudios a la vez. Puede coincidir con el informe diario, que también pide
+# /historical-odds con la misma clave (una llamada cada 5 s): el cliente espera y reintenta si la API dice RATE_LIMITED.
+concurrency:
   group: cuotas
   cancel-in-progress: false
 jobs:
   cuotas:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150  # una temporada desde «desde»: unos 400 partidos × 16 s; el historial se guarda igualmente
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,6 +69,19 @@ jobs:
         with:
           path: data/historical
           key: cuotas-${{ github.run_id }}
+      - name: Subir el informe
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/cuotas_otras_casas.md  # reports/ está en .gitignore: solo se sube este
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Estudio de cuotas $(date -u '+%Y-%m-%d %H:%M') UTC"
+          for i in 1 2 3; do
+            git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 15))
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

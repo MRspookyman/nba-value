@@ -8,6 +8,7 @@ Coste por ejecución de `report`: 1 petición por casa (bet365 + referencia) gra
 from __future__ import annotations
 
 import json
+import random
 import time
 
 import pandas as pd
@@ -17,9 +18,14 @@ from .store import Store
 
 BASE_URL = "https://api.oddspapi.io/v4"
 BASKETBALL_SPORT_ID = 11
-# Espera mínima entre dos llamadas al mismo endpoint (docs: errors.md#rate-limits).
+# Espera mínima entre dos llamadas al mismo endpoint (docs: errors.md#rate-limits). El límite es por clave: si otro
+# workflow usa la misma (el informe diario y el estudio *cuotas* piden los dos /historical-odds), la API responde
+# RATE_LIMITED y se reintenta con espera exponencial (1, 2, 4… veces el intervalo, hasta 60 s, más un azar para que
+# los dos no vuelvan a chocar), unos 2,5 min en total antes de rendirse.
 MIN_INTERVAL_S = {"fixtures": 2.05, "historical-odds": 5.1}
 DEFAULT_INTERVAL_S = 1.05
+RATE_LIMIT_TRIES = 6
+MAX_BACKOFF_S = 60.0
 
 
 class OddsPapiError(RuntimeError):
@@ -48,8 +54,9 @@ class OddsPapi:
     def _get(self, endpoint: str, billable: bool = True, **params):
         if billable:
             self._check_budget()
-        for _ in range(3):
-            wait = self._last_call.get(endpoint, 0.0) + MIN_INTERVAL_S.get(endpoint, DEFAULT_INTERVAL_S) - time.monotonic()
+        interval = MIN_INTERVAL_S.get(endpoint, DEFAULT_INTERVAL_S)
+        for attempt in range(RATE_LIMIT_TRIES):
+            wait = self._last_call.get(endpoint, 0.0) + interval - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
             resp = requests.get(f"{BASE_URL}/{endpoint}", params={**params, "apiKey": self.api_key}, timeout=60)
@@ -62,8 +69,9 @@ class OddsPapi:
             code = err.get("code")
             if billable and resp.status_code != 401 and code != "REQUEST_LIMIT_EXCEEDED":
                 self._session_calls += 1  # la API cobra también las respuestas de error
-            if code == "RATE_LIMITED":
-                time.sleep(err.get("retryMs", 1000) / 1000 + 0.1)
+            if code == "RATE_LIMITED" and attempt + 1 < RATE_LIMIT_TRIES:
+                backoff = min(MAX_BACKOFF_S, interval * 2 ** attempt)
+                time.sleep(max(err.get("retryMs", 1000) / 1000, backoff) + random.uniform(0, interval))
                 continue
             if code == "REQUEST_LIMIT_EXCEEDED":
                 raise QuotaError(err.get("details") or "Cuota mensual de OddsPapi agotada")
@@ -72,7 +80,6 @@ class OddsPapi:
             raise OddsPapiError(
                 f"/v4/{endpoint} -> HTTP {resp.status_code} {code}: {err.get('details') or err.get('message')}"
             )
-        raise OddsPapiError(f"/v4/{endpoint}: rate limit persistente")
 
     def _check_budget(self) -> None:
         sub = self.subscription()
@@ -164,8 +171,8 @@ class OddsPapi:
 
     def finished_fixtures(self, tournament_id: int, since: pd.Timestamp) -> list[dict]:
         """Partidos terminados de la liga desde `since` (1 petición; caché 24 h). `since` cambia cada día, así que se
-        pide una vez al día, en la primera revisión (la de las 10:17 o las 17:17 UTC, con los partidos de la noche ya
-        terminados): con 12 h, los fines de semana la de las 22:17 la volvía a pedir."""
+        pide una vez al día, en la primera ejecución con los partidos de la noche ya terminados (con 12 h de caché,
+        alguna ejecución de la tarde la volvía a pedir)."""
         key = f"oddspapi:finished:{tournament_id}:{since:%Y-%m-%d}"
         data = self.store.cache_get(key, 24 * 3600)
         if data is None:

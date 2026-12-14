@@ -9,16 +9,16 @@ ventaja es la oferta. Por liga (`selection.football_rule`): recomendada en la Pr
 la Ligue 1 con cuota de 2,50 o más; de prueba (con el mínimo) en la Serie A y por debajo de 2,50. El registro de
 señales mide su CLV.
 
-- `refresh`: cuotas 1X2 de bet365 y de Betfair, la primera vez de cada día (UTC) en que ESPN (gratis) dice que hay
-  partidos en las próximas horas y quedan peticiones para la NBA el resto del mes; y otra vez ese día, solo de las
-  ligas que juegan en las próximas REFRESH_WITHIN, si las de hoy tienen REFRESH_AFTER o más y además queda sitio para
-  la primera toma de los días que faltan. Se guardan en docs/futbol.json, que también dice qué partidos hay que
-  liquidar.
-- `rows`: las cuotas de hoy de los partidos por empezar, con las columnas de las de la NBA (`value.evaluate`).
+- `refresh`: cuotas 1X2 de bet365 y de Betfair de las ligas que, según ESPN (gratis), juegan en las próximas horas,
+  cuando sus partidos las piden (`horario`: entre 1 y 4 h antes de cada partido; una consulta sirve para los que
+  empiezan seguidos), si quedan peticiones para la NBA y para el fútbol de los días que faltan del mes. Se guardan en
+  docs/futbol.json, que también dice qué partidos hay que liquidar.
+- `rows`: las cuotas recientes (de menos de `horario.ANTES_MAX`) de los partidos por empezar, con las columnas de las
+  de la NBA (`value.evaluate`).
 - `update_results`: goles (ESPN) y cuotas de cierre de bet365 (historial de OddsPapi, gratis) de los partidos ya
   terminados, en docs/resultados.json, para que la página liquide sola y mida el CLV.
 
-docs/futbol.json: {"generado": ISO UTC de la última petición, "casa", "referencia",  (visto: la de cada partido)
+docs/futbol.json: {"generado": ISO UTC de la última consulta con cuotas, "casa", "referencia",  (visto: la de cada partido)
                    "partidos": [{fixture_id, torneo, liga, inicio_utc, p1, p2, local, visitante, enlace, visto,
                                  casa: {outcomeId: cuota}, ref: {outcomeId: cuota},
                                  bolsa: {outcomeId: {bf_dinero, bf_venta, bf_dinero_venta}} (libro de Betfair),
@@ -35,8 +35,9 @@ import numpy as np
 import pandas as pd
 import requests
 
-from .futbol import ESPN, _rows, leads, name_score, parse_goals
-from .oddspapi import OddsPapiError
+from . import horario
+from .futbol import ESPN, ODDSPAPI_LEAGUES, _rows, leads, name_score, parse_goals
+from .oddspapi import OddsPapiError, QuotaError
 from .probability import devig, expected_value, kelly
 from .value import BOOK_MAX_OVERROUND, LOCAL_TZ, REF_MAX_OVERROUND, exchange_depth, market_prices, pick_id
 
@@ -44,20 +45,17 @@ FILE = "futbol.json"
 MARKET = "101"                                 # «Full Time Result» de OddsPapi: el 1X2 a 90 minutos
 SIDES = {"101": "1", "102": "X", "103": "2"}   # outcomeId -> resultado
 MARKET_NAME = "Resultado final"
-# Id de torneo en OddsPapi (el de Sportradar) -> (nombre, liga en ESPN)
-LEAGUES = {17: ("Premier League", "eng.1"), 8: ("LaLiga", "esp.1"), 23: ("Serie A", "ita.1"),
-           35: ("Bundesliga", "ger.1"), 34: ("Ligue 1", "fra.1")}
+LEAGUES = ODDSPAPI_LEAGUES                     # id de torneo en OddsPapi -> (nombre, liga en ESPN)
 REF_CHUNK = 3        # Betfair: ligas por petición (3 a la vez funcionó en el sondeo; más no se ha probado)
-NBA_PER_DAY = 6      # peticiones de la NBA al día (dos informes y los cierres): se reservan las del resto del mes
-FUTBOL_PER_DAY = 2   # primera toma del fútbol (3 los días con partidos, que no son todos): la renovación las respeta
-REFRESH_AFTER = pd.Timedelta(hours=6)    # cuotas de hoy con 6 h o más: se renuevan las de las ligas que juegan…
-REFRESH_WITHIN = pd.Timedelta(hours=6)   # …en las próximas 6 h (los fines de semana, 10:17 -> 17:17 UTC)
+# Reservas del presupuesto mensual (ver el cálculo en horario.py): la NBA, unas 2 consultas por noche de 2 peticiones y
+# la lista de partidos terminados para los cierres; el fútbol, de media 2 al día (unas 60 al mes).
+NBA_PER_DAY = 5
+FUTBOL_PER_DAY = 2
 KEEP_AHEAD = pd.Timedelta(hours=12)      # se guardan los partidos hasta 12 h más allá del horizonte del informe
 WINDOW = pd.Timedelta(days=21)           # partidos jugados que se guardan para liquidar (como resultados.json)
 END_AFTER = pd.Timedelta(hours=2, minutes=15)  # un partido, con el descanso, dura unas dos horas
 MATCH_SLACK = pd.Timedelta(hours=6)      # diferencia máxima de hora de inicio entre OddsPapi y ESPN
 GAME_PREFIX = "fut:"                     # clave de los partidos de fútbol en resultados.json
-LEAD = 2                                 # goles de ventaja del pago anticipado
 MAX_CLOSING_PER_RUN = 60                 # /historical-odds tarda 5,1 s por llamada
 EMPTY_RETRY_S = 24 * 3600
 # Pago anticipado: P(ponerse dos goles por delante y no ganar) según la probabilidad de ganar. Tabla de ESTUDIO.md
@@ -74,10 +72,6 @@ def offer_extra(p: float) -> float:
 
 def _iso(ts) -> str:
     return pd.Timestamp(ts).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _utc_day(ts) -> object:
-    return pd.Timestamp(ts).tz_convert("UTC").date()
 
 
 def _int(x) -> int | None:
@@ -138,10 +132,11 @@ def _espn_window(get, slug: str, start: pd.Timestamp, end: pd.Timestamp) -> list
     return out
 
 
-def upcoming(now: pd.Timestamp, hours: float, get=None, log=print,
-             keep: list[dict] | None = None) -> dict[int, int | None]:
+def upcoming(now: pd.Timestamp, hours: float, get=None, log=print, keep: list[dict] | None = None,
+             starts: list[pd.Timestamp] | None = None) -> dict[int, int | None]:
     """Partidos de cada liga que empiezan en las próximas `hours` horas según ESPN (gratis); None si ESPN no responde
-    para esa liga. Con `keep`, le añade esos partidos con los nombres y la forma de cada equipo (`scheduled`)."""
+    para esa liga. Con `keep`, le añade esos partidos con los nombres y la forma de cada equipo (`scheduled`); con
+    `starts`, su hora de inicio (la que usa `horario`)."""
     get = get or requests.get
     end = now + pd.Timedelta(hours=hours)
     out: dict[int, int | None] = {}
@@ -156,9 +151,12 @@ def upcoming(now: pd.Timestamp, hours: float, get=None, log=print,
         for e in events:
             start = pd.to_datetime(e.get("date"), utc=True, errors="coerce")
             state = ((e.get("status") or {}).get("type") or {}).get("state")
-            ahead = bool(pd.notna(start) and now < start <= end and state in (None, "pre"))
-            n += ahead
-            if ahead and keep is not None and (s := scheduled(e)) is not None:
+            if not (pd.notna(start) and now < start <= end and state in (None, "pre")):
+                continue
+            n += 1
+            if starts is not None:
+                starts.append(start)
+            if keep is not None and (s := scheduled(e)) is not None:
                 keep.append(s)
         out[tid] = n
     return out
@@ -215,8 +213,8 @@ def nba_reserve(now: pd.Timestamp) -> int:
 
 
 def football_reserve(now: pd.Timestamp) -> int:
-    """Peticiones de la primera toma del fútbol de cada día que queda del mes, sin contar hoy: renovar las cuotas de hoy
-    no puede dejar sin cuotas otro día."""
+    """Peticiones del fútbol de cada día que queda del mes, sin contar hoy: las consultas de hoy no pueden dejar sin
+    cuotas otro día."""
     return FUTBOL_PER_DAY * _days_left(now)
 
 
@@ -245,7 +243,8 @@ def _depth(f: dict, slug: str) -> dict[str, dict]:
 def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, now: pd.Timestamp,
           until: pd.Timestamp) -> int:
     """Añade o actualiza en `snap` los partidos por empezar (hasta `until`) con las cuotas 1X2 de las dos casas, y
-    quita los de hace más de WINDOW. Devuelve cuántos partidos tienen cuotas nuevas."""
+    quita los de hace más de WINDOW. Devuelve cuántos partidos tienen cuotas nuevas; `generado` (y las casas) solo
+    cambia si hay alguno."""
     ex = {str(f.get("fixtureId")): f for f in exch}
     by_id = {str(f["fixture_id"]): f for f in snap["partidos"]}
     n = 0
@@ -266,89 +265,83 @@ def merge(snap: dict, book: list[dict], exch: list[dict], bet: str, ref: str, no
                       "visto": _iso(now), "casa": b, "ref": x, "bolsa": _depth(ex.get(fid) or {}, ref)}
         n += 1
     snap["partidos"] = [f for f in by_id.values() if pd.Timestamp(f["inicio_utc"]) >= now - WINDOW]
-    snap.update(generado=_iso(now), casa=bet, referencia=ref)
+    if n:
+        snap.update(generado=_iso(now), casa=bet, referencia=ref)
     return n
 
 
 def refresh(api, path: Path, now: pd.Timestamp, hours: float, bet_wanted: str, ref_wanted: str, log=print,
-            get=None) -> dict:
-    """docs/futbol.json al día. Pide las cuotas 1X2 de bet365 y de Betfair:
+            get=None, scheduled: bool = False, last: pd.Timestamp | None = None) -> tuple[dict, bool]:
+    """docs/futbol.json al día: pide las cuotas 1X2 de bet365 y de Betfair de las ligas con partidos en las próximas
+    `hours` horas según ESPN. Con `scheduled` (la ejecución de cada hora), solo si alguno de esos partidos pide ya sus
+    cuotas (`horario.pending`; `last`, la última consulta del fútbol).
 
-    - la primera vez de cada día (UTC), de las ligas con partidos en las próximas `hours` horas según ESPN;
-    - otra vez el mismo día si las de hoy tienen REFRESH_AFTER o más, solo de las ligas con partidos en las próximas
-      REFRESH_WITHIN: los fines de semana, las de las 10:17 UTC se renuevan a las 17:17 para los partidos de la tarde.
-      Renovar deja sitio, además, para la primera toma de cada día que queda del mes (`football_reserve`).
-
-    Nunca toca la reserva de la NBA para el resto del mes (`nba_reserve`). Cuesta 1 petición de bet365 y 1 de Betfair
-    por cada REF_CHUNK ligas (3 con las cinco; 2 con hasta tres ligas). Devuelve el contenido."""
+    Nunca toca la reserva de la NBA para el resto del mes (`nba_reserve`) ni la del fútbol de los días que quedan
+    (`football_reserve`). Cuesta 1 petición de bet365 y 1 de Betfair por cada REF_CHUNK ligas (3 con las cinco; 2 con
+    hasta tres ligas). Devuelve el contenido y si la consulta queda hecha: pedida, aunque no traiga cuotas, o
+    imposible por el presupuesto. Si falla OddsPapi o ninguna petición de Betfair sale bien, no se guarda nada y
+    queda por hacer (la ejecución siguiente lo reintenta)."""
     snap = load(path)
-    last = pd.Timestamp(snap["generado"]) if snap["generado"] else None
-    again = last is not None and _utc_day(last) == _utc_day(now)
-    seen = f"se usan las cuotas pedidas hoy a las {last.tz_convert(LOCAL_TZ):%H:%M}" if again else ""
-    if again and now - last < REFRESH_AFTER:
-        log(f"Fútbol: {seen}")
-        return snap
     events: list[dict] = []
-    within = REFRESH_WITHIN / pd.Timedelta(hours=1) if again else hours
-    ahead = upcoming(now, within, get, log, keep=events)
-    # La primera toma pide también las ligas en las que ESPN no responde; la renovación, solo las que seguro juegan
-    leagues = [t for t, n in ahead.items() if (n is None and not again) or n]
+    starts: list[pd.Timestamp] = []
+    ahead = upcoming(now, hours, get, log, keep=events, starts=starts)
+    if scheduled and not horario.pending(starts, last, now):
+        log("Fútbol: ningún partido pide cuotas ahora")
+        return snap, False
+    leagues = [t for t, n in ahead.items() if n]
     if not leagues:
-        log(f"Fútbol: {seen + '; ' if again else ''}ningún partido de las cinco grandes ligas en las próximas "
-            f"{within:.0f} h; no se piden cuotas")
-        return snap
+        log(f"Fútbol: ningún partido de las cinco grandes ligas en las próximas {hours:.0f} h; no se piden cuotas")
+        return snap, False
     need = 1 + math.ceil(len(leagues) / REF_CHUNK)
     try:
         used, limit = api.usage()
         cap = min(api.monthly_budget, limit or api.monthly_budget)
-        nba, fut = nba_reserve(now), football_reserve(now) if again else 0
+        nba, fut = nba_reserve(now), football_reserve(now)
         if used + need + nba + fut > cap:
-            if again:
-                log(f"Fútbol: {seen}; renovarlas gastaría {need}. Van {used} peticiones de {cap} este mes y hay que "
-                    f"guardar unas {nba} para la NBA y {fut} para la primera toma del fútbol de los días que quedan")
-            else:
-                log(f"[aviso] Fútbol: hoy no se piden cuotas. Van {used} peticiones de {cap} este mes y la NBA necesita "
-                    f"unas {nba} hasta fin de mes; el fútbol gastaría {need}")
-            return snap
+            log(f"[aviso] Fútbol: no se piden cuotas. Van {used} peticiones de {cap} este mes y hay que guardar unas "
+                f"{nba} para la NBA y {fut} para el fútbol de los días que quedan; ahora se gastarían {need}")
+            return snap, True
         bet, ref = api.resolve_bookmaker(bet_wanted), api.resolve_bookmaker(ref_wanted)
         if not bet or not ref:
             log("[aviso] Fútbol: bet365 o Betfair no están en el plan de OddsPapi")
-            return snap
+            return snap, True
         book = api.odds_by_tournaments(leagues, bet)
     except (OddsPapiError, requests.RequestException) as exc:
         log(f"[aviso] Fútbol: sin cuotas de bet365 ({exc})")
-        return snap
+        return snap, isinstance(exc, QuotaError)
     exch: list[dict] = []
+    ok = 0
     for i in range(0, len(leagues), REF_CHUNK):
         part = leagues[i:i + REF_CHUNK]
         try:
             exch += api.odds_by_tournaments(part, ref)
+            ok += 1
         except (OddsPapiError, requests.RequestException) as exc:
             log(f"[aviso] Fútbol: sin cuotas de Betfair de las ligas {part} ({exc})")
+    if not ok:
+        log("[aviso] Fútbol: sin Betfair no se guarda nada; se reintenta en la ejecución siguiente")
+        return snap, False
     n = merge(snap, _rows(book), _rows(exch), bet, ref, now, now + pd.Timedelta(hours=hours) + KEEP_AHEAD)
     form = attach_form(snap, events, now)
-    save(path, snap)
+    if n:
+        save(path, snap)
     try:
         spent = f"; van {api.usage()[0]} peticiones de {cap} este mes"
     except (OddsPapiError, requests.RequestException):
         spent = ""
     names = ", ".join(LEAGUES[t][0] for t in leagues)
-    what = "renovadas las cuotas 1X2" if again else "cuotas 1X2"
-    log(f"Fútbol: {what} de {n} partidos, de {bet} y {ref} ({names}){spent}; forma de ESPN en {form}")
-    return snap
+    log(f"Fútbol: cuotas 1X2 de {n} partidos, de {bet} y {ref} ({names}){spent}; forma de ESPN en {form}")
+    return snap, True
 
 
 def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: float,
          kelly_fraction: float) -> pd.DataFrame:
-    """Las cuotas 1X2 de los partidos que empiezan en las próximas `hours` horas, de las pedidas hoy (la primera toma o
-    la renovación: `cuotas_de` es la hora de las de cada partido), con las columnas
+    """Las cuotas 1X2 de los partidos que empiezan en las próximas `hours` horas, de las pedidas hace menos de
+    `horario.ANTES_MAX` (`cuotas_de` es la hora de las de cada partido), con las columnas
     de `value.evaluate` (más `deporte`, `liga`, `suma_ref`, `suma_casa`, `cuotas_de`, la forma de ESPN, `forma_local`
     y `forma_visitante`, y el dinero de Betfair, `bf_dinero`, `bf_venta` y `bf_dinero_venta`, si OddsPapi da el
     libro de órdenes). La probabilidad es la de Betfair sin margen; `p_extra`, lo que añade el pago anticipado al 1
     y al 2 (si `offer`)."""
-    gen = snap.get("generado")
-    if not gen or _utc_day(gen) != _utc_day(now):
-        return pd.DataFrame()
     end = now + pd.Timedelta(hours=hours)
     bet, ref = snap.get("casa") or "bet365", snap.get("referencia") or "betfair-ex"
     order = list(SIDES)
@@ -357,8 +350,8 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
         start = pd.Timestamp(f["inicio_utc"])
         b, x = f.get("casa") or {}, f.get("ref") or {}
         seen = f.get("visto")
-        if not seen or _utc_day(seen) != _utc_day(now) or not now < start <= end or set(b) != set(SIDES) \
-                or set(x) != set(SIDES):
+        if not seen or not 0 <= (now - pd.Timestamp(seen)) / horario.ANTES_MAX < 1 or not now < start <= end \
+                or set(b) != set(SIDES) or set(x) != set(SIDES):
             continue
         s_ref, s_book = sum(1 / x[o] for o in order), sum(1 / b[o] for o in order)
         if not 0.98 <= s_ref <= REF_MAX_OVERROUND:
@@ -382,10 +375,10 @@ def rows(snap: dict, now: pd.Timestamp, hours: float, offer: bool, bankroll: flo
                 "mercado": MARKET_NAME, "seleccion": names[side], "cuota": price, "p_ref": p,
                 "p": p, "p_push": 0.0, "p_extra": p_paid - p, "cuota_justa": 1 / p_paid,
                 "EV": expected_value(p_paid, 0.0, price),
-                "stake": round(bankroll * kelly_fraction * kelly(p_paid, 0.0, price), 2), "fuente": "ref",
+                "stake": round(bankroll * kelly_fraction * kelly(p_paid, 0.0, price), 2),
                 "casa_ref": ref, "cuota_ref": float(x[oid]), "cuota_ref_otra": None, "cuota_otra": None,
                 "suma_ref": round(s_ref, 4), "suma_casa": round(s_book, 4), "ref_fiable": "sharp",
-                "p_casa": p_book.get(oid), "aviso": "", "contexto": "", "link": f.get("enlace") or "",
+                "p_casa": p_book.get(oid), "aviso": "", "link": f.get("enlace") or "",
                 "id": pick_id(f["fixture_id"], MARKET, oid, "0"), "bookmaker": bet, "fixture_id": f["fixture_id"],
                 "market_id": MARKET, "outcome_id": oid, "player_key": "0", "game_id": GAME_PREFIX + f["fixture_id"],
                 "inicio_utc": start.isoformat(), "liquidacion": json.dumps(info), "deporte": "futbol",

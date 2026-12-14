@@ -32,7 +32,7 @@ class Config:
     max_exposure: float
     hours_ahead: float
     odds_cache_minutes: float
-    early_payout_until: date | None  # oferta "+20 puntos" de bet365 en el ganador NBA, hasta esa fecha incluida
+    early_payout_until: date | None  # oferta "+20 puntos" de bet365 en el ganador NBA: partidos que empiezan hasta ese día
     data_dir: Path
     reports_dir: Path
     football: bool = False  # fútbol en el informe diario (FUTBOL=1): 1X2 de las cinco grandes ligas

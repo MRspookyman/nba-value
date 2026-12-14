@@ -72,6 +72,9 @@ def test_result_has_overtime_and_max_lead_from_play_by_play():
     assert r["pts"] == {"2": 120, "13": 118} and r["quarters"]["2"] == [30, 25, 28, 27]
     assert r["overtime"] == {"2": 10, "13": 8} and r["max_lead"] == {"2": 2, "13": 22}
     assert r["inicio_utc"] == "2025-12-10T00:30:00+00:00"
+    # Sin jugada a jugada solo se sabe la ventaja al final de cada periodo: cota inferior, aparte
+    no_plays = espn.parse_result({**raw, "plays": []})
+    assert "max_lead" not in no_plays and no_plays["max_lead_aprox"] == {"2": 10, "13": 2}
     comp["status"] = {"type": {"completed": False}}
     assert espn.parse_result(raw) is None
 

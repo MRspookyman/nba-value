@@ -14,7 +14,7 @@ RULES = Rules(min_ev=0.03, max_odds=6.0, kelly_fraction=1.0, min_stake=0.10, max
 WINNER = json.dumps({"kind": "moneyline", "period": "game"})
 TOTAL = json.dumps({"kind": "total", "period": "game"})
 SIDE = json.dumps({"kind": "spread", "period": "game"})
-PROP = json.dumps({"kind": "player_ou", "player_id": 7})
+TEAM_TOTAL = json.dumps({"kind": "team_total", "period": "game"})
 Q1 = json.dumps({"kind": "moneyline", "period": "q1"})
 
 
@@ -22,7 +22,7 @@ def pick(**kw):
     """Una cuota del Ganador valorada con Betfair. Como en la app, la probabilidad y el EV salen de la referencia (más
     la oferta +20 si se da `p_extra`), salvo que se den."""
     base = {"id": "aaa", "partido": "NYK @ CHA", "mercado": "Winner (incl. overtime)", "seleccion": "Charlotte Hornets",
-            "cuota": 2.60, "p_ref": 0.40, "fuente": "ref", "casa_ref": "betfair-ex", "aviso": "", "liquidacion": WINNER,
+            "cuota": 2.60, "p_ref": 0.40, "casa_ref": "betfair-ex", "aviso": "", "liquidacion": WINNER,
             "stake": 0.5}
     row = {**base, **kw}
     pr = row["p_ref"]
@@ -38,7 +38,7 @@ def test_sharp_backed_pick_gets_a_with_reasons():
 
 
 @pytest.mark.parametrize("kw, reason", [
-    ({"fuente": "casa", "p_ref": None}, "Sin precio de mercado de referencia"),
+    ({"p_ref": None}, "Sin precio de mercado de referencia"),
     ({"p_ref": 0.39}, "por debajo del mínimo"),
     ({"cuota": 9.0}, "demasiada varianza"),
     ({"cuota": 1.2, "p_ref": 0.9}, "muy poco margen de error"),
@@ -101,7 +101,7 @@ def test_early_payout_value_counts_towards_the_reference_minimum():
 
 
 # ---------------------------------------------------------------- solo el Ganador del partido está validado
-@pytest.mark.parametrize("liq", [TOTAL, SIDE, PROP, Q1])
+@pytest.mark.parametrize("liq", [TOTAL, SIDE, TEAM_TOTAL, Q1])
 def test_only_the_full_game_winner_can_be_a_or_b(liq):
     _, grade, _, cons = assess(pick(liquidacion=liq), RULES)
     assert grade == "C" and any("Mercado sin validar" in c for c in cons)
@@ -110,14 +110,14 @@ def test_only_the_full_game_winner_can_be_a_or_b(liq):
 @pytest.mark.parametrize("kw, expected", [
     ({}, "ganadora"),
     ({"liquidacion": TOTAL}, "explorar"),                       # Betfair ve +4 % en un total: apuesta de prueba
-    ({"liquidacion": PROP}, "sin_validar"),                     # ... en un prop: ni siquiera de prueba
+    ({"liquidacion": TEAM_TOTAL}, "sin_validar"),               # ... en los puntos de un equipo: ni de prueba
     ({"liquidacion": Q1}, "sin_validar"),                       # ... en un cuarto
     ({"p_casa": 0.25}, "descartada"),                          # Betfair 40 % y bet365 25 %: precio erróneo
     ({"cuota": 7.0, "p_ref": 0.16, "p": 0.16}, "descartada"),  # cuota fuera de rango
     ({"p_ref": 0.39}, "explorar"),                             # Ganador +1,4 %: menos del mínimo, de prueba
     ({"p_ref": 0.387}, "poca_ventaja"),                        # +0,6 %: ni para probar
     ({"p_ref": 0.36}, "sin_valor"),                            # −6,4 %
-    ({"fuente": "casa", "p_ref": None}, "sin_valor"),           # sin precio de referencia
+    ({"p_ref": None}, "sin_valor"),                             # sin precio de referencia
 ])
 def test_verdict(kw, expected):
     row = pick(**kw)
@@ -127,7 +127,8 @@ def test_verdict(kw, expected):
 
 
 def test_grade_frame_adds_verdict_reason_and_market_ev():
-    g = grade_frame(pd.DataFrame([pick(), pick(id="b", liquidacion=PROP), pick(id="c", liquidacion=TOTAL)]), RULES)
+    g = grade_frame(pd.DataFrame([pick(), pick(id="b", liquidacion=TEAM_TOTAL), pick(id="c", liquidacion=TOTAL)]),
+                    RULES)
     assert list(g["veredicto"]) == ["ganadora", "sin_validar", "explorar"]
     assert g["ev_mercado"].iloc[0] == pytest.approx(0.40 * 2.60 - 1)
     assert "solo vale en el Ganador" in g["motivo"].iloc[1]
@@ -143,8 +144,7 @@ def test_grade_frame_adds_verdict_reason_and_market_ev():
     ({"p_ref": 0.38}, "aceptable"),                             # −1,2 %: aún dentro de FAIR_EV
     ({"p_ref": 0.37}, "no_apostar"),                            # −3,8 %: bet365 cobra demasiado
     ({"p_ref": 0.385, "casa_ref": "kalshi"}, "no_apostar"),     # sin Betfair no se sabe
-    ({"p_ref": 0.385, "fuente": "casa"}, "no_apostar"),
-    ({"p_ref": 0.385, "liquidacion": PROP}, "no_apostar"),      # prop: Betfair casi sin dinero
+    ({"p_ref": 0.385, "liquidacion": TEAM_TOTAL}, "no_apostar"),  # puntos de un equipo: Betfair casi sin dinero
     ({"p_ref": 0.385, "liquidacion": Q1}, "no_apostar"),        # cuarto: igual
     ({"p_ref": 0.385, "p_casa": 0.20}, "no_apostar"),           # a 18 puntos de bet365: error o noticia
     ({"cuota": 7.0, "p_ref": 0.143, "p": 0.143}, "no_apostar"), # fuera de rango, aunque el precio sea justo
@@ -248,3 +248,25 @@ def test_plan_keeps_small_winners_at_the_minimum_stake():
     plan = daily_plan(graded, rules, {"actual": 10.0, "en_juego": 0.0}, ("A", "B"))
     row = plan.iloc[0]
     assert row["stake"] == 0.10 and bool(row["redondeada"]) and row["stake_kelly"] == 0.07
+
+
+def test_football_test_bets_are_only_home_or_away_with_the_early_payout():
+    # bet365 2,0 / 3,9 / 4,0 frente a Betfair 1,98 / 3,6 / 4,6: el empate tiene más ventaja (+8,3 %) que el 1 con el
+    # pago anticipado (+4,4 %), pero sin la oferta la regla no gana: la prueba es el 1, no el empate
+    from nbavalue.futbol_diario import offer_extra
+    from nbavalue.probability import devig
+    book, exch = [2.0, 3.9, 4.0], [1.98, 3.6, 4.6]
+    p_ref, p_book = devig(exch), devig(book)
+    rows = []
+    for i, side in enumerate("1X2"):
+        extra = offer_extra(p_ref[i]) if side != "X" else 0.0
+        info = {"kind": "1x2", "deporte": "futbol", "period": "game", "outcome": side}
+        rows.append(pick(id=side, partido="Arsenal – Chelsea", seleccion=side, cuota=book[i], p_ref=p_ref[i],
+                         p_casa=p_book[i], p_extra=extra, liga="Premier League", deporte="futbol",
+                         suma_ref=sum(1 / x for x in exch), liquidacion=json.dumps(info)))
+    g = grade_frame(pd.DataFrame(rows).set_index("id", drop=False), RULES)
+    assert g.loc["X", "ev_mercado"] == pytest.approx(0.083, abs=1e-3) and g.loc["1", "ev_mercado"] > 0.03
+    assert signal_type(g.loc["X"], RULES) is None and g.loc["X", "veredicto"] == "sin_validar"
+    assert "sin el pago anticipado" in g.loc["X", "motivo"]
+    assert (g.loc["1", "veredicto"], g.loc["1", "explorar_tipo"]) == ("explorar", "futbol")
+    assert explore_candidates(g, RULES) == ["1"]

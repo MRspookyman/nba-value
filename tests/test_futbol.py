@@ -4,7 +4,8 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from nbavalue import futbol
+from nbavalue import futbol, futbol_diario
+from nbavalue.selection import Rules
 
 HEADER = ("Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A,BFEH,BFED,BFEA,PSH,PSD,PSA,AvgH,AvgD,AvgA,"
           "B365CH,B365CD,B365CA,BFECH,BFECD,BFECA,PSCH,PSCD,PSCA")
@@ -163,8 +164,13 @@ TOURS = [
 
 def _fx(fid, tid, start, slug, prices, names=("Local", "Visitante")):
     outcomes = {str(o): {"players": {"0": {"price": p, "active": True}}} for o, p in zip((101, 102, 103), prices)}
-    return {"fixtureId": fid, "tournamentId": tid, "startTime": start, "participant1Name": names[0],
-            "participant2Name": names[1], "bookmakerOdds": {slug: {"markets": {"101": {"outcomes": outcomes}}}}}
+    return {"fixtureId": fid, "tournamentId": tid, "startTime": start, "participant1Id": 1, "participant2Id": 2,
+            "participant1Name": names[0], "participant2Name": names[1],
+            "bookmakerOdds": {slug: {"markets": {"101": {"outcomes": outcomes}}}}}
+
+
+RULES = Rules(min_ev=0.03, max_odds=5.0, kelly_fraction=0.5, min_stake=0.10, max_picks=10, max_exposure=1.0)
+NOW = pd.Timestamp("2026-12-11 12:00", tz="UTC")
 
 
 def test_find_tournaments_by_name_and_country_or_by_id():
@@ -177,21 +183,25 @@ def test_one_x_two_prefers_the_full_time_market():
     assert futbol.one_x_two(MARKETS, 12) is None
 
 
-def test_fixture_signals_compare_bet365_with_betfair_before_the_start():
-    now = pd.Timestamp("2026-12-11 12:00", tz="UTC")
+def test_fixture_signals_use_the_daily_rule_before_the_start():
     book = [_fx("a", 17, "2026-12-13T15:00:00Z", "bet365.es", (2.30, 3.40, 3.10)),
             _fx("b", 17, "2026-12-11T10:00:00Z", "bet365.es", (2.30, 3.40, 3.10)),  # ya empezado
             _fx("c", 8, "2026-12-13T20:00:00Z", "bet365.es", (1.50, 4.20, 6.50))]  # sin Betfair
     exch = [_fx("a", 17, "2026-12-13T15:00:00Z", "betfair-ex", (2.08, 3.60, 3.90)),
             _fx("b", 17, "2026-12-11T10:00:00Z", "betfair-ex", (2.08, 3.60, 3.90))]
-    sig, count = futbol.fixture_signals(book, exch, "bet365.es", "betfair-ex", MARKETS[1], now)
+    sig, count = futbol.fixture_signals(book, exch, "bet365.es", "betfair-ex", NOW, RULES)
     assert count == {"17": {"bet": 2, "ref": 2, "ambas": 2}, "8": {"bet": 1, "ref": 0, "ambas": 0}}
-    assert [(s["partido"], s["apuesta"]) for s in sig] == [("Local – Visitante", "Local (1)")]
-    assert sig[0]["ev"] == pytest.approx(sig[0]["p_ref"] * 2.30 - 1)
+    assert list(zip(sig["partido"], sig["seleccion"])) == [("Local – Visitante", "Local")]  # el 1, con la oferta
+    r = sig.iloc[0]
+    assert r["p_extra"] > 0 and r["EV"] == pytest.approx((r["p_ref"] + r["p_extra"]) * 2.30 - 1)
+    plain, _ = futbol.fixture_signals(book, exch, "bet365.es", "betfair-ex", NOW, RULES, offer=False)
+    assert plain.empty                                                  # sin la oferta no es señal
     assert math.isclose(sum(futbol.fair(pd.DataFrame([[2.08, 3.60, 3.90]])).iloc[0]), 1)
 
 
 class FakeApi:
+    monthly_budget = 240
+
     def __init__(self, used=60, limit=250, fail_multi=False):
         self.used, self.limit, self.fail_multi, self.calls = used, limit, fail_multi, []
 
@@ -214,29 +224,31 @@ class FakeApi:
             if params["bookmaker"] == "betfair-ex":
                 if self.fail_multi and "," in params["tournamentIds"]:
                     raise OddsPapiError("demasiados torneos")
-                return [_fx("a", 17, "2099-12-13T15:00:00Z", "betfair-ex", (2.08, 3.60, 3.90))]
-            return {"a": _fx("a", 17, "2099-12-13T15:00:00Z", "bet365.es", (2.30, 3.40, 3.10))}
+                return [_fx("a", 17, "2026-12-13T15:00:00Z", "betfair-ex", (2.08, 3.60, 3.90))]
+            return {"a": _fx("a", 17, "2026-12-13T15:00:00Z", "bet365.es", (2.30, 3.40, 3.10))}
         raise AssertionError(endpoint)
 
 
 def test_discover_reports_ids_market_and_signals_within_its_budget():
     api = FakeApi()
-    text = futbol.discover(api, "bet365.es", "betfair-ex", log=lambda *_: None)
+    text = futbol.discover(api, "bet365.es", "betfair-ex", RULES, log=lambda *_: None, now=NOW)
     assert [c[0] for c in api.calls] == ["tournaments", "markets", "odds-by-tournaments", "odds-by-tournaments"]
     assert api.calls[2][1]["tournamentIds"] == "17,8,23"
     assert "| Premier League | 17 | England | 30 |" in text
     assert "101: 1X2 (fulltime); resultados 101 = 1, 102 = X, 103 = 2." in text
     assert "| Premier League | 1 | 1 | 1 |" in text
-    assert "## Señales de ahora (ventaja de 1 % o más según Betfair, filtros de las ganadoras): 1" in text
-    assert "Peticiones gastadas: 4 (van 64 de 250 este mes)." in text
+    assert ("## Señales de ahora (ventaja de 1 % o más según Betfair con el pago anticipado, filtros de las "
+            "ganadoras): 1") in text
+    assert "Peticiones gastadas: 4 (van 64 de 240 este mes)." in text
 
 
-def test_discover_retries_betfair_with_one_league_and_respects_the_nba_reserve():
+def test_discover_retries_betfair_with_one_league_and_leaves_the_month_its_requests():
     api = FakeApi(fail_multi=True)
-    futbol.discover(api, "bet365.es", "betfair-ex", log=lambda *_: None)
+    futbol.discover(api, "bet365.es", "betfair-ex", RULES, log=lambda *_: None, now=NOW)
     assert [c[1].get("tournamentIds") for c in api.calls[3:]] == ["17,8,23", "17"]
-    tight = FakeApi(used=250 - futbol.NBA_RESERVE)
-    text = futbol.discover(tight, "bet365.es", "betfair-ex", log=lambda *_: None)
+    reserve = futbol_diario.nba_reserve(NOW) + futbol_diario.football_reserve(NOW)
+    tight = FakeApi(used=240 - reserve)                                 # lo que queda es de la NBA y el fútbol
+    text = futbol.discover(tight, "bet365.es", "betfair-ex", RULES, log=lambda *_: None, now=NOW)
     assert tight.calls == [] and "Peticiones gastadas: 0" in text
 
 

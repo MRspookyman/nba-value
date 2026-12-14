@@ -22,7 +22,7 @@ STATUS_WEIGHT = {"out": 1.0, "suspension": 1.0, "doubtful": 0.75, "questionable"
 # Score en 35 min) vale ~3,4 puntos y un rotacional (6 en 20 min) ~0,3. La página avisa de las dudas de 1,5 o más.
 IMPACT_PER_GMSC = 0.2
 REPLACEMENT_GMSC36 = 8.0
-RECENT_TEAM_GAMES = 4  # una baja solo cuenta si el jugador venía jugando (si no, ya está en los ratings)
+RECENT_TEAM_GAMES = 4  # una baja solo cuenta si el jugador venía jugando (si no, la cuota ya no lo espera)
 MIN_RECENT_APPEARANCES = 2
 
 

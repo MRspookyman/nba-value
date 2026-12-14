@@ -1,37 +1,54 @@
-# Ejecución diaria en la nube: busca apuestas con valor, publica la página en docs/ (GitHub Pages) y guarda los
+# Actualización en la nube: busca apuestas con valor, publica la página en docs/ (GitHub Pages) y guarda los
 # resultados y cuotas de cierre con los que se liquidan las apuestas de la app y se mide el CLV. Nada se ejecuta en
 # tu ordenador.
+#
+# Cuándo: el workflow se lanza cada hora y el primer paso (`python -m nbavalue due`, sin gastar peticiones de
+# OddsPapi: solo el calendario de ESPN y docs/estado.json) decide si toca la actualización completa. Toca:
+# - cuando un partido de la NBA o de fútbol pide sus cuotas: se piden una vez, entre 1 y 4 h antes de su inicio
+#   (normalmente de 1¼ a 2¼ h; nbavalue/horario.py), y una consulta sirve para los partidos que empiezan seguidos. Si
+#   GitHub se salta o retrasa una ejecución, la siguiente aún las pide;
+# - una vez al día, la primera desde las 8:00 de España: liquida las apuestas de la noche y pone al día resultados.json
+#   y senales.json aunque no haya partidos.
+# Si no toca, la ejecución acaba ahí: sin peticiones ni commit. Lanzada a mano (botón «Actualizar» de la página o
+# Actions → daily → Run workflow) siempre hace la actualización completa y pide las cuotas de los partidos del alcance.
+# En el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones.
+#
 # Único paso manual: Settings → Secrets and variables → Actions → New repository secret → ODDSPAPI_KEY.
 name: daily
 on:
   schedule:
-    # Horas en UTC: 18:17 y 23:17 en Madrid en invierno (CET); con el horario de verano (CEST), 19:17 y 0:17.
-    # Los sábados y domingos también a las 10:17 (11:17 en Madrid): el fútbol juega desde mediodía y así sus cuotas
-    # son del mismo día; la NBA no se pide si su primer partido empieza dentro de más de 8 h (NBA_ODDS_WITHIN).
-    # En el minuto 17 y no en punto: al empezar cada hora GitHub tiene más carga y retrasa o se salta ejecuciones
-    # programadas. Si cambias las horas, cambia también RUN_TIMES_UTC en nbavalue/__main__.py (la página las usa).
-    - cron: "17 17 * * *"
-    - cron: "17 22 * * *"
-    - cron: "17 10 * * 0,6"
+    - cron: "17 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
   group: daily
   cancel-in-progress: false
+env:
+  REF_BOOKMAKER: betfair-ex
+  MIN_EV: "0.03"
+  MAX_ODDS: "5"
+  KELLY_FRACTION: "0.5"
+  MIN_STAKE: "0.10"
+  INITIAL_BANKROLL: "10"
+  EARLY_PAYOUT_UNTIL: "2026-12-31"
+  # Unas 215 peticiones al mes con las consultas por partido (cálculo en nbavalue/horario.py) más las del botón
+  # «Actualizar» (de 2 a 5 cada vez); el fútbol nunca toca la reserva de la NBA (futbol_diario.nba_reserve).
+  MONTHLY_REQUEST_BUDGET: "240"
+  # Fútbol (1X2 de las cinco grandes ligas): recomendada en cuatro ligas y de prueba en la Serie A, por debajo de 2,50
+  # o con poco dinero en Betfair (selection.football_rule). 2 o 3 peticiones por consulta, siempre que quede reserva
+  # para la NBA. FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago anticipado (dos goles de ventaja): sin
+  # la oferta, el estudio no encontró ventaja.
+  FUTBOL: "1"
+  FUTBOL_PAGO_ANTICIPADO: "1"
+  PYTHONIOENCODING: utf-8
+  # Horas de inicio y de actualización con la hora de España, no la UTC del servidor
+  TZ: Europe/Madrid
 jobs:
   daily:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Comprobar el secreto ODDSPAPI_KEY
-        env:
-          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
-        run: |
-          if [ -z "$ODDSPAPI_KEY" ]; then
-            echo "::error::Falta el secreto ODDSPAPI_KEY. Créalo en Settings → Secrets and variables → Actions → New repository secret."
-            exit 1
-          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.11", cache: pip}
@@ -42,41 +59,48 @@ jobs:
           path: data
           key: daily-${{ github.run_id }}
           restore-keys: daily-
-      - name: Informe y resultados
+      - name: ¿Toca actualizar?
+        id: due
+        if: github.event_name != 'workflow_dispatch'
+        run: python -m nbavalue due
+      - name: Comprobar el secreto ODDSPAPI_KEY
+        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
         env:
           ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
-          REF_BOOKMAKER: betfair-ex
-          MODEL_WEIGHT: "0"
-          MIN_EV: "0.03"
-          MAX_ODDS: "5"
-          KELLY_FRACTION: "0.5"
-          MIN_STAKE: "0.10"
-          INITIAL_BANKROLL: "10"
-          EARLY_PAYOUT_UNTIL: "2026-12-31"
-          MONTHLY_REQUEST_BUDGET: "240"
-          # Fútbol (1X2 de las cinco grandes ligas): recomendada en cuatro ligas y de prueba en la Serie A, por debajo
-          # de 2,50 o con poco dinero en Betfair (selection.football_rule). Unas 3 peticiones los días con partidos,
-          # siempre que quede reserva para la NBA, y 2 o 3 más si se renuevan antes de los partidos de la tarde
-          # (futbol_diario.refresh). FUTBOL_PAGO_ANTICIPADO=0 si bet365 deja de ofrecer el pago anticipado (dos
-          # goles de ventaja): sin la oferta, el estudio no encontró ventaja.
-          FUTBOL: "1"
-          FUTBOL_PAGO_ANTICIPADO: "1"
-          PYTHONIOENCODING: utf-8
-          # Horas de inicio y de actualización en la página con la hora de España, no la UTC del servidor
-          TZ: Europe/Madrid
-        run: python -m nbavalue daily
+        run: |
+          if [ -z "$ODDSPAPI_KEY" ]; then
+            echo "::error::Falta el secreto ODDSPAPI_KEY. Créalo en Settings → Secrets and variables → Actions → New repository secret."
+            exit 1
+          fi
+      - name: Informe y resultados
+        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          FORZAR: ${{ github.event_name == 'workflow_dispatch' && '--forzar' || '' }}
+        run: python -m nbavalue daily $FORZAR
       - name: Guardar la caché aunque falle el informe
         uses: actions/cache/save@v4
-        if: always()
+        if: always() && (github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true')
         with:
           path: data
           key: daily-${{ github.run_id }}
       - name: Publicar docs/
+        if: github.event_name == 'workflow_dispatch' || steps.due.outputs.due == 'true'
+        env:
+          MOTIVO: ${{ github.event_name == 'workflow_dispatch' && 'a mano' || steps.due.outputs.motivo }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs
           git diff --cached --quiet && exit 0
-          git commit -m "Informe diario $(date -u '+%Y-%m-%d %H:%M') UTC"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git commit -m "Informe $(date -u '+%Y-%m-%d %H:%M') UTC" -m "$MOTIVO"
+          # Si otra ejecución ha subido algo entretanto, se rehace encima y se reintenta (hasta 3 veces)
+          for i in 1 2 3; do
+            if git pull --rebase origin "${GITHUB_REF_NAME}"; then
+              git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            else
+              git rebase --abort || true
+            fi
+            sleep $((i * 10))
+          done
+          exit 1

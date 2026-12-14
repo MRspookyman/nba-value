@@ -1,8 +1,9 @@
-"""CLI: python -m nbavalue {daily,report,account,show,historico,backtest-cuotas,futbol}"""
+"""CLI: python -m nbavalue {due,daily,report,account,show,historico,backtest-cuotas,futbol}"""
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import shutil
 import sys
@@ -12,36 +13,22 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from . import cloud, futbol, futbol_diario, nba_data, signals
+from . import cloud, futbol, futbol_diario, horario, nba_data, signals
 from .config import Config, load_config
 from .html_report import write_app_files, write_html, write_signals
 from .injuries import Injury, build_injuries, fetch_injuries
-from .oddspapi import OddsPapi, OddsPapiError
+from .oddspapi import OddsPapi, OddsPapiError, QuotaError
 from .selection import (BF_MAX_MARGIN, EXPLORE_MIN_EV, FAIR_EV, FOOTBALL_LEAGUES, FOOTBALL_MIN_ODDS, MAX_EXPLORE,
                         MAX_EXPLORE_FUTBOL, Rules, daily_plan, explore_candidates, grade_frame, plan_candidates)
 from .store import Store
 from .value import LOCAL_TZ, GameContext, RunStats, ValueSettings, build_contexts, check_spread_sign, evaluate
 
-
-# Horas UTC de las ejecuciones programadas de .github/workflows/daily.yml (la página calcula la próxima). Tras la
-# hora, los días de la semana del cron si no son todos (0 = domingo, 6 = sábado).
-RUN_TIMES_UTC = ("17:17", "22:17", "10:17 0,6")
-# La NBA solo pide cuotas (2 peticiones) si su primer partido empieza en las próximas 8 h: así la revisión de las
-# 10:17 de los fines de semana, que es para el fútbol, solo las pide si hay partido de tarde (17:00–18:00 UTC), y los
-# días sin partidos no se pide nada. Las de las 17:17 y las 22:17 cubren los partidos de la noche (desde las 0:00 UTC).
-NBA_ODDS_WITHIN = pd.Timedelta(hours=8)
+PARTICIPANTS_KEY = "oddspapi:participants:renovados"  # la lista de equipos se renueva como mucho una vez al día
 
 
 def _now_et() -> pd.Timestamp:
     """Los game logs usan fechas de la costa este sin zona horaria."""
     return pd.Timestamp.now(tz="America/New_York").tz_localize(None)
-
-
-def _nba(cfg: Config, refresh: bool):
-    """Calendario y equipos de ESPN, game logs de jugadores (para valorar las bajas) y la fecha de hoy en la costa
-    este."""
-    sched = nba_data.schedule(cfg, refresh)
-    return sched, nba_data.teams_from_schedule(sched), nba_data.player_logs(cfg, refresh), _now_et()
 
 
 def _injuries(store: Store, teams, plogs, asof) -> tuple[dict[int, list[Injury]], str | None]:
@@ -148,23 +135,35 @@ def _feed(api: OddsPapi, ids: list[int], slug: str, cache_min: float) -> list[di
     return out
 
 
-def next_nba_start(sched: pd.DataFrame, now: pd.Timestamp) -> pd.Timestamp | None:
-    """Hora del primer partido de la NBA por jugar según el calendario de ESPN; None si no tiene ninguno (entonces
-    se piden las cuotas como siempre: sin calendario no se sabe)."""
-    ahead = sched.loc[(sched["status"] == 1) & (sched["start_utc"] > now), "start_utc"]
-    return ahead.min() if not ahead.empty else None
+def nba_starts(sched: pd.DataFrame, now: pd.Timestamp) -> list[pd.Timestamp]:
+    """Hora de inicio de los partidos de la NBA por jugar según el calendario de ESPN, de antes a después."""
+    return sorted(sched.loc[(sched["status"] == 1) & (sched["start_utc"] > now), "start_utc"])
 
 
-def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
-              now: pd.Timestamp) -> tuple[pd.DataFrame, str | None, str | None, int]:
+def _nba_plan(cfg: Config, args, sched: pd.DataFrame, now: pd.Timestamp, estado: dict | None,
+              forced: bool) -> tuple[float | None, bool]:
+    """(minutos de caché de las cuotas NBA, si es la consulta que apunta docs/estado.json); None: hoy no hay NBA.
+    Fuera de la nube (`estado` None), las de siempre. En la ejecución de cada hora se piden si algún partido las pide
+    (`horario.pending`) o, a mano (`forced`), si alguno empieza dentro del alcance; si no, se reutilizan las de la última
+    consulta mientras valgan (`horario.fresh`: siguen en la caché de data/, sin gastar), y si no, no hay NBA."""
+    if estado is None:
+        return (0 if args.refresh_odds else cfg.odds_cache_minutes), False
+    starts, last = nba_starts(sched, now), estado.get("nba")
+    if horario.pending(starts, last, now) or (forced and starts and starts[0] <= now + pd.Timedelta(hours=args.hours)):
+        return cfg.odds_cache_minutes, True
+    if horario.fresh(last, now):
+        print(f"NBA: se usan las cuotas pedidas a las {last.tz_convert(LOCAL_TZ):%H:%M}")
+        return (now - last).total_seconds() / 60 + 1, False
+    print("NBA: ningún partido pide cuotas ahora"
+          + (f"; el siguiente empieza el {starts[0].tz_convert(LOCAL_TZ):%d/%m a las %H:%M}" if starts else ""))
+    return None, False
+
+
+def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store, now: pd.Timestamp, sched: pd.DataFrame,
+              cache_min: float) -> tuple[pd.DataFrame, str | None, str | None, int]:
     """Cuotas de la NBA evaluadas (vacío si bet365 no tiene), casa, referencias y número de partidos."""
-    sched, teams, plogs, asof = _nba(cfg, args.refresh)
-    first = next_nba_start(sched, now)
-    if first is not None and first - now > NBA_ODDS_WITHIN and not args.refresh_odds:
-        print(f"NBA: el primer partido empieza el {first.tz_convert(LOCAL_TZ):%d/%m a las %H:%M}, dentro de más de "
-              f"{NBA_ODDS_WITHIN.total_seconds() / 3600:.0f} h; sus cuotas se piden en una revisión más cercana")
-        return pd.DataFrame(), None, None, 0
-    cache_min = 0 if args.refresh_odds else cfg.odds_cache_minutes
+    teams = nba_data.teams_from_schedule(sched)
+    plogs, asof = nba_data.player_logs(cfg, args.refresh), _now_et()
     markets = api.markets()
     participants = api.participants()
     ids = _nba_tournament_ids(cfg, api, sched, teams, participants, now, cache_min)
@@ -196,7 +195,13 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
             print(f"[aviso] referencia {slug} sin cuotas NBA")
     ref_label = " + ".join(slug for slug, _ in refs) or None
 
-    if any(str(f[f"participant{s}Id"]) not in participants for f in bet for s in (1, 2)):
+    # Equipos que no están en la lista de OddsPapi, de los partidos del informe: se renueva (1 petición) como mucho una
+    # vez al día, por si el que falta es un «por decidir» que seguirá faltando
+    horizon = now + pd.Timedelta(hours=args.hours)
+    unknown = {str(f[f"participant{s}Id"]) for f in bet for s in (1, 2)
+               if now <= pd.to_datetime(f.get("startTime"), utc=True, errors="coerce") <= horizon} - set(participants)
+    if unknown and store.cache_get(PARTICIPANTS_KEY, 24 * 3600) is None:
+        store.cache_put(PARTICIPANTS_KEY, sorted(unknown))
         participants = api.participants(refresh=True)
 
     stats = RunStats()
@@ -206,8 +211,7 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
     sign, agree, disagree = check_spread_sign(bet, bet_slug, markets)
     if sign < 0:
         stats.warnings.append(f"Convención de hándicap invertida detectada ({disagree} vs {agree}); se corrige el signo")
-    early = cfg.early_payout_until is not None and pd.Timestamp.now(tz=LOCAL_TZ).date() <= cfg.early_payout_until
-    settings = ValueSettings(cfg.kelly_fraction, cfg.initial_bankroll, sign, early)
+    settings = ValueSettings(cfg.kelly_fraction, cfg.initial_bankroll, sign, cfg.early_payout_until)
     ctxs = build_contexts(bet, participants, sched, teams, now, args.hours, stats, injuries)
     if not ctxs:
         print(_nba_window_note(bet, bet_slug, now, args.hours))
@@ -226,48 +230,83 @@ def _nba_odds(cfg: Config, args, api: OddsPapi, store: Store,
     return df, bet_slug, ref_label, len(ctxs)
 
 
-def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float) -> pd.DataFrame:
-    """Cuotas 1X2 de fútbol evaluadas (futbol_diario), con FUTBOL=1. Un fallo no tumba el informe de la NBA."""
+def _nba(cfg: Config, args, api: OddsPapi, store: Store, now: pd.Timestamp, estado: dict | None,
+         forced: bool) -> tuple[pd.DataFrame, str | None, str | None, int]:
+    """La parte de la NBA del informe (`_nba_plan` y `_nba_odds`). Un fallo de OddsPapi o de la red no tumba el
+    informe: sale sin la NBA. La consulta queda apuntada en `estado` si se hizo, o si el presupuesto no la deja (no se
+    reintenta cada hora); tras otro error, la ejecución siguiente la repite."""
+    sched = nba_data.schedule(cfg, args.refresh)
+    cache_min, scheduled = _nba_plan(cfg, args, sched, now, estado, forced)
+    if cache_min is None:
+        return pd.DataFrame(), None, None, 0
+    try:
+        out = _nba_odds(cfg, args, api, store, now, sched, cache_min)
+        done = True
+    except (OddsPapiError, requests.RequestException) as exc:
+        print(f"[aviso] NBA: sin cuotas de OddsPapi ({exc}); el informe sale sin la NBA")
+        out, done = (pd.DataFrame(), None, None, 0), isinstance(exc, QuotaError)
+    if scheduled and done:
+        estado["nba"] = now
+    return out
+
+
+def _football(cfg: Config, api: OddsPapi, now: pd.Timestamp, hours: float, estado: dict | None = None,
+              forced: bool = False) -> pd.DataFrame:
+    """Cuotas 1X2 de fútbol evaluadas (futbol_diario), con FUTBOL=1. Un fallo no tumba el informe de la NBA. En la
+    nube (`estado`), se piden cuando algún partido las pide (`horario`) y, a mano (`forced`), las de las ligas que juegan
+    dentro del alcance si no se pidieron hace menos de ODDS_CACHE_MINUTES; la consulta queda apuntada en `estado`."""
     if not cfg.football:
         return pd.DataFrame()
     ref = next((s.strip() for s in cfg.ref_bookmaker.split(",") if s.strip()), "betfair-ex")
+    path = Path("docs") / futbol_diario.FILE
+    last = estado.get("futbol") if estado is not None else None
+    recent = last is not None and now - last < pd.Timedelta(minutes=cfg.odds_cache_minutes)
     try:
-        snap = futbol_diario.refresh(api, Path("docs") / futbol_diario.FILE, now, hours, cfg.bet_bookmaker, ref)
+        if estado is None or (forced and not recent):
+            snap, done = futbol_diario.refresh(api, path, now, hours, cfg.bet_bookmaker, ref)
+        else:
+            snap, done = futbol_diario.refresh(api, path, now, horario.ANTES_MAX / pd.Timedelta(hours=1),
+                                               cfg.bet_bookmaker, ref, scheduled=True, last=last)
+        if done and estado is not None:
+            estado["futbol"] = now
         fut = futbol_diario.rows(snap, now, hours, cfg.football_offer, cfg.initial_bankroll, cfg.kelly_fraction)
     except Exception as exc:  # noqa: BLE001 - sin fútbol, el informe de la NBA sale igual
         print(f"[aviso] fútbol: {exc}")
         return pd.DataFrame()
     games = fut["partido"].nunique() if not fut.empty else 0
-    print(f"Fútbol: {games} partidos por empezar en las próximas {hours:.0f} h con cuotas de hoy"
+    print(f"Fútbol: {games} partidos por empezar en las próximas {hours:.0f} h con cuotas de las últimas "
+          f"{horario.CONSULTA_ANTES_H[1]} h"
           + ("" if cfg.football_offer else " (sin el pago anticipado: FUTBOL_PAGO_ANTICIPADO=0)"))
     return fut
 
 
-def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.DataFrame | None:
+def cmd_report(cfg: Config, args, signals_summary: dict | None = None, estado: dict | None = None,
+               forced: bool = False) -> pd.DataFrame | None:
     """Informe del día: evalúa las cuotas de la NBA y, con FUTBOL=1, las del fútbol, elige las ganadoras (en_plan) y
     las apuestas de prueba (en_explorar) y escribe la página. Devuelve las cuotas evaluadas (None si no hay) para el
     registro de señales. `signals_summary` es el resumen del registro que va en los datos de la página (si no, el de
-    docs/senales.json si existe)."""
+    docs/senales.json si existe). `estado` (docs/estado.json, en la nube) dice cuándo se pidieron las últimas cuotas de
+    cada deporte, para pedirlas solo cuando toca (`horario`); `forced`, la ejecución lanzada a mano, que las pide igual."""
+    min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
+    rules = dataclasses.replace(_rules(cfg), min_ev=min_ev)
     if signals_summary is None:
-        signals_summary = _signals_summary(Path("docs") / signals.FILE, _rules(cfg))
+        signals_summary = _signals_summary(Path("docs") / signals.FILE, rules)
     store = Store(cfg.data_dir / "nbavalue.sqlite")
     api = OddsPapi(cfg.oddspapi_key, store, cfg.monthly_budget)
     now = pd.Timestamp.now(tz="UTC")
     until = now + pd.Timedelta(hours=args.hours)  # el alcance: los partidos que empiezan antes
-    df, bet_slug, ref_label, n_games = _nba_odds(cfg, args, api, store, now)
-    fut = _football(cfg, api, now, args.hours)
+    df, bet_slug, ref_label, n_games = _nba(cfg, args, api, store, now, estado, forced)
+    fut = _football(cfg, api, now, args.hours, estado, forced)
     book = bet_slug or cfg.bet_bookmaker
     if not fut.empty:
         df = pd.concat([df, fut], ignore_index=True) if not df.empty else fut
         ref_label = ref_label or fut["casa_ref"].iloc[0]
     if df.empty:
         print("Sin cuotas que analizar.")
-        _empty_index(cfg, book, signals_summary, until)
+        _empty_index(cfg, book, signals_summary, until, min_ev)
         return None
 
-    rules = _rules(cfg)
     bank = {"actual": cfg.initial_bankroll, "en_juego": 0.0}  # banca nominal: la página da el % de la banca
-    min_ev = cfg.min_ev if args.min_ev is None else args.min_ev
     df = grade_frame(df.sort_values("EV", ascending=False), rules)
     plan = daily_plan(df, rules, bank, ("A", "B"))
     # en_plan: elegida por el plan sin mirar el importe (la página lo da en % de la banca y en euros con 100 €);
@@ -292,14 +331,14 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     _print_explore(df[df["en_explorar"]], cfg.min_stake)
     view = df if args.all else df[(df["EV"] >= min_ev) & (df["cuota"] <= cfg.max_odds)]
     if not args.all:
-        view = view[(view["fuente"] == "ref") & (view["nota"] != "X") & ~view.index.isin(plan.index)]
+        view = view[(view["nota"] != "X") & ~view.index.isin(plan.index)]
     view = view.sort_values(["score", "EV"], ascending=False).head(args.top)
     print(f"\nOtras apuestas no descartadas con EV >= {min_ev:.1%} (cuota <= {cfg.max_odds}), por puntuación: "
           f"{len(view)}\n")
     if not view.empty:
         pct = lambda x: "" if pd.isna(x) else f"{x:.1%}"  # noqa: E731
-        cols = ["id", "nota", "score", "partido", "mercado", "seleccion", "cuota", "p", "EV", "stake", "fuente",
-                "casa_ref", "aviso"]
+        cols = ["id", "nota", "score", "partido", "mercado", "seleccion", "cuota", "p", "EV", "stake", "casa_ref",
+                "aviso"]
         print(view[cols].to_string(index=False, formatters={"p": pct, "EV": pct, "cuota": lambda x: f"{x:.2f}"}))
     print(f"\nInforme completo: {html}  (CSV: {out})")
     if not args.no_open:
@@ -307,14 +346,18 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None) -> pd.Dat
     return df
 
 
+REPO = "MRspookyman/nba-value"  # el repositorio de GitHub donde corre la nube (GITHUB_REPOSITORY en Actions)
+WORKFLOW = "daily.yml"
+
+
 def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -> dict:
     """Reglas que usa la página (Kelly, mínimos y filtros del stake), cuándo se generó (para avisar si las
-    cuotas son viejas), hasta qué hora de inicio mira el informe (`until`, el alcance), las horas de las próximas
-    ejecuciones y, en GitHub Actions, el enlace para lanzar una."""
+    cuotas son viejas), hasta qué hora de inicio mira el informe (`until`, el alcance), la banca de la app, cuántas
+    horas antes de cada partido se piden sus cuotas (`horario`) y el workflow que las pide: el enlace a Actions
+    (`actualizar`) y, para el botón «Actualizar» de la página, el repositorio y el archivo del workflow."""
     rules = _rules(cfg)
-    repo = os.environ.get("GITHUB_REPOSITORY")
-    run = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/daily.yml"
-           if repo else None)
+    repo = os.environ.get("GITHUB_REPOSITORY") or REPO
+    run = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/{WORKFLOW}"
     return {"banca_nominal": cfg.initial_bankroll, "kelly": cfg.kelly_fraction, "min_stake": cfg.min_stake,
             "max_exposure": cfg.max_exposure, "min_ev": min_ev, "max_odds": cfg.max_odds,
             "min_odds": rules.min_odds, "max_gap": rules.max_gap, "explore_min_ev": EXPLORE_MIN_EV,
@@ -323,15 +366,15 @@ def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -
             "futbol_min_odds": FOOTBALL_MIN_ODDS, "fair_ev": FAIR_EV, "bf_max_margin": BF_MAX_MARGIN,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
             "hasta_utc": until.isoformat(timespec="seconds") if until is not None else None,
-            "revisiones_utc": list(RUN_TIMES_UTC), "actualizar": run}
+            "banca": float(signals.BANK), "consulta_antes_h": list(horario.CONSULTA_ANTES_H), "repo": repo,
+            "workflow": WORKFLOW, "actualizar": run}
 
 
-def _empty_index(cfg: Config, book: str, signals_summary: dict | None = None,
-                 until: pd.Timestamp | None = None) -> None:
+def _empty_index(cfg: Config, book: str, signals_summary: dict | None, until: pd.Timestamp, min_ev: float) -> None:
     """Sin cuotas de bet365: la misma página «Qué apostar», sin apuestas."""
     meta = pd.Timestamp.now(tz=LOCAL_TZ).strftime("%d/%m/%Y %H:%M")
     write_html(pd.DataFrame({"stake_plan": []}), cfg.reports_dir / "index.html", meta, book,
-               _page_state(cfg, cfg.min_ev, until), signals_summary)
+               _page_state(cfg, min_ev, until), signals_summary)
 
 
 def _signals_summary(path: Path, rules: Rules) -> dict:
@@ -406,12 +449,41 @@ def _pinnacle(cfg: Config, log: dict) -> int:
     return n
 
 
+def _starts(cfg: Config, now: pd.Timestamp) -> dict[str, list[pd.Timestamp]]:
+    """Hora de inicio de los partidos por jugar de cada deporte, de ESPN (gratis): la NBA, del calendario de la
+    temporada (en la caché de data/ si es reciente); el fútbol, con FUTBOL=1, los de las cinco grandes ligas en las
+    próximas horas. Si ESPN no responde, ese deporte sale vacío (lo dice el registro)."""
+    out: dict[str, list[pd.Timestamp]] = {"nba": [], "futbol": []}
+    try:
+        out["nba"] = nba_starts(nba_data.schedule(cfg), now)
+    except (RuntimeError, requests.RequestException) as exc:
+        print(f"[aviso] ESPN: sin el calendario de la NBA ({exc})")
+    if cfg.football:
+        futbol_diario.upcoming(now, horario.ANTES_MAX / pd.Timedelta(hours=1), starts=out["futbol"])
+    return out
+
+
+def cmd_due(cfg: Config, args) -> None:
+    """¿Toca la actualización completa en esta ejecución de cada hora? (`horario`, sin peticiones de OddsPapi). En
+    GitHub Actions lo escribe en $GITHUB_OUTPUT: due=true|false y motivo."""
+    now = pd.Timestamp.now(tz="UTC")
+    plan = horario.plan(now, _starts(cfg, now), horario.load(Path("docs") / horario.FILE))
+    reason = plan.reason()
+    print(f"{'Toca' if plan.due else 'No toca'} actualizar: {reason}")
+    if out := os.environ.get("GITHUB_OUTPUT"):
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write(f"due={'true' if plan.due else 'false'}\nmotivo={reason}\n")
+
+
 def cmd_daily(cfg: Config, args) -> None:
-    """Ejecución diaria en GitHub Actions: informe, registro de apuestas y resultados en docs/ (GitHub Pages).
-    El commit de docs/ lo hace el workflow (.github/workflows/daily.yml)."""
-    print(f"=== {pd.Timestamp.now(tz='UTC').strftime('%Y-%m-%d %H:%M')} UTC ejecución diaria")
+    """Actualización completa en GitHub Actions: informe, registro de apuestas y resultados en docs/ (GitHub Pages).
+    La lanza el workflow cuando toca (`due`) o a mano (`--forzar`); el commit de docs/ lo hace el workflow
+    (.github/workflows/daily.yml)."""
+    start = pd.Timestamp.now(tz="UTC")
+    print(f"=== {start:%Y-%m-%d %H:%M} UTC actualización" + (" lanzada a mano" if args.forzar else ""))
     site = Path("docs")
     site.mkdir(exist_ok=True)
+    estado = horario.load(site / horario.FILE)
     rules = _rules(cfg)
     # Primero los resultados y las cuotas de cierre: con ellas el registro de señales mide el CLV de lo de anoche y
     # el resumen de la página sale al día.
@@ -431,7 +503,7 @@ def cmd_daily(cfg: Config, args) -> None:
     summary = signals.summary(log, rules) if log is not None else {}
     report_args = argparse.Namespace(hours=cfg.hours_ahead, min_ev=None, top=15, all=False, no_ref=False,
                                      refresh_odds=False, refresh=True, no_open=True)
-    df = cmd_report(cfg, report_args, signals_summary=summary)
+    df = cmd_report(cfg, report_args, signals_summary=summary, estado=estado, forced=args.forzar)
     shutil.copyfile(cfg.reports_dir / "index.html", site / "index.html")
     write_app_files(site)
     if log is not None:
@@ -449,6 +521,8 @@ def cmd_daily(cfg: Config, args) -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"[aviso] registro de señales: {exc}")
     (site / ".nojekyll").touch()
+    estado["ultima"] = start
+    horario.save(site / horario.FILE, estado)
     print(f"Página lista en {site}/")
 
 
@@ -482,7 +556,7 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
         else:
             since = pd.Timestamp(args.since) if args.since else tlogs["GAME_DATE"].min()
             fixtures = api.finished_fixtures(cfg.tournament_id, since)
-        print(f"Descargando historial de cuotas (gratis, ~11 s por partido nuevo) de {len(fixtures)} partidos...")
+        print(f"Descargando historial de cuotas (gratis, ~16 s por partido nuevo) de {len(fixtures)} partidos...")
         print(f"Partidos nuevos o completados: {backtest_cuotas.fetch(api, markets, fixtures, hist)}")
     rows = backtest_cuotas.build_rows(hist, tlogs, teams, markets, args.decision_hours)
     if rows.empty:
@@ -496,8 +570,7 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     by_hour = {h: rows if h == args.decision_hours else backtest_cuotas.build_rows(hist, tlogs, teams, markets, h)
                for h in backtest_cuotas.HOURS}
     text += backtest_cuotas.hours_report(by_hour)
-    Path("reports").mkdir(exist_ok=True)
-    Path("reports/cuotas_otras_casas.md").write_text(text, encoding="utf-8")
+    (cfg.reports_dir / "cuotas_otras_casas.md").write_text(text, encoding="utf-8")
     print("\n" + text)
 
 
@@ -515,7 +588,8 @@ def cmd_futbol(cfg: Config, args) -> None:
     print(text)
     if args.oddspapi:
         api = OddsPapi(cfg.oddspapi_key, Store(cfg.data_dir / "nbavalue.sqlite"), cfg.monthly_budget)
-        text = futbol.discover(api, cfg.bet_bookmaker, cfg.ref_bookmaker.split(",")[0].strip())
+        text = futbol.discover(api, cfg.bet_bookmaker, cfg.ref_bookmaker.split(",")[0].strip(), _rules(cfg),
+                               cfg.football_offer)
         (cfg.reports_dir / "futbol_oddspapi.md").write_text(text, encoding="utf-8")
         print(text)
 
@@ -541,10 +615,14 @@ def main() -> None:
                      help="Lista de casas, campos de las cuotas en caché e historial gratis de otras casas")
     sub.add_parser("show", help="Abre en el navegador el último informe HTML")
 
-    sub.add_parser("daily", help="Ejecución diaria (GitHub Actions): informe, registro y resultados en docs/")
+    sub.add_parser("due", help="¿Toca actualizar en esta ejecución de cada hora? Sin peticiones de OddsPapi "
+                               "(GitHub Actions: due=true|false en $GITHUB_OUTPUT)")
+    dy = sub.add_parser("daily", help="Actualización de la nube (GitHub Actions): informe, registro y resultados en "
+                                      "docs/")
+    dy.add_argument("--forzar", action="store_true",
+                    help="Lanzada a mano: pide las cuotas de los partidos del alcance aunque no les toque")
 
-    # «backtest» es el nombre antiguo, el que usa .github/workflows/historico.yml
-    hi = sub.add_parser("historico", aliases=["backtest"],
+    hi = sub.add_parser("historico",
                         help="Descarga una temporada de ESPN (partidos, jugadores y líneas de cierre) en CSV")
     hi.add_argument("--season", help="Temporada, p. ej. 2025-26 (por defecto la actual)")
     hi.add_argument("--export", default="historico", help="Carpeta de destino (por defecto historico)")
@@ -571,8 +649,8 @@ def main() -> None:
     if getattr(args, "hours", None) is None:
         args.hours = cfg.hours_ahead
     try:
-        {"report": cmd_report, "account": cmd_account, "show": cmd_show, "daily": cmd_daily,
-         "historico": cmd_historico, "backtest": cmd_historico, "backtest-cuotas": cmd_backtest_odds,
+        {"due": cmd_due, "report": cmd_report, "account": cmd_account, "show": cmd_show, "daily": cmd_daily,
+         "historico": cmd_historico, "backtest-cuotas": cmd_backtest_odds,
          "futbol": cmd_futbol}[args.cmd](cfg, args)
     except OddsPapiError as exc:
         sys.exit(f"Error OddsPapi: {exc}")

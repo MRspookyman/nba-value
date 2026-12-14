@@ -183,14 +183,13 @@ def sharp_reference(row: pd.Series) -> bool:
     """La probabilidad de mercado viene de Betfair Exchange (no de Kalshi/Polymarket ni de la propia bet365)."""
     check = row.get("ref_fiable") if isinstance(row.get("ref_fiable"), str) and row.get("ref_fiable") else "sharp"
     ref = str(row.get("casa_ref") or "")
-    return (row.get("fuente") == "ref" and check == "sharp"
-            and (not ref or ref.split("+", 1)[0] in SHARP_REFS) and pd.notna(row.get("p_ref")))
+    return check == "sharp" and (not ref or ref.split("+", 1)[0] in SHARP_REFS) and pd.notna(row.get("p_ref"))
 
 
 def market_ev(row: pd.Series) -> float | None:
     """EV con la probabilidad de la referencia (más la oferta +20 si aplica)."""
     pr = row.get("p_ref")
-    if row.get("fuente") != "ref" or pr is None or pd.isna(pr):
+    if pr is None or pd.isna(pr):
         return None
     push = float(row.get("p_push") or 0.0)
     extra = float(row.get("p_extra") or 0.0)
@@ -210,7 +209,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
     cons: list[str] = []
     fatal = False
     score = 0.0
-    price, ev, p, src = float(row["cuota"]), float(row["EV"]), float(row["p"]), row["fuente"]
+    price, ev, p = float(row["cuota"]), float(row["EV"]), float(row["p"])
     push = float(row.get("p_push") or 0.0)
     extra = float(row.get("p_extra") or 0.0)  # oferta +20 de bet365 en el ganador
     ref = row.get("casa_ref") or "mercado"
@@ -226,7 +225,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
     # Fiabilidad de la referencia: "sharp" (Betfair), "confirmada" (Kalshi/Polymarket coincide con bet365 sin
     # margen) o "sin contrastar". Solo Betfair tiene backtest con CLV positivo.
     check = row.get("ref_fiable") if isinstance(row.get("ref_fiable"), str) and row.get("ref_fiable") else "sharp"
-    if src == "ref" and pd.notna(row.get("p_ref")):
+    if pd.notna(row.get("p_ref")):
         if check == "sharp":
             score += 30
             pros.append(f"Hay mercado sharp ({ref}) que respalda la probabilidad")
@@ -256,7 +255,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         cons.append(_thin_text(m) + ". Como mucho nota C")
 
     pr, pc = row.get("p_ref"), row.get("p_casa")
-    if src == "ref" and pd.notna(pr):
+    if pd.notna(pr):
         ev_ref = expected_value(float(pr) * (1 - push) + extra, push, price)
         if ev_ref >= rules.min_ev:
             score += 15
@@ -300,10 +299,7 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
         cons.append(row["aviso"])
 
     info = _info(row)
-    if info["kind"].startswith("player"):
-        score -= 5
-        cons.append("Prop de jugador: depende de sus minutos y rol de esa noche")
-    elif info.get("period", "game") != "game":
+    if info.get("period", "game") != "game":
         score -= 5
         cons.append("Mercado de cuarto o mitad: Betfair apenas mueve dinero en él")
     if info["kind"] == "manual":
@@ -321,7 +317,8 @@ def assess(row: pd.Series, rules: Rules) -> tuple[int, str, list[str], list[str]
 
 def signal_type(row: pd.Series, rules: Rules) -> tuple[str, float] | None:
     """(tipo, ventaja según Betfair) si la cuota es una señal: Betfair sin margen ve al menos EXPLORE_MIN_EV en el
-    Ganador, el hándicap o los puntos totales del partido (o en el 1X2 del fútbol, con el pago anticipado), y pasa los
+    Ganador, el hándicap o los puntos totales del partido (o en el 1 o el 2 del fútbol con el pago anticipado de
+    bet365: el empate y las cuotas sin la oferta no, porque en el backtest sin ella la regla pierde), y pasa los
     filtros de seguridad de las ganadoras (cuota en rango y Betfair y bet365 sin margen a menos de max_gap). Tipo:
     «ganador», «principal» (la línea más cercana al 50 %, `linea_principal`), «alternativa» o «futbol». Si no, None.
     Es lo que apunta el registro de señales (`signals`) y de donde salen las apuestas de prueba (`explore_type`)."""
@@ -338,7 +335,8 @@ def signal_type(row: pd.Series, rules: Rules) -> tuple[str, float] | None:
     if info.get("period", "game") != "game":
         return None
     if is_football(row):
-        return (FOOTBALL, ev_m) if info.get("kind") == "1x2" else None
+        offer = float(row.get("p_extra") or 0.0) > 0
+        return (FOOTBALL, ev_m) if info.get("kind") == "1x2" and offer else None
     if validated_market(row):
         return "ganador", ev_m
     if info.get("kind") in EXPLORE_KINDS:
@@ -393,6 +391,8 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
     if sharp and ev_m is not None and ev_m >= rules.min_ev:
         if (m := thin_betfair(row)) is not None:
             return "descartada", f"Betfair ve {ev_m:+.1%}, pero con poco dinero detrás (margen {m:.1%}): no es fiable"
+        if is_football(row) and float(row.get("p_extra") or 0.0) <= 0:  # el empate o sin la oferta
+            return "sin_validar", f"Betfair ve {ev_m:+.1%}, pero {football_rule(row)[1].split(': ', 1)[-1]}"
         if not validated_market(row) and not is_football(row):
             return "sin_validar", (f"Betfair ve {ev_m:+.1%}, pero en este mercado la regla no está probada "
                                    "(solo vale en el Ganador)")
@@ -459,10 +459,7 @@ def grade_frame(df: pd.DataFrame, rules: Rules) -> pd.DataFrame:
 # ----------------------------------------------------------------- plan del día
 def _family(row: pd.Series) -> str:
     """Grupo de correlación dentro de un partido: misma familia = apuestas que ganan o pierden juntas."""
-    info = _info(row)
-    kind = info["kind"]
-    if kind.startswith("player"):
-        return f"jugador:{info.get('player_id')}"
+    kind = _info(row)["kind"]
     if kind in ("moneyline", "1x2", "spread"):
         return "lado"
     if kind in ("total", "team_total", "oddeven"):

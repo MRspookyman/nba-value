@@ -25,29 +25,33 @@ class FakeApi:
 
     def price_history(self, fid, book, oid=None):
         self.calls.append(("bolsa", fid, book, oid))
-        return {"101": {"outcomes": {"1": {"players": {"0": [_e(1.95)]}}}}}
+        return {"101": {"outcomes": {oid: {"players": {"0": [_e(1.95 if oid == "1" else 2.1)]}}}}}
 
 
 FIX = {"fixtureId": "f1", "startTime": "2026-12-02T01:00:00Z", "participant1Name": "A", "participant2Name": "B"}
 
 
-def test_fetch_gets_bet365_and_pinnacle_in_one_call_and_completes_old_files(tmp_path, monkeypatch):
+def test_fetch_gets_both_betfair_sides_and_completes_old_files(tmp_path, monkeypatch):
     monkeypatch.setattr(bc, "_game_markets", lambda markets: {"101"})
-    monkeypatch.setattr(bc, "_winner_outcome", lambda markets: "1")
+    monkeypatch.setattr(bc, "_winner_outcomes", lambda markets: ("1", "2"))
     api = FakeApi()
     assert bc.fetch(api, {}, [FIX], tmp_path, log=lambda *a: None) == 1
-    assert api.calls == [("casas", "f1", ("bet365.es", "pinnacle")), ("bolsa", "f1", "betfair-ex", "1")]
+    assert api.calls == [("casas", "f1", ("bet365.es", "pinnacle")), ("bolsa", "f1", "betfair-ex", "1"),
+                         ("bolsa", "f1", "betfair-ex", "2")]
     books = json.loads((tmp_path / "f1.json").read_text())["books"]
-    assert set(books["pinnacle"]) == {"101"} and books["betfair-ex"][0][1] == 1.95
-    # Ya descargado y completo: nada. Descargado sin Pinnacle: solo Pinnacle, y conserva el resto.
+    assert set(books["pinnacle"]) == {"101"}
+    assert books["betfair-ex"]["1"][0][1] == 1.95 and books["betfair-ex"]["2"][0][1] == 2.1
+    # Ya descargado y completo: nada. Fichero antiguo (sin Pinnacle y Betfair de un solo lado, en lista): solo lo que
+    # falta, y conserva el resto.
     api.calls.clear()
     assert bc.fetch(api, {}, [FIX], tmp_path, log=lambda *a: None) == 0 and api.calls == []
     old = {"fixture": FIX, "books": {"bet365.es": {"101": {}}, "betfair-ex": [[1.0, 2.0, True]]}}
     (tmp_path / "f1.json").write_text(json.dumps(old))
     assert bc.fetch(api, {}, [FIX], tmp_path, log=lambda *a: None) == 1
-    assert api.calls == [("casas", "f1", ("pinnacle",))]
+    assert api.calls == [("casas", "f1", ("pinnacle",)), ("bolsa", "f1", "betfair-ex", "2")]
     books = json.loads((tmp_path / "f1.json").read_text())["books"]
-    assert books["bet365.es"] == {"101": {}} and books["betfair-ex"] == [[1.0, 2.0, True]] and "101" in books["pinnacle"]
+    assert books["bet365.es"] == {"101": {}} and "101" in books["pinnacle"]
+    assert books["betfair-ex"]["1"] == [[1.0, 2.0, True]] and books["betfair-ex"]["2"][0][1] == 2.1
 
 
 def test_cached_finished_reads_every_window_without_repeating(tmp_path):
@@ -65,11 +69,13 @@ def _rows(n=40, seed=1):
     for i in range(n):
         p = rng.uniform(0.3, 0.7)
         won = rng.random() < p
+        start = pd.Timestamp("2026-11-20T01:00:00Z") + pd.Timedelta(days=i)  # desde i = 21, tras elegir la regla
         for outcome, q, w in (("1", p, won), ("2", 1 - p, not won)):
             price = 1 / q * (1.06 if i % 4 == 0 else 0.97)  # uno de cada cuatro, bet365 paga un 6 % de más
-            out.append({"fixture": f"f{i}", "kind": "moneyline", "line": 0.0, "outcome": outcome, "price": price,
-                        "p_book": q, "p_close": q, "won": w, "p_ex": q, "p_ex_close": q,
-                        "price_pin": 1 / q, "p_pin": q if i % 8 == 0 else q - 0.05, "p_pin_close": q})
+            out.append({"fixture": f"f{i}", "start": start, "kind": "moneyline", "line": 0.0, "outcome": outcome,
+                        "price": price, "p_book": q, "p_close": q, "won": w, "p_ex": q, "p_ex_close": q,
+                        "bf_margin": 0.01, "price_pin": 1 / q, "p_pin": q if i % 8 == 0 else q - 0.05,
+                        "p_pin_close": q})
     return pd.DataFrame(out)
 
 
@@ -87,26 +93,37 @@ def test_others_report_splits_the_betfair_rule_by_what_pinnacle_says():
     assert "Sin cuotas de Pinnacle" in empty
 
 
-def test_the_confidence_interval_counts_lines_of_the_same_game_once():
-    one_game = bc._ci([0.10, 0.10, 0.10, -0.02], groups=["a", "a", "a", "b"])
-    independent = bc._ci([0.10, 0.10, 0.10, -0.02])
-    width = lambda s: float(s.split("(")[1].split(" a ")[1].rstrip(" %)").replace(",", ".").replace("−", "-")) \
-        - float(s.split("(")[1].split(" a ")[0].rstrip(" %").replace(",", ".").replace("−", "-"))
-    assert one_game.startswith("+7,0 %") and independent.startswith("+7,0 %")
-    assert width(one_game) > width(independent)  # dos partidos, no cuatro apuestas independientes
-    assert bc._ci([0.05, 0.07], groups=["a", "a"]) == "+6,0 %"  # un solo partido: sin intervalo
+def test_the_interval_resamples_whole_games_and_needs_ten_of_them():
+    text = lambda x, g: bc._Cell(bc.estimate(x, g)).text(False)
+    assert text([0.05, 0.07], ["a", "a"]) == "+6,0 % (–)"                # un solo partido: sin intervalo
+    assert text([0.1] * 9 + [-0.02] * 9, list("abcdefghi") * 2) == "+4,0 % (–)"  # 9 partidos, todavía sin intervalo
+    # 10 partidos con tres líneas iguales cada uno: el mismo intervalo que con una línea por partido
+    x = np.linspace(-0.2, 0.3, 10)
+    games = [f"g{i}" for i in range(10)]
+    one = bc.estimate(x, games)
+    three = bc.estimate(np.repeat(x, 3), np.repeat(games, 3))
+    assert (three.lo, three.hi) == pytest.approx((one.lo, one.hi)) and one.lo < one.mean < one.hi
+    # rentabilidad con cuotas largas: el intervalo no baja de −100 %
+    roi = bc.estimate(np.where(np.arange(12) == 0, 9.0, -1.0), [f"g{i}" for i in range(12)])
+    assert roi.lo >= -1 and roi.mean == pytest.approx(-1 / 6)
+    assert bc.holm([0.01, 0.04, 0.03]) == [True, False, False]          # 0,03 no pasa 0,05/2
+    assert bc.estimate([np.nan], ["a"]) is None
 
 
-def test_hours_report_measures_the_betfair_rule_at_each_decision_time():
+def test_hours_report_measures_the_betfair_rule_at_each_decision_time_and_after_the_rule_was_chosen():
     rows = _rows()
     early = rows.assign(p_ex=rows["p_ex"] * 0.9)       # 12 h antes Betfair aún no ve que bet365 paga de más
-    text = bc.hours_report({12: early, 7: rows, 0.5: pd.DataFrame()})
-    assert "### Regla de Betfair en el ganador según la hora de decisión" in text and "40 partidos." in text
-    assert "| 12 | > 0 % | 0 | 0 |" in text
-    assert "| 7 | > 0 % | 20 | 10 |" in text and "| 7 | ≥ 3 % | 20 | 10 |" in text   # 1 de cada 4 paga un 6 % de más
-    assert "| 0,5 | > 0 % | 0 | 0 |" in text                                       # hora sin historial
+    thin = rows.assign(bf_margin=0.05)                 # poco dinero en Betfair: la app no apuesta
+    text = bc.hours_report({12: early, 7: rows, 4: thin, 0.5: pd.DataFrame()})
+    assert "### Regla de Betfair en el ganador según la hora de decisión" in text
+    explore, confirm = text.split("#### Confirmación: partidos desde el 10/12/2026 09:02 UTC")
+    assert "| 12 | > 0 % | 40 | 0 | 0 |" in explore
+    assert "| 7 | > 0 % | 40 | 20 | 10 |" in explore and "| 7 | ≥ 3 % | 40 | 20 | 10 |" in explore
+    assert "| 4 | > 0 % | 0 | 0 | 0 |" in explore and "| 0,5 | > 0 % | 0 | 0 | 0 |" in explore
+    assert "| 7 | > 0 % | 19 | 8 | 4 |" in confirm  # partidos 21–39: los de 24, 28, 32 y 36 pagan de más
+    assert "Partidos usados (40, ids de OddsPapi)" in confirm
     lines = [ln for ln in text.splitlines() if ln.startswith("| ")]
-    assert len({ln.count("|") for ln in lines}) == 1                               # todas las filas, 10 columnas
+    assert len({ln.count("|") for ln in lines}) == 1                               # todas las filas, 11 columnas
 
 
 def _market(mid, mtype, handicap, outcomes):
@@ -139,8 +156,9 @@ def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_th
     pin = {"111": ids("111", two(1.42, 3.1))}
     fixture = {"fixtureId": "f1", "startTime": "2026-12-02T00:30:00Z", "participant1Name": "Boston Celtics",
                "participant2Name": "Los Angeles Lakers"}
+    betfair = {"1": [[early, 1.37, True], [late, 1.36, True]], "2": [[early, 3.6, True], [late, 3.8, True]]}
     (tmp_path / "f1.json").write_text(json.dumps({"fixture": fixture, "books": {
-        "bet365.es": bet, "pinnacle": pin, "betfair-ex": [[early, 1.40, True], [late, 1.38, True]]}}))
+        "bet365.es": bet, "pinnacle": pin, "betfair-ex": betfair}}))
     other = {**fixture, "fixtureId": "f2", "participant1Name": "Denver Nuggets"}  # sin resultado: fuera
     (tmp_path / "f2.json").write_text(json.dumps({"fixture": other, "books": {"bet365.es": bet}}))
     logs = pd.DataFrame([
@@ -159,8 +177,11 @@ def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_th
     win = rows.loc[("moneyline", "1")]
     assert win["price"] == 1.45 and win["p_book"] == pytest.approx(bc.devig([1.45, 3.0])[0])
     assert win["p_close"] == pytest.approx(bc.devig([1.40, 3.2])[0])
-    assert win["p_ex"] == pytest.approx(1 / 1.40) and win["p_ex_close"] == pytest.approx(1 / 1.38)
-    assert rows.loc[("moneyline", "2"), "p_ex"] == pytest.approx(1 - 1 / 1.40)
+    # Betfair sin margen con sus dos lados, como en la app (no 1/cuota de un lado)
+    assert win["p_ex"] == pytest.approx(bc.devig([1.37, 3.6])[0]) and win["p_ex_close"] == pytest.approx(
+        bc.devig([1.36, 3.8])[0])
+    assert rows.loc[("moneyline", "2"), "p_ex"] == pytest.approx(bc.devig([1.37, 3.6])[1])
+    assert win["bf_margin"] == pytest.approx(1 / 1.37 + 1 / 3.6 - 1)
     assert win["p_pin"] == pytest.approx(bc.devig([1.42, 3.1])[0]) and pd.isna(rows.loc[("total", "Over"), "p_pin"])
     assert "p_model" not in rows
 
@@ -170,6 +191,37 @@ def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_th
     assert list(strat.columns) == ["mercado", "referencia", "EV mín", "n", "EV al cierre", "ROI"]
     assert set(strat["referencia"]) == {"—", "betfair"} and len(strat[strat["referencia"] == "—"]) == 3
     bf = strat[strat["referencia"] == "betfair"]
-    # Betfair 71,4 % frente a 1,45 de bet365: +3,6 %, por encima de los dos umbrales; el Lakers, no
+    # Betfair 72,4 % frente a 1,45 de bet365: +5,0 %, por encima de los dos umbrales; el Lakers, no
     assert list(bf["EV mín"]) == [0.0, 0.03] and list(bf["n"]) == [1, 1]
     assert bf["ROI"].iloc[0] == pytest.approx(0.45)
+
+    # Fichero de antes del 14/12/2026: Betfair de un solo lado, sin probabilidad de Betfair ni regla
+    (tmp_path / "f1.json").write_text(json.dumps({"fixture": fixture, "books": {
+        "bet365.es": bet, "pinnacle": pin, "betfair-ex": betfair["1"]}}))
+    old = bc.build_rows(tmp_path, logs, teams, MARKETS, 7)
+    assert old.loc[old["kind"] == "moneyline", "p_ex"].isna().all()
+    assert set(bc.strategies(old)["referencia"]) == {"—"}
+
+
+def test_rate_limited_historical_calls_back_off_until_the_other_workflow_lets_go(monkeypatch, tmp_path):
+    class Resp:
+        def __init__(self, status, body):
+            self.status_code, self._body = status, body
+
+        def json(self):
+            return self._body
+
+    answers = [Resp(429, {"error": {"code": "RATE_LIMITED", "retryMs": 500}})] * 3 + [Resp(200, {"ok": 1})]
+    clock, sleeps = [1000.0], []
+
+    def sleep(s):
+        sleeps.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr("nbavalue.oddspapi.requests.get", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr("nbavalue.oddspapi.time.sleep", sleep)
+    monkeypatch.setattr("nbavalue.oddspapi.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("nbavalue.oddspapi.random.uniform", lambda a, b: 0.0)
+    api = OddsPapi("k", Store(tmp_path / "s.sqlite"), 240)
+    assert api._get("historical-odds", billable=False, fixtureId="f") == {"ok": 1}
+    assert sleeps == pytest.approx([5.1, 10.2, 20.4])  # una llamada cada 5 s por clave, y luego el doble
