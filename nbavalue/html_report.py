@@ -5,8 +5,7 @@ tiene que pasar para cobrar), con su cuota, la cuota mínima, el importe con la 
 enlace a bet365, agrupadas por día y hora de los partidos que caben en el alcance del informe. Para el móvil y de noche
 (cuando se apuesta): oscuro y una columna. Lleva los datos del informe (todas las cuotas analizadas con su veredicto,
 las fichas de los partidos, las reglas y el resumen del registro de señales) aunque solo enseñe las apuestas. El botón
-«Actualizar» lanza la actualización en GitHub Actions con un token que el usuario guarda solo en su navegador; nada
-más se guarda del usuario."""
+«Actualizar» abre el workflow en GitHub Actions para lanzarlo a mano («Run workflow»); del usuario no se guarda nada."""
 
 from __future__ import annotations
 
@@ -66,33 +65,16 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .chip.win{background:var(--good-soft);color:var(--good)}
 .chip.test{background:var(--blue-soft);color:var(--blue)}
 .empty{border:1px dashed var(--line);border-radius:18px;padding:22px 18px;margin-top:24px;text-align:center}
-/* «Actualizar»: botón de la cabecera, estado (role=status) y el formulario del token */
+/* «Actualizar»: enlace de la cabecera al workflow en GitHub Actions */
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .upd{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border:1px solid var(--line);
   border-radius:999px;background:var(--raised);color:var(--text);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  cursor:pointer;flex:none}
+  text-decoration:none;flex:none}
 .upd svg{width:16px;height:16px}
-.upd:disabled,.link:disabled{cursor:default;color:var(--muted)}
-.upd[aria-busy="true"] svg{animation:spin 1.2s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.upd[aria-busy="true"] svg{animation:none}}
-.status{font-size:13px;margin-top:10px}
-.status:empty{display:none}
-.status a{font-weight:600}
-.link{display:block;min-height:44px;padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:600;
-  text-decoration:underline;text-align:left;cursor:pointer}
-.form{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:14px}
-.form label{display:block;font-weight:600;font-size:14px}
-.form input{display:block;width:100%;min-height:44px;margin-top:8px;padding:0 12px;border:1px solid var(--line);
-  border-radius:12px;background:var(--bg);color:var(--text);font:16px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.form .meta{margin-top:8px}
-.form .meta a{font-weight:600}
-.form .row{display:flex;gap:10px;margin-top:14px}
-.form .btn{margin-top:0}
-.empty .meta+.meta{margin-top:6px}
+.warn a{font-weight:600}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;
   background:var(--raised);color:var(--text);font:600 15px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;margin-top:20px}
-.btn.primary{background:var(--good);border-color:transparent;color:#06140C}
+.empty .meta+.meta{margin-top:6px}
 .foot{color:var(--dim);font-size:12px;margin-top:24px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:8px}
 @media (min-width:700px){main{padding-top:48px}}
@@ -161,13 +143,11 @@ addEventListener('DOMContentLoaded', () => {
 
 _TEMPLATE = _HEAD + r"""
 <main>
-<header><div class="top"><h1>Qué apostar</h1><button type="button" class="upd" id="upd">Actualizar</button></div>
-<p class="sub" id="when"></p><p class="sub" id="reach"></p>
-<div id="updform"></div><p class="status" id="updstatus" role="status"></p></header>
+<header><div class="top"><h1>Qué apostar</h1><a class="upd" id="upd" target="_blank" rel="noopener">Actualizar</a></div>
+<p class="sub" id="when"></p><p class="sub" id="reach"></p></header>
 <div id="notice"></div>
 <section id="list"></section>
 <p class="foot" id="rules"></p>
-<div class="foot" id="tokenfoot"></div>
 <div id="install"></div>
 </main>
 <script id="data" type="application/json">__DATA__</script>
@@ -309,7 +289,7 @@ function render() {
   for (const r of live) { const k = new Date(r.inicio_utc).toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(r); }
   const age = planInfo.generado ? (Date.now() - Date.parse(planInfo.generado)) / 36e5 : 0, stale = age > STALE_H;
   put('notice', stale ? `<p class="warn">${ICON.aviso}<span>Las cuotas son de hace ${Math.floor(age)} h y pueden haber cambiado${live.length ? `: antes de apostar, comprueba en ${esc(BOOK)} que siguen en la mínima o más` : ''}.
-    <button type="button" class="link" data-upd${job() ? ' disabled' : ''}>Actualizar ahora</button></span></p>` : '');
+    <a href="${esc(planInfo.actualizar)}" target="_blank" rel="noopener">Actualizar en GitHub</a> (pulsa «Run workflow»; tarda unos 3 min).</span></p>` : '');
   const html = live.length ? [...days.values()].map(daySection).join('') : `<div class="empty"><h3>Ahora no hay ninguna apuesta</h3>
     <p class="meta">${gone ? (gone === 1 ? 'La única de este informe ya ha empezado.' : `Las ${gone} de este informe ya han empezado.`) : stale ? 'Ninguna cuota de este informe cumple las reglas.' : 'Ninguna cuota cumple las reglas ahora mismo.'}</p>
     <p class="meta">Las cuotas se vuelven a mirar ${refresh()}.</p></div>`;
@@ -317,142 +297,11 @@ function render() {
   $('rules').textContent = `Importes para una banca de ${BANK} €: Kelly fraccionado (×${dec(planInfo.kelly)}) en las recomendadas y el mínimo (${eur(planInfo.min_stake)}) en las de prueba, que miden si la regla también funciona donde aún no hay pruebas. Si ${BOOK} paga menos que la mínima, no apuestes.`;
 }
 
-// Botón «Actualizar»: lanza el workflow planInfo.workflow de planInfo.repo en GitHub Actions (POST …/dispatches) y
-// espera a que GitHub Pages publique la página nueva para recargarla. Hace falta un token de GitHub de grano fino
-// con solo «Actions: Read and write» en ese repositorio; se guarda solo en este navegador (localStorage). La
-// actualización en curso va en sessionStorage: recargando o saliendo y volviendo, se sigue esperando.
-const GH_KEY = 'nbavalue.gh', RUN_KEY = 'nbavalue.upd', POLL_S = 15, RUN_MAX_MIN = 30, PAGE_MAX_MIN = 15;
-const API = `https://api.github.com/repos/${planInfo.repo}/actions/workflows/${planInfo.workflow}`;
-const CONCLUSION = {failure: 'ha fallado', cancelled: 'se ha cancelado', timed_out: 'ha tardado demasiado',
-  skipped: 'no se ha ejecutado'};
-// Lee la clave (sin value), la guarda o la borra (null); sin almacenamiento (bloqueado por el navegador), nada
-function kept(area, key, value) {
-  try {
-    const s = globalThis[area];
-    if (value === undefined) return s.getItem(key);
-    if (value === null) s.removeItem(key); else s.setItem(key, value);
-  } catch { return null; }
-}
-const token = value => kept('localStorage', GH_KEY, value);
-function job(value) {  // {fase: 'run' | 'page', prev: id de la última ejecución anterior, desde: ms, gen: planInfo.generado}
-  if (value !== undefined) return kept('sessionStorage', RUN_KEY, value && JSON.stringify(value));
-  try { return JSON.parse(kept('sessionStorage', RUN_KEY)); } catch { return null; }
-}
-const gh = (path, opt = {}) => fetch(API + path, {...opt, cache: 'no-store', headers: {Accept: 'application/vnd.github+json',
-  ...(token() ? {Authorization: `Bearer ${token()}`} : {}), ...opt.headers}});
-const BAD_TOKEN = [401, 403, 404];
-const aLink = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
-const fallback = () => planInfo.actualizar ? ` ${aLink(planInfo.actualizar, 'Actualizar desde GitHub')}` : '';
-function busy(on) {
-  for (const b of [$('upd'), ...document.querySelectorAll('[data-upd]')]) { b.disabled = on; b.setAttribute('aria-busy', String(on)); }
-}
-const say = (html, running = false) => { busy(running); $('updstatus').innerHTML = html; };
-function finish(html) { job(null); say(html); }
-function badToken(status) {
-  token(null); tokenFoot();
-  finish(`GitHub no acepta el token (error ${status}): puede haber caducado o no tener el permiso «Actions: Read and write» en ${esc(planInfo.repo)}. Se ha borrado de este navegador: pulsa «Actualizar» para poner otro.`);
-}
-// La primera vez: el token, en un formulario de la página
-function askToken() {
-  $('updform').innerHTML = `<form class="form" id="tokenform"><label for="tok">Token de GitHub</label>
-    <input id="tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="github_pat_…">
-    <p class="meta">Crea en GitHub un token de grano fino («Fine-grained») con acceso solo al repositorio ${esc(planInfo.repo)} y el permiso «Actions: Read and write», y pégalo aquí. Se guarda solo en este navegador. ${aLink('https://github.com/settings/personal-access-tokens/new', 'Crear el token')}</p>
-    <div class="row"><button type="button" class="btn" id="tokcancel">Cancelar</button><button type="submit" class="btn primary">Guardar y actualizar</button></div></form>`;
-  $('tokcancel').onclick = () => { $('updform').innerHTML = ''; $('upd').focus(); };
-  $('tokenform').onsubmit = e => {
-    e.preventDefault();
-    const t = $('tok').value.trim();
-    if (!t) return;
-    token(t); $('updform').innerHTML = ''; tokenFoot(); update();
-  };
-  $('tok').focus();
-}
-function tokenFoot() {
-  $('tokenfoot').innerHTML = token() ? 'Este navegador guarda tu token de GitHub para «Actualizar». <button type="button" class="link" id="forget">Olvidar el token</button>' : '';
-  if (token()) $('forget').onclick = () => { token(null); tokenFoot(); say('Token borrado de este navegador.', Boolean(job())); };
-}
-async function update() {
-  if (job()) return;
-  if (!token()) return askToken();
-  say('Pidiendo la actualización a GitHub…', true);
-  try {
-    // La última ejecución manual de antes: la nueva es la primera con un id mayor (la API no da el id al lanzarla)
-    const last = await gh('/runs?event=workflow_dispatch&per_page=1');
-    if (BAD_TOKEN.includes(last.status)) return badToken(last.status);
-    const prev = last.ok ? (await last.json()).workflow_runs?.[0]?.id ?? 0 : 0;
-    const res = await gh('/dispatches', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ref: 'main'})});
-    if (BAD_TOKEN.includes(res.status)) return badToken(res.status);
-    if (res.status !== 204) return finish(`GitHub no ha lanzado la actualización (error ${res.status}).${fallback()}`);
-    job({fase: 'run', prev, desde: Date.now(), gen: planInfo.generado});
-  } catch {
-    return finish(`No se ha podido contactar con GitHub (¿sin conexión?): prueba otra vez en un rato.${fallback()}`);
-  }
-  return follow();
-}
-let following = false;
-async function follow() {
-  if (following) return;
-  following = true;
-  try { while (await step()) await new Promise(ok => setTimeout(ok, POLL_S * 1e3)); } finally { following = false; }
-}
-const mins = j => Math.max(1, Math.round((Date.now() - j.desde) / 6e4));
-// Un paso de la espera: primero a que termine la ejecución, luego a que esté publicada la página nueva (con un
-// planInfo.generado más reciente). true si hay que seguir esperando.
-async function step() {
-  const j = job();
-  if (!j) return false;
-  try {
-    if (j.fase === 'run') {
-      const res = await gh('/runs?event=workflow_dispatch&per_page=1');
-      if (BAD_TOKEN.includes(res.status)) { badToken(res.status); return false; }
-      const run = res.ok ? (await res.json()).workflow_runs?.[0] : null, mine = run && run.id > j.prev;
-      if (mine && run.status === 'completed') {
-        if (run.conclusion !== 'success') {
-          finish(`La actualización ${CONCLUSION[run.conclusion] || `ha terminado mal (${esc(run.conclusion)})`} en GitHub. ${aLink(run.html_url, 'Ver qué ha pasado')}`);
-          return false;
-        }
-        job({...j, fase: 'page'});
-        say('Actualizado: esperando a que se publique la página nueva…', true);
-        return true;
-      }
-      if (Date.now() - j.desde > RUN_MAX_MIN * 6e4) {
-        finish(`La actualización lleva más de ${RUN_MAX_MIN} min sin terminar.${mine ? ` ${aLink(run.html_url, 'Verla en GitHub')}` : fallback()}`);
-        return false;
-      }
-      say(`${mine && run.status === 'in_progress' ? 'Actualizando' : 'En cola en GitHub'}… tarda unos 3 min (va ${mins(j)} min).`, true);
-      return true;
-    }
-    const html = await (await fetch('index.html', {cache: 'no-store'})).text();
-    const m = html.match(/<script id="planinfo" type="application\/json">([\s\S]*?)<\/script>/);
-    const gen = m && JSON.parse(m[1]).generado;
-    if (gen && Date.parse(gen) > Date.parse(j.gen)) {
-      job(null);
-      say('Página nueva publicada: recargando…', true);
-      location.reload();
-      return false;
-    }
-    if (Date.now() - j.desde > (RUN_MAX_MIN + PAGE_MAX_MIN) * 6e4) {
-      finish('Ya está actualizado, pero GitHub aún no ha publicado la página nueva: recarga en unos minutos.');
-      return false;
-    }
-    say(`Publicando la página nueva… (va ${mins(j)} min).`, true);
-    return true;
-  } catch {
-    say(`Sin conexión con GitHub: se vuelve a intentar en ${POLL_S} s.`, true);
-    return true;
-  }
-}
-
+// «Actualizar»: abre el workflow en GitHub Actions; allí se lanza a mano con «Run workflow»
+$('upd').href = planInfo.actualizar;
 $('upd').innerHTML = `${ICON.actualizar}Actualizar`;
-$('upd').onclick = update;
-document.addEventListener('click', e => { if (e.target.closest?.('[data-upd]')) update(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
-tokenFoot();
 render();
-const pending = job();
-if (pending && Date.parse(planInfo.generado) > Date.parse(pending.gen)) finish('Página actualizada.');
-else if (pending) follow();
 </script>
 </body></html>
 """

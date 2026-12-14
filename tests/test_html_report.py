@@ -1,6 +1,6 @@
 """Página «Qué apostar»: datos que lleva el informe, las apuestas que enseña por días y en palabras (su JS, ejecutado
-con node en hora de Madrid), el botón «Actualizar» (con GitHub de mentira), solo el token guardado del usuario y JS
-que compila."""
+con node en hora de Madrid), el enlace «Actualizar» a GitHub Actions, que no guarda nada del usuario, y JS que
+compila."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from nbavalue.html_report import candidates, write_app_files, write_html, write_
 STATE = {"banca_nominal": 100.0, "banca": 100.0, "kelly": 0.25, "min_stake": 1.0, "max_exposure": 0.25,
          "min_ev": 0.02, "max_odds": 5.0, "min_odds": 1.3, "futbol_min_odds": 2.5, "max_gap": 0.12,
          "generado": "2026-12-10T16:30:00+00:00", "hasta_utc": "2026-12-12T04:30:00+00:00",
-         "consulta_antes_h": [1, 3], "repo": "o/r", "workflow": "daily.yml",
+         "consulta_antes_h": [1, 3],
          "actualizar": "https://github.com/o/r/actions/workflows/daily.yml"}
 C4_FIELDS = {"id", "inicio", "inicio_utc", "partido", "mercado", "seleccion", "cuota", "cuota_otra", "cuota_ref",
              "cuota_ref_otra", "p", "p_ref", "p_casa", "p_push", "p_extra", "EV", "ev_mercado", "veredicto", "categoria",
@@ -355,112 +355,24 @@ def test_the_page_warns_when_the_odds_are_old(tmp_path):
     assert _render(html, "2026-12-10T18:00:00Z", tmp_path)["notice"] == ""         # hora y media: aún valen
     old = _render(html, "2026-12-10T20:45:00Z", tmp_path)["notice"]
     assert "Las cuotas son de hace 4 h y pueden haber cambiado: antes de apostar" in old
-    assert "data-upd>Actualizar ahora</button>" in old
+    assert f'<a href="{STATE["actualizar"]}" target="_blank" rel="noopener">Actualizar en GitHub</a>' in old
     none = pd.DataFrame([{**_pick("bbb222", "X", float("nan")), "veredicto": "sin_valor", "inicio_utc": LATER}])
     page = _render(_page(none, tmp_path), "2026-12-11T16:30:00Z", tmp_path)       # un día después, sin apuestas
-    assert "Las cuotas son de hace 24 h y pueden haber cambiado." in page["notice"] and "data-upd" in page["notice"]
+    assert "Las cuotas son de hace 24 h y pueden haber cambiado." in page["notice"] and STATE["actualizar"] in page["notice"]
     assert "ahora mismo" not in page["list"] and "Ninguna cuota de este informe cumple las reglas." in page["list"]
 
 
-# GitHub de mentira para el botón «Actualizar»: almacenamiento en memoria, fetch que contesta por orden y apunta cada
-# llamada (status 0: sin conexión), esperas sin espera y recarga apuntada; al acabar, lo que ha pasado
-_GITHUB = """
-const calls = [], replies = __REPLIES__, mem = __MEM__;
-for (const [area, m] of Object.entries(mem))
-  globalThis[area] = {getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; }};
-globalThis.fetch = async (url, opt = {}) => {
-  calls.push({method: opt.method || 'GET', url, auth: opt.headers?.Authorization ?? null, body: opt.body ?? null});
-  const [status, body] = replies.shift();
-  if (!status) throw new TypeError('Failed to fetch');
-  return {status, ok: status >= 200 && status < 300, json: async () => body, text: async () => body};
-};
-globalThis.setTimeout = f => f();
-let reloaded = false;
-globalThis.location = {reload() { reloaded = true; }};
-process.on('exit', () => console.log(JSON.stringify({calls, mem, reloaded, left: replies.length,
-  status: $("updstatus").innerHTML, form: $("updform").innerHTML, busy: Boolean($("upd").disabled)})));
-"""
-API = "https://api.github.com/repos/o/r/actions/workflows/daily.yml"
-RUNS = API + "/runs?event=workflow_dispatch&per_page=1"
-TOKEN = {"localStorage": {"nbavalue.gh": "github_pat_x"}, "sessionStorage": {}}
-
-
-def _github(tmp_path: Path, replies: list, mem: dict, click: bool = True) -> dict:
-    html = _page(pd.DataFrame([_pick("aaa111", "A", 3.5)]), tmp_path)
-    fake = _GITHUB.replace("__REPLIES__", json.dumps(replies)).replace("__MEM__", json.dumps(mem))
-    return _render(html, NOW, tmp_path, fake, "els.upd.onclick();" if click else "")
-
-
-def _published(generado: str) -> str:
-    return f'<html><script id="planinfo" type="application/json">{{"generado": "{generado}"}}</script></html>'
-
-
-def test_the_update_button_runs_the_workflow_and_reloads_the_new_page(tmp_path):
-    """Lanza daily.yml con el token del navegador, espera a su ejecución (no a la manual de antes) y a que GitHub
-    Pages publique una página más nueva, y recarga."""
-    old_run = {"id": 5, "status": "completed", "conclusion": "success"}
-    got = _github(tmp_path, [
-        [200, {"workflow_runs": [old_run]}], [204, None],
-        [200, {"workflow_runs": [old_run]}],                                  # la nueva aún no aparece
-        [200, {"workflow_runs": [{"id": 6, "status": "in_progress"}]}],
-        [200, {"workflow_runs": [{"id": 6, "status": "completed", "conclusion": "success"}]}],
-        [200, _published(STATE["generado"])],                                 # Pages aún no la ha publicado
-        [200, _published("2026-12-10T17:04:00+00:00")]], TOKEN)
-    assert [(c["method"], c["url"]) for c in got["calls"]] == [
-        ("GET", RUNS), ("POST", API + "/dispatches"), ("GET", RUNS), ("GET", RUNS), ("GET", RUNS),
-        ("GET", "index.html"), ("GET", "index.html")]
-    assert {c["auth"] for c in got["calls"][:5]} == {"Bearer github_pat_x"}
-    assert json.loads(got["calls"][1]["body"]) == {"ref": "main"}
-    assert got["reloaded"] and got["left"] == 0 and got["mem"]["sessionStorage"] == {}
-
-
-def test_the_update_resumes_after_leaving_the_page(tmp_path):
-    """La actualización en curso sigue al volver (sessionStorage), aunque se haya olvidado el token."""
-    desde = int(pd.Timestamp(NOW).timestamp() * 1000) - 2 * 60_000            # lanzada hace 2 min
-    running = {"fase": "run", "prev": 5, "desde": desde, "gen": STATE["generado"]}
-    got = _github(tmp_path, [[200, {"workflow_runs": [{"id": 6, "status": "completed", "conclusion": "success"}]}],
-                             [200, _published("2026-12-10T17:04:00+00:00")]],
-                  {"localStorage": {}, "sessionStorage": {"nbavalue.upd": json.dumps(running)}}, click=False)
-    assert [c["auth"] for c in got["calls"]] == [None, None] and got["reloaded"] and got["left"] == 0
-
-
-@pytest.mark.parametrize("replies, says, token_kept", [
-    ([[401, {"message": "Bad credentials"}]], "GitHub no acepta el token (error 401)", False),
-    ([[200, {"workflow_runs": []}], [403, {"message": "Resource not accessible"}]],
-     "GitHub no acepta el token (error 403)", False),
-    ([[200, {"workflow_runs": []}], [422, {"message": "No ref found"}]],
-     'GitHub no ha lanzado la actualización (error 422). <a href="https://github.com/o/r/actions/workflows/daily.yml"',
-     True),
-    ([[0, None]], "No se ha podido contactar con GitHub", True),
-    ([[200, {"workflow_runs": []}], [204, None],
-      [200, {"workflow_runs": [{"id": 7, "status": "completed", "conclusion": "failure",
-                                "html_url": "https://github.com/o/r/actions/runs/7"}]}]],
-     'La actualización ha fallado en GitHub. <a href="https://github.com/o/r/actions/runs/7"', True),
-])
-def test_the_update_button_explains_what_went_wrong(tmp_path, replies, says, token_kept):
-    """Token rechazado (se borra), error de GitHub o sin conexión (con el enlace a Actions) y ejecución fallida (con
-    su enlace): el botón vuelve a estar disponible y no queda nada en curso."""
-    got = _github(tmp_path, replies, TOKEN)
-    assert says in got["status"] and not got["busy"] and got["left"] == 0 and got["mem"]["sessionStorage"] == {}
-    assert ("nbavalue.gh" in got["mem"]["localStorage"]) == token_kept
-
-
-def test_the_update_button_asks_for_the_token_first(tmp_path):
-    got = _github(tmp_path, [], {"localStorage": {}, "sessionStorage": {}})
-    assert got["calls"] == [] and 'id="tokenform"' in got["form"] and 'type="password"' in got["form"]
-    assert 'href="https://github.com/settings/personal-access-tokens/new"' in got["form"]
-
-
-def test_the_page_starts_simple_and_keeps_nothing_of_the_user_but_the_token(tmp_path):
-    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app; del usuario
-    solo se guarda el token de GitHub del botón «Actualizar». Los datos del informe siguen en la página."""
+def test_the_page_starts_simple_and_keeps_nothing_of_the_user(tmp_path):
+    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app, y nada guardado
+    del usuario. «Actualizar» abre el workflow en GitHub Actions (allí se lanza a mano). Los datos del informe siguen en
+    la página."""
     html = _page(pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}]), tmp_path)
     ui = re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", html, flags=re.DOTALL)
-    for gone in ("localStorage.", "Ya la he apostado", "Mis apuestas", "apuestas.html", 'id="filters"', "Aceptable",
-                 "Por qué", "appbank", "Cómo va la app"):
+    for gone in ("localStorage", "sessionStorage", "api.github.com", "Ya la he apostado", "Mis apuestas",
+                 "apuestas.html", 'id="filters"', "Aceptable", "Por qué", "appbank", "Cómo va la app"):
         assert gone not in ui
-    assert {key for area, key in re.findall(r"kept\('(\w+)', (\w+)", ui) if area == "localStorage"} == {"GH_KEY"}
-    assert "GH_KEY = 'nbavalue.gh'" in ui
+    page = _render(html, NOW, tmp_path, after="console.log(JSON.stringify({href: els.upd.href, text: els.upd.innerHTML}));")
+    assert page["href"] == STATE["actualizar"] and page["text"].endswith("Actualizar")
     assert {"data", "planinfo", "signals"} <= set(re.findall(r'<script id="(\w+)"', html)) and 'id="cards"' not in html
 
 

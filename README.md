@@ -49,9 +49,9 @@ La página («Qué apostar») empieza por lo más sencillo, para ir creciendo de
 - el importe con la banca de la app (`signals.BANK`, 100 €), la cuota mínima para apostar (nunca por debajo de 1,30, ni de 2,50 en las recomendadas del fútbol; en el fútbol, además, que el partido muestre «Pago anticipado») y un enlace a bet365;
 - en el fútbol, si su cuota tiene más de 3 h, de cuándo es: se pide entre 1 y 4 h antes del partido; la página solo enseña cuotas de menos de 4 h.
 
-Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) y recuerda que las cuotas se miran entre 1 y 4 h antes de cada partido; si las cuotas tienen más de 3 h, avisa (haya apuestas o no) con un botón para actualizar.
+Si no hay ninguna, lo dice (o que las de ese informe ya han empezado) y recuerda que las cuotas se miran entre 1 y 4 h antes de cada partido; si las cuotas tienen más de 3 h, avisa (haya apuestas o no) con el enlace para actualizar.
 
-**Botón «Actualizar».** Lanza `daily.yml` en GitHub Actions desde la página, espera a que termine (unos 3 min) y a que GitHub Pages publique la página nueva, y la recarga. La primera vez pide un token de GitHub: en *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token* (https://github.com/settings/personal-access-tokens/new), con *Repository access: Only select repositories → MRspookyman/nba-value* y el permiso *Repository permissions → Actions: Read and write* (nada más), y una caducidad. Se guarda solo en ese navegador; «Olvidar el token», al pie, lo borra. Si GitHub lo rechaza (caducado o sin permiso), la página lo borra y lo vuelve a pedir; si GitHub no responde, deja el enlace a *Actions*.
+**Botón «Actualizar».** Abre el workflow `daily.yml` en GitHub Actions (https://github.com/MRspookyman/nba-value/actions/workflows/daily.yml): allí, *Run workflow* → *Run workflow* lanza la actualización completa (unos 3 min; 2–5 peticiones) y GitHub Pages publica la página nueva un par de minutos después. Hace falta tener la sesión de GitHub abierta en el navegador; la página no guarda nada.
 
 - **Recomendadas:**
   - **NBA:** Ganador del partido, con Betfair sin margen viendo una ventaja ≥ `MIN_EV` frente a la cuota de bet365 (con la oferta +20 si aplica);

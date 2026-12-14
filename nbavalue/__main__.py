@@ -353,8 +353,8 @@ WORKFLOW = "daily.yml"
 def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -> dict:
     """Reglas que usa la página (Kelly, mínimos y filtros del stake), cuándo se generó (para avisar si las
     cuotas son viejas), hasta qué hora de inicio mira el informe (`until`, el alcance), la banca de la app, cuántas
-    horas antes de cada partido se piden sus cuotas (`horario`) y el workflow que las pide: el enlace a Actions
-    (`actualizar`) y, para el botón «Actualizar» de la página, el repositorio y el archivo del workflow."""
+    horas antes de cada partido se piden sus cuotas (`horario`) y el enlace al workflow en GitHub Actions
+    (`actualizar`, el botón «Actualizar» de la página: allí se lanza a mano)."""
     rules = _rules(cfg)
     repo = os.environ.get("GITHUB_REPOSITORY") or REPO
     run = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/workflows/{WORKFLOW}"
@@ -366,8 +366,7 @@ def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -
             "futbol_min_odds": FOOTBALL_MIN_ODDS, "fair_ev": FAIR_EV, "bf_max_margin": BF_MAX_MARGIN,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
             "hasta_utc": until.isoformat(timespec="seconds") if until is not None else None,
-            "banca": float(signals.BANK), "consulta_antes_h": list(horario.CONSULTA_ANTES_H), "repo": repo,
-            "workflow": WORKFLOW, "actualizar": run}
+            "banca": float(signals.BANK), "consulta_antes_h": list(horario.CONSULTA_ANTES_H), "actualizar": run}
 
 
 def _empty_index(cfg: Config, book: str, signals_summary: dict | None, until: pd.Timestamp, min_ev: float) -> None:
