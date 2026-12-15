@@ -382,10 +382,49 @@ def test_each_card_says_its_chance_edge_and_how_its_type_is_doing(tmp_path):
     assert "Prob. de cobrar</span><b>53\u00a0%</b>" in test and "<b>–</b><span>aún sin datos</span>" in test
 
 
+BANK_SUMMARY = {"banca": {
+    "banca_inicial": 100.0, "banca": 103.87, "desde": "2026-12-11T16:08:57Z",
+    "recomendada": {"apuestas": 8, "liquidadas": 8, "ganadas": 3, "perdidas": 5, "devueltas": 0, "pendientes": 0,
+                    "apostado": 5.83, "beneficio": 3.37, "yield": 0.578, "clv": 0.0828, "esperado": 0.25},
+    "explorar": {"apuestas": 10, "liquidadas": 10, "ganadas": 5, "perdidas": 5, "devueltas": 0, "pendientes": 0,
+                 "apostado": 1.0, "beneficio": 0.5, "yield": 0.5, "clv": -0.025, "esperado": 0.04},
+    "ultimas": [{"partido": "WSH @ BOS", "seleccion": "Washington Wizards", "inicio": "2026-12-15T00:30:00Z",
+                 "categoria": "recomendada", "cuota": 4.5, "stake": 0.82, "estado": "perdida", "beneficio": -0.82},
+                {"partido": "NO @ SAC", "seleccion": "Under 228.5", "inicio": "2026-12-14T02:00:00Z",
+                 "categoria": "explorar", "cuota": 2.2, "stake": 0.1, "estado": "pendiente", "beneficio": None}]}}
+
+
+def test_the_page_ends_with_how_the_app_would_have_done(tmp_path):
+    """«Si sigues la app», plegado al final: el balance de las recomendadas con la banca de 100 € (signals.bank), lo
+    esperado y el CLV; las de prueba aparte y las últimas apuestas. Sin apuestas de prueba (APUESTAS_PRUEBA=0), el
+    pie lo dice. Sin banca o sin recomendadas, nada."""
+    df = pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True, "inicio_utc": LATER}])
+    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es",
+                      {**STATE, "pruebas": False}, BANK_SUMMARY).read_text(encoding="utf-8")
+    page = _render(html, NOW, tmp_path)
+    bank = page["bank"]
+    assert bank.startswith('<details class="bank"><summary><span>Si sigues la app <span class="meta">· 8 recomendadas'
+                           '</span></span><b class="pos">+3,37\u00a0€</b></summary>')
+    assert "Desde el 11 de diciembre, con una banca de 100\u00a0€: 3 ganadas · 5 perdidas · apostado 5,83\u00a0€" in bank
+    assert 'Rentabilidad</span><b class="pos">+57,8\u00a0%</b>' in bank
+    assert 'CLV</span><b class="pos">+8,3\u00a0%</b>' in bank
+    assert 'Lo esperado</span><b class="pos">+0,25\u00a0€</b>' in bank
+    assert ("De prueba (ya no se proponen): 10 apuestas, 5 ganadas · 5 perdidas · apostado 1,00\u00a0€; +0,50\u00a0€, "
+            "CLV −2,5\u00a0%.") in bank
+    assert re.findall(r"<li><span>(.*?)<br>", bank) == ["Washington Wizards", "Menos de 228,5 (prueba)"]
+    assert '<b class="neg">−0,82\u00a0€</b>' in bank and '<b class="">pendiente</b>' in bank
+    assert "La app ya no propone apuestas de prueba: las sigue midiendo sin dinero." in page["rules"]
+    assert "en las de prueba" not in page["rules"]
+    assert _render(_page(df, tmp_path), NOW, tmp_path)["bank"] == ""                     # sin el resumen de señales
+    no_bets = {"banca": {**BANK_SUMMARY["banca"], "recomendada": {"apuestas": 0}}}
+    html = write_html(df, tmp_path / "index.html", "10/12/2026 16:30 | bet365", "bet365.es", STATE, no_bets)
+    assert _render(html.read_text(encoding="utf-8"), NOW, tmp_path)["bank"] == ""
+
+
 def test_the_page_starts_simple_and_keeps_nothing_of_the_user(tmp_path):
-    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros, análisis o resumen de la app, y nada guardado
-    del usuario. «Actualizar» abre el workflow en GitHub Actions (allí se lanza a mano). Los datos del informe siguen en
-    la página."""
+    """Lo más sencillo: ni registro de apuestas en el navegador ni filtros ni análisis (el balance de la app va plegado
+    al final), y nada guardado del usuario. «Actualizar» abre el workflow en GitHub Actions (allí se lanza a mano). Los
+    datos del informe siguen en la página."""
     html = _page(pd.DataFrame([{**_pick("aaa111", "A", 3.5), "veredicto": "ganadora", "en_plan": True}]), tmp_path)
     ui = re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", html, flags=re.DOTALL)
     for gone in ("localStorage", "sessionStorage", "api.github.com", "Ya la he apostado", "Mis apuestas",

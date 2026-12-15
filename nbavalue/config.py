@@ -41,6 +41,9 @@ class Config:
     odds_api_budget: int = 480  # créditos al mes como mucho (el plan gratuito da 500)
     ntfy_topic: str = ""  # canal de ntfy para los avisos al móvil (NTFY_TOPIC); vacío, sin avisos
     ntfy_server: str = "https://ntfy.sh"
+    # Apuestas de prueba con el mínimo (APUESTAS_PRUEBA=1). Desde el 15/12/2026 no se proponen: en la banca de la app
+    # su CLV salió negativo (−2,5 % en 10) y el registro de señales mide igual cada tipo sin apostar dinero.
+    explore_bets: bool = False
 
 
 def _flag(value: str | None, default: bool) -> bool:
@@ -80,4 +83,5 @@ def load_config() -> Config:
         odds_api_budget=int(env("THE_ODDS_API_BUDGET", "480")),
         ntfy_topic=env("NTFY_TOPIC", "").strip(),
         ntfy_server=env("NTFY_SERVER", "").strip() or "https://ntfy.sh",
+        explore_bets=_flag(env("APUESTAS_PRUEBA"), False),
     )

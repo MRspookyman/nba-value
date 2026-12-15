@@ -82,6 +82,19 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;
   background:var(--raised);color:var(--text);font:600 15px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;margin-top:20px}
 .empty .meta+.meta{margin-top:6px}
+/* «Si sigues la app»: balance de las apuestas que propuso con la banca de referencia, plegado al final */
+.bank{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:0 16px;margin-top:30px}
+.bank summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:52px;cursor:pointer;
+  list-style:none;font-weight:600}
+.bank summary::-webkit-details-marker{display:none}
+.bank summary .meta{font-weight:400}
+.bank[open]{padding-bottom:16px}
+.bank .pos{color:var(--good)}
+.bank .neg{color:#FF8A80}
+.bank .note{margin-top:10px}
+.last{list-style:none;margin:12px 0 0;padding:0;font-size:14px}
+.last li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.last li b{flex:none;font-weight:600}
 .foot{color:var(--dim);font-size:12px;margin-top:24px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:8px}
 @media (min-width:700px){main{padding-top:48px}}
@@ -154,6 +167,7 @@ _TEMPLATE = _HEAD + r"""
 <p class="sub" id="when"></p><p class="sub" id="reach"></p></header>
 <div id="notice"></div>
 <section id="list"></section>
+<div id="bank"></div>
 <p class="foot" id="rules"></p>
 <div id="install"></div>
 </main>
@@ -303,6 +317,35 @@ function card(r) {
     <p class="meta cond">${esc(cond)}</p>
   </article>`;
 }
+// «Si sigues la app»: las apuestas que propuso con los importes de una banca de BANK € y su resultado
+// (signals.bank, que va en SIG.banca). Cuentan las recomendadas; las de prueba, aparte. Con pocas apuestas el beneficio
+// es sobre todo suerte: lo esperado (la ventaja × el importe de cada una) y el CLV dicen más.
+const money = x => (x > 0 ? '+' : x < 0 ? '−' : '') + eur(Math.abs(x));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function tally(s) {
+  return [plural(s.ganadas, 'ganada', 'ganadas'), plural(s.perdidas, 'perdida', 'perdidas'),
+    s.devueltas ? plural(s.devueltas, 'devuelta', 'devueltas') : '', s.pendientes ? plural(s.pendientes, 'pendiente', 'pendientes') : '',
+    `apostado ${eur(s.apostado)}`].filter(Boolean).join(' · ');
+}
+function lastBet(x) {
+  const res = x.estado === 'pendiente' ? 'pendiente' : x.beneficio == null ? (x.estado || '') : money(x.beneficio);
+  const cls = x.estado === 'ganada' ? 'pos' : x.estado === 'perdida' ? 'neg' : '';
+  return `<li><span>${esc(selLabel(x.seleccion))}${x.categoria === 'explorar' ? ' (prueba)' : ''}<br><span class="meta">${esc(when(x.inicio))} · ${dec(x.cuota)} · ${eur(x.stake)}</span></span><b class="${cls}">${esc(res)}</b></li>`;
+}
+function bankHtml() {
+  const b = SIG.banca || {}, r = b.recomendada, t = b.explorar || {};
+  if (!r || !r.apuestas) return '';
+  const since = b.desde ? `Desde el ${new Date(b.desde).toLocaleDateString('es-ES', {day: 'numeric', month: 'long'})}, con` : 'Con';
+  const fact = (label, x, f) => `<div><span>${label}</span><b class="${tone(x ?? 0)}">${x == null ? '–' : f(x)}</b></div>`;
+  const test = t.apuestas ? `<p class="meta note">De prueba${planInfo.pruebas === false ? ' (ya no se proponen)' : ''}: ${plural(t.apuestas, 'apuesta', 'apuestas')}, ${tally(t)}; ${money(t.beneficio)}${t.clv != null ? `, CLV ${sgnPct(t.clv)}` : ''}.</p>` : '';
+  const last = b.ultimas || [];
+  return `<details class="bank"><summary><span>Si sigues la app <span class="meta">· ${plural(r.apuestas, 'recomendada', 'recomendadas')}</span></span><b class="${tone(r.beneficio)}">${money(r.beneficio)}</b></summary>
+    <p class="mkt">${esc(since)} una banca de ${dec(BANK, 0)}\u00a0€: ${esc(tally(r))}</p>
+    <div class="facts">${fact('Rentabilidad', r.yield, sgnPct)}${fact('Lo esperado', r.esperado, money)}${fact('CLV', r.clv, sgnPct)}</div>
+    <p class="meta note">Con tan pocas apuestas, ganar o perder es sobre todo suerte: a cuota 4 se pierden 3 de cada 4. Lo esperado es lo que dejan de media; el CLV, si las cuotas eran mejores que las del cierre: si sale positivo a la larga, la regla gana.</p>
+    ${test}
+    ${last.length ? `<ul class="last">${last.map(lastBet).join('')}</ul>` : ''}</details>`;
+}
 // Las apuestas de un día: el día, la fecha, cuántas son y cuánto suman con la banca de BANK
 function daySection(rs) {
   const [day, date] = dayName(rs[0].inicio_utc), total = rs.reduce((a, r) => a + stake(r), 0);
@@ -325,7 +368,11 @@ function render() {
     <p class="meta">${gone ? (gone === 1 ? 'La única de este informe ya ha empezado.' : `Las ${gone} de este informe ya han empezado.`) : stale ? 'Ninguna cuota de este informe cumple las reglas.' : 'Ninguna cuota cumple las reglas ahora mismo.'}</p>
     <p class="meta">Las cuotas se vuelven a mirar ${refresh()}.</p></div>`;
   put('list', html);
-  $('rules').textContent = `Importes para una banca de ${BANK} €: Kelly fraccionado (×${dec(planInfo.kelly)}) en las recomendadas y el mínimo (${eur(planInfo.min_stake)}) en las de prueba, que miden si la regla también funciona donde aún no hay pruebas. Si ${BOOK} paga menos que la mínima, no apuestes. Prob. de cobrar: la de Betfair sin margen, con la oferta si la hay. Ventaja: lo que se gana de media por cada euro apostado. CLV del tipo: de media, cuánto mejor fue la cuota de este tipo de apuesta que la de justo antes del partido; si es positivo a la larga, la regla gana.`;
+  put('bank', bankHtml());
+  const tests = planInfo.pruebas === false
+    ? ' La app ya no propone apuestas de prueba: las sigue midiendo sin dinero.'
+    : ` y el mínimo (${eur(planInfo.min_stake)}) en las de prueba, que miden si la regla también funciona donde aún no hay pruebas.`;
+  $('rules').textContent = `Importes para una banca de ${BANK} €: Kelly fraccionado (×${dec(planInfo.kelly)}) en las recomendadas${planInfo.pruebas === false ? '.' : ''}${tests} Si ${BOOK} paga menos que la mínima, no apuestes. Prob. de cobrar: la de Betfair sin margen, con la oferta si la hay. Ventaja: lo que se gana de media por cada euro apostado. CLV del tipo: de media, cuánto mejor fue la cuota de este tipo de apuesta que la de justo antes del partido; si es positivo a la larga, la regla gana.`;
 }
 
 // «Actualizar»: abre el workflow en GitHub Actions; allí se lanza a mano con «Run workflow»

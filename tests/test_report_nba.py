@@ -258,8 +258,8 @@ def _fake_report(monkeypatch, tmp_path, **env):
 
 
 def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probability(monkeypatch, tmp_path):
-    """`report` entero con OddsPapi y ESPN falsos: la probabilidad es la de Betfair sin margen, el Ganador con
-    ventaja entra en el plan y la página sale escrita."""
+    """`report` entero con OddsPapi y ESPN falsos: la probabilidad es la de Betfair sin margen (el punto medio entre
+    comprar y vender cada lado), el Ganador con ventaja entra en el plan y la página sale escrita."""
     import argparse
     import json
     import re
@@ -267,7 +267,7 @@ def test_report_goes_from_the_odds_to_the_page_with_betfair_as_the_only_probabil
     cfg, args, _, _ = _fake_report(monkeypatch, tmp_path)
     df = main.cmd_report(cfg, args, signals_summary={})
 
-    fair = (1 / 2.40) / (1 / 2.40 + 1 / 1.70)
+    fair = (1 / 2.40 + 1 - 1 / 1.70) / 2
     bos = df[df["seleccion"] == "Boston Celtics"].iloc[0]
     assert "p_modelo" not in df
     assert bos["p"] == pytest.approx(fair) and bos["EV"] == pytest.approx(fair * 2.60 - 1)
@@ -305,7 +305,7 @@ def test_with_the_odds_api_betfair_and_pinnacle_come_from_it_and_oddspapi_only_g
     df = main.cmd_report(cfg, args, signals_summary={})
     assert set(asked) == {"bet365.es"} and calls == ["basketball_nba"]
     bos = df[df["seleccion"] == "Boston Celtics"].iloc[0]
-    fair = (1 / 2.40) / (1 / 2.40 + 1 / 1.70)
+    fair = (1 / 2.40 + 1 - 1 / 1.70) / 2
     assert bos["casa_ref"] == "betfair-ex" and bos["p"] == pytest.approx(fair) and bos["en_plan"]
     assert bos["p_pin_vivo"] == pytest.approx((1 / 2.30) / (1 / 2.30 + 1 / 1.70))
     assert len(df) == 2                                   # el total: sin Betfair, no se valora
@@ -321,3 +321,24 @@ def test_with_the_odds_api_betfair_and_pinnacle_come_from_it_and_oddspapi_only_g
     df = main.cmd_report(cfg, args, signals_summary={})
     assert set(asked) == {"bet365.es", "betfair-ex"}
     assert df.loc[df["seleccion"] == "Boston Celtics", "p"].iloc[0] == pytest.approx(fair)
+
+
+def test_test_bets_are_only_proposed_with_apuestas_prueba(monkeypatch, tmp_path):
+    """Sin APUESTAS_PRUEBA (desde el 15/12/2026) la página solo propone recomendadas: la prueba que habría (el Ganador
+    con menos ventaja que el mínimo) se queda sin proponer, y la página lo dice. Con APUESTAS_PRUEBA=1, como antes."""
+    import json
+    import re
+
+    def run(**env):
+        cfg, args, _, _ = _fake_report(monkeypatch, tmp_path, MIN_EV="0.15", **env)   # Betfair ve +7,7 %
+        df = main.cmd_report(cfg, args, signals_summary={})
+        html = (tmp_path / "reports" / "index.html").read_text(encoding="utf-8")
+        plan = json.loads(re.search(r'<script id="planinfo" type="application/json">(.*?)</script>', html, re.S)[1])
+        return df, plan
+
+    df, plan = run()
+    bos = df[df["seleccion"] == "Boston Celtics"].iloc[0]
+    assert bos["veredicto"] == "explorar" and not bos["en_explorar"] and not df["en_plan"].any()
+    assert plan["pruebas"] is False
+    df, plan = run(APUESTAS_PRUEBA="1")
+    assert df.loc[df["seleccion"] == "Boston Celtics", "en_explorar"].iloc[0] and plan["pruebas"] is True

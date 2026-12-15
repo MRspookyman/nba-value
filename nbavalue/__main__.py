@@ -361,8 +361,10 @@ def cmd_report(cfg: Config, args, signals_summary: dict | None = None, estado: d
     df["en_plan"] = df.index.isin(taken)
     df["stake_plan"] = plan["stake"].reindex(df.index)
     df["redondeada"] = plan["redondeada"].reindex(df.index)
-    # en_explorar: apuestas de prueba con el importe mínimo (la misma lógica donde aún no hay pruebas)
-    df["en_explorar"] = df.index.isin(explore_candidates(df, rules, taken, prior=prior))
+    # en_explorar: apuestas de prueba con el importe mínimo (la misma lógica donde aún no hay pruebas). Solo con
+    # APUESTAS_PRUEBA=1: si no, la página solo propone recomendadas y el registro de señales mide igual las de prueba
+    df["en_explorar"] = (df.index.isin(explore_candidates(df, rules, taken, prior=prior)) if cfg.explore_bets
+                         else False)
     stamp = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
     out = cfg.reports_dir / f"value_{stamp}.csv"
     df.to_csv(out, index=False, encoding="utf-8-sig")
@@ -418,7 +420,8 @@ def _page_state(cfg: Config, min_ev: float, until: pd.Timestamp | None = None) -
             "futbol_min_odds": FOOTBALL_MIN_ODDS, "fair_ev": FAIR_EV, "bf_max_margin": BF_MAX_MARGIN,
             "generado": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
             "hasta_utc": until.isoformat(timespec="seconds") if until is not None else None,
-            "banca": float(signals.BANK), "consulta_antes_h": list(horario.CONSULTA_ANTES_H), "actualizar": run}
+            "banca": float(signals.BANK), "consulta_antes_h": list(horario.CONSULTA_ANTES_H), "actualizar": run,
+            "pruebas": cfg.explore_bets}
 
 
 def _empty_index(cfg: Config, book: str, signals_summary: dict | None, until: pd.Timestamp, min_ev: float) -> None:
@@ -639,6 +642,7 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     text = backtest_cuotas.others_report(rows, args.decision_hours)
     by_hour = {h: rows if h == args.decision_hours else backtest_cuotas.build_rows(hist, tlogs, teams, markets, h)
                for h in backtest_cuotas.HOURS}
+    text += backtest_cuotas.devig_report(by_hour)
     text += backtest_cuotas.hours_report(by_hour)
     (cfg.reports_dir / "cuotas_otras_casas.md").write_text(text, encoding="utf-8")
     print("\n" + text)

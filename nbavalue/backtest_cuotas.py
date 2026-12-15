@@ -8,9 +8,11 @@ del inicio (cuando sale el informe diario):
 - el EV al cierre de cada regla de apuesta: EV = p_cierre · cuota − 1, con p_cierre la probabilidad sin margen del
   cierre. Es el CLV, mucho menos ruidoso que el beneficio real (Pinnacle; Sackfield 2026).
 
-Betfair se trata como en la app: margen quitado de los dos lados (`devig`), sin regla si falta un lado o si su margen
-es de BF_MAX_MARGIN o más. Los intervalos son bootstrap por partido y, donde el informe dice qué se distingue del
-azar, con la corrección de Holm sobre todas las celdas de la tabla. La regla se eligió el 10/12/2026 mirando estos
+Betfair se trata como en la app: sin margen con sus dos lados, en el punto medio entre comprar y vender cada uno
+(`devig_mid`, desde el 15/12/2026; antes, reparto proporcional, que se sigue midiendo al lado: `devig_report`), sin
+regla si falta un lado o si su margen es de BF_MAX_MARGIN o más. bet365 y Pinnacle, con el proporcional. Los
+intervalos son bootstrap por partido y, donde el informe dice qué se distingue del azar, con la corrección de Holm
+sobre todas las celdas de la tabla. La regla se eligió el 10/12/2026 mirando estos
 datos: solo los partidos posteriores (RULE_CHOSEN) la confirman.
 
 Hasta el 13/12/2026 medía también un modelo propio de equipos y su mezcla con bet365: acertaba menos que bet365 en
@@ -32,9 +34,9 @@ from .bets import VOID, WON, grade
 from .markets import classify
 from .nba_data import match_team
 from .oddspapi import OddsPapi
-from .probability import devig, expected_value
+from .probability import devig, devig_mid, expected_value
 from .selection import BF_MAX_MARGIN
-from .value import FILLER_PRICE, GameContext, _settle_info
+from .value import FILLER_PRICE, GameContext, _settle_info, early_payout_prob
 
 BOOK = "bet365.es"
 # Historial de Betfair: {"1": [...], "2": [...]}, los dos lados del ganador por participant. Los ficheros de antes del
@@ -55,6 +57,10 @@ RULE_CHOSEN = pd.Timestamp("2026-12-10T09:02:00Z")
 BOOT = 10_000      # remuestreos de partidos del bootstrap
 MIN_GAMES_CI = 10  # con menos partidos, sin intervalo
 ALPHA = 0.05
+# Punto medio frente a proporcional (`devig_report`): a las horas a las que la app pide las cuotas desde el 14/12/2026
+# (horario.CONSULTA_ANTES_H, de 2 h a media hora antes) y con su rango de cuotas (Rules.min_odds y MAX_ODDS)
+DEVIG_HOURS = (2, 1, 0.5)
+APP_ODDS = (1.3, 5.0)
 
 
 def _ts(s: str) -> float:
@@ -136,12 +142,13 @@ def _price_at(hist: list, t: float) -> float | None:
     return last[1] if last else None
 
 
-def _exchange_fair(ex: dict, t: float) -> tuple[list[float], float] | None:
-    """Betfair sin margen en t ([p1, p2]) y su margen (suma de 1/cuota − 1); None si falta un lado o es de relleno."""
+def _exchange_fair(ex: dict, t: float, method=devig_mid) -> tuple[list[float], float] | None:
+    """Betfair sin margen en t ([p1, p2]; con `method`, por defecto el punto medio de cada lado, como la app) y su
+    margen (suma de 1/cuota − 1); None si falta un lado o es de relleno."""
     prices = [_price_at(ex.get(s) or [], t) for s in ("1", "2")]
     if any(p is None or p <= FILLER_PRICE for p in prices):
         return None
-    return devig(prices), sum(1 / p for p in prices) - 1
+    return method(prices), sum(1 / p for p in prices) - 1
 
 
 def played_games(team_logs: pd.DataFrame) -> pd.DataFrame:
@@ -179,6 +186,7 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
         ex = books.get(EXCHANGE) or {}
         ex = {"1": ex} if isinstance(ex, list) else ex  # fichero antiguo sin el lado 2: sin Betfair
         bf_dec, bf_close = _exchange_fair(ex, t_dec), _exchange_fair(ex, t_close)
+        bf_prop, bf_prop_close = _exchange_fair(ex, t_dec, devig), _exchange_fair(ex, t_close, devig)
         for mid, outs in (books.get(BOOK) or {}).items():
             spec = classify(markets[mid])
             oids = sorted(outs)
@@ -211,6 +219,9 @@ def build_rows(hist_dir: Path, team_logs: pd.DataFrame, teams: pd.DataFrame, mar
                     row["p_ex"] = bf_dec[0][side] if bf_dec else math.nan
                     row["p_ex_close"] = bf_close[0][side] if bf_close else math.nan
                     row["bf_margin"] = bf_dec[1] if bf_dec else math.nan
+                    # el método de antes (proporcional), para comparar (`devig_report`)
+                    row["p_ex_prop"] = bf_prop[0][side] if bf_prop else math.nan
+                    row["p_ex_close_prop"] = bf_prop_close[0][side] if bf_prop_close else math.nan
                 rows.append(row)
     return pd.DataFrame(rows)
 
@@ -386,8 +397,9 @@ def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str
     with_pin = rows.loc[rows["p_pin"].notna(), "fixture"].nunique() if "p_pin" in rows else 0
     L = ["## NBA: qué dicen las otras casas (historial gratuito de OddsPapi)", "",
          (f"{games} partidos terminados; {with_pin} con cuotas de Pinnacle. Decisión {hours:g} h antes del inicio; "
-          "cierre = última cuota antes del inicio. Probabilidades sin margen (método proporcional, Betfair con sus "
-          "dos lados). Todo es exploratorio: se mira la misma muestra con la que se eligió la regla."), "",
+          "cierre = última cuota antes del inicio. Probabilidades sin margen: bet365 y Pinnacle, método "
+          "proporcional; Betfair, el punto medio entre comprar y vender cada lado (con sus dos lados). Todo es "
+          "exploratorio: se mira la misma muestra con la que se eligió la regla."), "",
          _CI_NOTE, ""]
     if not with_pin:
         return "\n".join(L + ["Sin cuotas de Pinnacle en el historial descargado."]) + "\n"
@@ -433,6 +445,61 @@ def others_report(rows: pd.DataFrame, hours: float, min_ev: float = 0.03) -> str
     for kind, g in pin.groupby("kind"):
         table.append(_rule_row([kind], g[g["p_pin"] * g["price"] - 1 >= min_ev], closes))
     L += _table(table)
+    return "\n".join(L) + "\n"
+
+
+def _offer_row(name: list, b: pd.DataFrame, closes: tuple[str, ...]) -> list:
+    """Como `_rule_row`, con la oferta +20 en el CLV (columna `extra`, la de `value.early_payout_prob`) y sin
+    rentabilidad: el historial de cuotas no dice si el equipo llegó a ir 20 puntos arriba."""
+    if b.empty:
+        return [*name, 0, 0, "", "", *(_Cell(None) for _ in closes)]
+    g = b["fixture"].to_numpy()
+    clv = [_Cell(estimate((b[c] + b["extra"]) * b["price"] - 1, g)) for c in closes]
+    return [*name, len(b), b["fixture"].nunique(), f"{b['price'].mean():.2f}".replace(".", ","),
+            f"{b['won'].mean() * 100:.0f} %", *clv]
+
+
+def devig_report(by_hour: dict[float, pd.DataFrame], min_ev: float = 0.03) -> str:
+    """Markdown: Betfair sin margen con el punto medio de cada lado (`devig_mid`, la app desde el 15/12/2026) frente al
+    reparto proporcional (`devig`, antes), en el ganador y a las horas de DEVIG_HOURS: la precisión (log loss, mismas
+    selecciones) y la regla de la app (ventaja ≥ `min_ev` con la oferta +20, cuota de APP_ODDS) con cada método, con
+    el CLV frente al cierre de Betfair (con el mismo método), de Pinnacle y de bet365 (estos dos no dependen de él)."""
+    L = ["", "### Betfair sin margen: punto medio o reparto proporcional", "",
+         ("En una bolsa de dos resultados, vender un lado es comprar el otro: el precio justo de cada lado es el punto "
+          "medio entre comprar y vender, (1/b1 + 1 − 1/b2) / 2. El reparto proporcional del margen, el de las casas "
+          "de apuestas, que la app usó hasta el 15/12/2026, deja al no favorito algo por encima. Mismas selecciones "
+          "que la tabla de la hora de decisión (Betfair con sus dos lados y margen menor del "
+          f"{BF_MAX_MARGIN * 100:.0f} %)."), "", _CI_NOTE, "",
+         "#### Precisión en el ganador (log loss: menos es mejor)", "",
+         "| Momento | Selecciones | Punto medio | Proporcional | Punto medio − proporcional |", "|---|---|---|---|---|"]
+    prec, rule = [], []
+    hours = [h for h in DEVIG_HOURS if h in by_hour]
+    for h in hours:
+        ml = betfair_pool(by_hour[h])
+        if "p_ex_prop" not in ml:
+            continue
+        ml = ml[ml["p_ex_prop"].notna() & ml["p_ex_close_prop"].notna()]
+        label = f"{h:g}".replace(".", ",") + " h antes"
+        moments = [(label, "p_ex", "p_ex_prop")] + ([("cierre", "p_ex_close", "p_ex_close_prop")] if h == hours[-1]
+                                                     else [])
+        for name, a, b in moments:
+            if len(ml) >= 20:
+                prec.append([name, len(ml), f"{log_loss(ml[a], ml['won']):.4f}".replace(".", ","),
+                             f"{log_loss(ml[b], ml['won']):.4f}".replace(".", ","), _paired(ml, a, b)])
+        ml = ml[ml["price"].between(*APP_ODDS)]
+        ml = ml.assign(extra=ml["price"].map(early_payout_prob))
+        for method, p, close in (("punto medio", "p_ex", "p_ex_close"), ("proporcional", "p_ex_prop",
+                                                                          "p_ex_close_prop")):
+            pick = (ml[p] + ml["extra"]) * ml["price"] - 1 >= min_ev
+            rule.append(_offer_row([label, method], ml[pick], (close, "p_pin_close", "p_close")))
+    L += _table(prec)
+    L += ["", (f"#### La regla de la app con cada método: ventaja ≥ {min_ev * 100:.0f} % con la oferta +20, cuota de "
+               f"{APP_ODDS[0]:.2f} a {APP_ODDS[1]:g}").replace(".", ","), "",
+          ("El CLV lleva la oferta, como el registro de señales: con su probabilidad de `value.early_payout_prob`, a "
+           "cuota 4 suma unos 6,5 puntos a las dos columnas. «Acierto»: gana el equipo, sin contar la oferta."), "",
+          ("| Horas antes | Método | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair (mismo método) "
+           "| CLV cierre Pinnacle | CLV cierre bet365 |"), "|---|---|---|---|---|---|---|---|---|"]
+    L += _table(rule)
     return "\n".join(L) + "\n"
 
 

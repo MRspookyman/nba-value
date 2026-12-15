@@ -19,7 +19,7 @@ import pandas as pd
 from .injuries import Injury
 from .markets import MarketSpec, classify
 from .nba_data import match_team
-from .probability import devig, expected_value, kelly
+from .probability import devig, devig_mid, expected_value, kelly
 
 # Hora de España (la de la página y los registros), con sus cambios de horario: en la nube, TZ=Europe/Madrid
 LOCAL_TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Madrid")
@@ -116,9 +116,19 @@ def is_thin_ref(slug: str) -> bool:
     return slug.split("+", 1)[0] in THIN_REFS
 
 
+# Bolsas de apuestas: en sus mercados de dos resultados el precio justo es el punto medio entre comprar y vender cada
+# lado (`devig_mid`), no el reparto proporcional del margen de una casa de apuestas (15/12/2026).
+EXCHANGES = ("betfair-ex",)
+
+
+def is_exchange(slug: str) -> bool:
+    return slug.split("+", 1)[0] in EXCHANGES
+
+
 def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
-             max_overround: float = BOOK_MAX_OVERROUND) -> dict[str, float] | None:
-    """Probabilidades justas (sin margen) de un mercado completo, excluyente y con margen razonable."""
+             max_overround: float = BOOK_MAX_OVERROUND, exchange: bool = False) -> dict[str, float] | None:
+    """Probabilidades justas (sin margen) de un mercado completo, excluyente y con margen razonable. De una bolsa
+    (`exchange`) con dos resultados, el punto medio de cada lado (`devig_mid`); si no, el reparto proporcional."""
     if not ref_market or not ref_market.get("marketActive", True):
         return None
     prices: dict[str, float] = {}
@@ -131,7 +141,7 @@ def ref_fair(ref_market: dict | None, player_key: str, catalog: dict,
     overround = sum(1 / p for p in prices.values())
     if not 0.98 <= overround <= max_overround:
         return None
-    fair = devig(list(prices.values()))
+    fair = (devig_mid if exchange else devig)(list(prices.values()))
     return dict(zip(prices.keys(), fair))
 
 
@@ -227,7 +237,8 @@ def evaluate(bet_fixtures: list[dict], bet_slug: str, refs: list[tuple[str, list
                     depth: dict[str, float] = {}
                     book_fair = (ref_fair(mk, pkey, cat, BOOK_MAX_OVERROUND) or {}).get(oid)
                     for slug, rm in ref_markets:
-                        cand = (ref_fair(rm.get(mid), pkey, cat, REF_MAX_OVERROUND) or {}).get(oid)
+                        cand = (ref_fair(rm.get(mid), pkey, cat, REF_MAX_OVERROUND, is_exchange(slug))
+                                or {}).get(oid)
                         if cand is None:
                             continue
                         if is_thin_ref(slug):

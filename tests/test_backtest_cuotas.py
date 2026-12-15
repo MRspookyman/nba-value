@@ -1,4 +1,5 @@
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -126,6 +127,26 @@ def test_hours_report_measures_the_betfair_rule_at_each_decision_time_and_after_
     assert len({ln.count("|") for ln in lines}) == 1                               # todas las filas, 11 columnas
 
 
+def test_devig_report_compares_the_midpoint_with_the_proportional_split_on_the_apps_rule():
+    """Punto medio (la app desde el 15/12/2026) frente al proporcional: mismas selecciones, con la oferta +20 en la
+    regla y en el CLV, solo a las horas a las que la app pide las cuotas y con su rango de cuotas."""
+    rows = _rows()
+    q = rows["p_ex"]
+    # Betfair con un 2 % de margen: el proporcional deja al no favorito por encima del punto medio
+    back = 1 / (q + 0.01)
+    rows = rows.assign(p_ex_prop=(1 / back) / 1.02, p_ex_close_prop=(1 / back) / 1.02)
+    text = bc.devig_report({7: rows, 2: rows, 0.5: rows})
+    assert "### Betfair sin margen: punto medio o reparto proporcional" in text
+    assert "| 2 h antes | 80 |" in text and "| 0,5 h antes | 80 |" in text and "| cierre | 80 |" in text
+    assert "| 7 h antes" not in text                                   # 7 h: la app ya no pide las cuotas tan pronto
+    mid = re.search(r"\| 2 h antes \| punto medio \| (\d+) \|", text)[1]
+    prop = re.search(r"\| 2 h antes \| proporcional \| (\d+) \|", text)[1]
+    assert int(mid) <= int(prop)                                       # el punto medio no da más no favoritos
+    lines = [ln for ln in text.splitlines() if ln.startswith("| ") and "h antes |" in ln and "medio |" in ln]
+    assert lines and all(ln.count("|") == 10 for ln in lines)          # 9 columnas en la tabla de la regla
+    assert "h antes |" not in bc.devig_report({12: rows})                # sin horas de la app, tablas vacías
+
+
 def _market(mid, mtype, handicap, outcomes):
     return {"marketId": mid, "marketName": mtype, "marketType": mtype, "period": "result", "handicap": handicap,
             "playerProp": False, "outcomes": [{"outcomeId": o, "outcomeName": n} for o, n in outcomes]}
@@ -177,10 +198,15 @@ def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_th
     win = rows.loc[("moneyline", "1")]
     assert win["price"] == 1.45 and win["p_book"] == pytest.approx(bc.devig([1.45, 3.0])[0])
     assert win["p_close"] == pytest.approx(bc.devig([1.40, 3.2])[0])
-    # Betfair sin margen con sus dos lados, como en la app (no 1/cuota de un lado)
-    assert win["p_ex"] == pytest.approx(bc.devig([1.37, 3.6])[0]) and win["p_ex_close"] == pytest.approx(
-        bc.devig([1.36, 3.8])[0])
-    assert rows.loc[("moneyline", "2"), "p_ex"] == pytest.approx(bc.devig([1.37, 3.6])[1])
+    # Betfair sin margen con sus dos lados, como en la app (no 1/cuota de un lado): el punto medio entre comprar y
+    # vender cada lado, (1/1,37 + 1 − 1/3,6) / 2; el reparto proporcional de antes, al lado para comparar
+    assert win["p_ex"] == pytest.approx((1 / 1.37 + 1 - 1 / 3.6) / 2) and win["p_ex_close"] == pytest.approx(
+        bc.devig_mid([1.36, 3.8])[0])
+    assert rows.loc[("moneyline", "2"), "p_ex"] == pytest.approx(bc.devig_mid([1.37, 3.6])[1])
+    assert win["p_ex_prop"] == pytest.approx(bc.devig([1.37, 3.6])[0])
+    assert win["p_ex_prop"] < win["p_ex"]                                     # el favorito, por debajo
+    assert rows.loc[("moneyline", "2"), "p_ex_prop"] > rows.loc[("moneyline", "2"), "p_ex"]  # y el no favorito, encima
+    assert win["p_ex_close_prop"] == pytest.approx(bc.devig([1.36, 3.8])[0])
     assert win["bf_margin"] == pytest.approx(1 / 1.37 + 1 / 3.6 - 1)
     assert win["p_pin"] == pytest.approx(bc.devig([1.42, 3.1])[0]) and pd.isna(rows.loc[("total", "Over"), "p_pin"])
     assert "p_model" not in rows
@@ -191,7 +217,7 @@ def test_build_rows_settles_every_side_with_the_result_and_reads_each_book_at_th
     assert list(strat.columns) == ["mercado", "referencia", "EV mín", "n", "EV al cierre", "ROI"]
     assert set(strat["referencia"]) == {"—", "betfair"} and len(strat[strat["referencia"] == "—"]) == 3
     bf = strat[strat["referencia"] == "betfair"]
-    # Betfair 72,4 % frente a 1,45 de bet365: +5,0 %, por encima de los dos umbrales; el Lakers, no
+    # Betfair 72,6 % frente a 1,45 de bet365: +5,3 %, por encima de los dos umbrales; el Lakers, no
     assert list(bf["EV mín"]) == [0.0, 0.03] and list(bf["n"]) == [1, 1]
     assert bf["ROI"].iloc[0] == pytest.approx(0.45)
 
