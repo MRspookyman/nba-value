@@ -286,7 +286,7 @@ A cuota 4 eso suma unos 7 puntos de ventaja; a cuota 2, unos 3,5. La regla con l
 | Nivel | Cuándo | Importe |
 |---|---|---|
 | **Recomendada** | Cumple la regla validada de su deporte (abajo) | Kelly fraccionado, en el plan |
-| **De prueba** | La misma lógica donde aún no hay pruebas suficientes | El mínimo, como mucho 4 al día por deporte |
+| **De prueba** | La misma lógica donde aún no hay pruebas suficientes | El mínimo, como mucho 4 al día en la NBA y 6 en el fútbol (4 hasta el 16/12/2026) |
 | **Aceptable** | Betfair da precio en un mercado con dinero detrás (Ganador, 1X2 del fútbol o línea principal), pasa los filtros de seguridad y pierde como mucho un 2 % por euro (`FAIR_EV`) | Fuera del plan: para quien apuesta por gusto |
 | **No apostar** | Pierde más de un 2 %, sin precio de Betfair, mercado sin dinero (props, cuartos, alternativas) o falla un filtro | — |
 
@@ -295,7 +295,7 @@ En los dos deportes la probabilidad es la de Betfair Exchange sin margen y los f
 **NBA.** La ventaja sale de que bet365 tarda más que Betfair en mover el precio, sobre todo con las noticias de las últimas horas, más la oferta +20 en el Ganador.
 
 - **Recomendada:** solo el Ganador del partido con Betfair ≥ `MIN_EV`. En el backtest del 15/12/2026, media hora antes: sin la oferta, CLV +17,2 % en 10 apuestas; con la oferta +20, como la app, +9,9 % en 25 frente al cierre de Betfair y +11,4 % frente al de Pinnacle (los dos con la oferta). Son cifras dentro de la muestra con la que se eligió la regla: no la prueban. La prueba serán los partidos posteriores al 10/12 (tabla «Confirmación» del informe *cuotas*, aún sin apuestas) y el registro de señales.
-- **De prueba** (solo con `APUESTAS_PRUEBA=1`): el Ganador de un 1 % a `MIN_EV`; hándicap y puntos totales con ≥ `MIN_EV`.
+- **De prueba** (con `APUESTAS_PRUEBA=1`): el Ganador de un 1 % a `MIN_EV`, que con la oferta +20 gana al cierre en el informe *cuotas* del 15/12 (ver «Más apuestas de prueba, con criterio»); hándicap y puntos totales con ≥ `MIN_EV`, solo con Betfair de OddsPapi (The Odds API no da esos mercados).
 - **Contexto:** casa o fuera, descanso, viajes, rachas y fichajes no ganan a la línea de cierre (ver «Factores de contexto frente a la línea de cierre»: 3.783 partidos, el 0,45 % de lo que el resultado se aparta del hándicap).
 - **Lesiones:** el mercado de la NBA las descuenta bien (Sauer; las casas valoran a una estrella en 3–6 puntos de hándicap). La regla gana porque Betfair reacciona en minutos y bet365 tarda más. Eso no se puede filtrar desde fuera; el filtro de 12 puntos descarta las diferencias que suelen ser una noticia que bet365 aún no ha recogido o un precio erróneo.
 - **Una sola liga:** en la NBA la liga no es un factor.
@@ -478,7 +478,7 @@ Con The Odds API cada consulta del fútbol cuesta 1 petición de OddsPapi en vez
 | De prueba | 10 | 5 | 1,00 € | +0,50 € | +0,04 € | −2,5 % |
 
 - **Las recomendadas van por delante de lo esperado** (+3,37 € frente a +0,25 €), y es suerte: se ganaron 3 de 8 a cuotas de 3,90 a 4,40, cuando lo normal eran 2. Con 8 apuestas el beneficio no dice nada. El CLV medio (+8,3 %) va en la buena dirección, pero su error típico es de 4,7 puntos: aún no se distingue de cero.
-- **Las de prueba ganan dinero y pierden frente al cierre** (CLV −2,5 %): el +0,50 € también es suerte. Dejan de proponerse (`APUESTAS_PRUEBA=0`) porque para medir un tipo de apuesta no hace falta apostarlo: el registro de señales mide igual todas las señales.
+- **Las de prueba ganan dinero y pierden frente al cierre** (CLV −2,5 %): el +0,50 € también es suerte. Dejan de proponerse (`APUESTAS_PRUEBA=0`) porque para medir un tipo de apuesta no hace falta apostarlo: el registro de señales mide igual todas las señales. (El 16/12 vuelven, con otra mezcla: ver «Más apuestas de prueba, con criterio».)
 - **El caso de los Wizards (14/12, perdieron 103-134):** la app la propuso por la mañana a 4,50 con +5,8 % de ventaja (Betfair le daba un 21,9 %, y la oferta +20 sumaba 1,6 puntos). Casi dos horas antes del partido, bet365 la pagaba a 3,60, y el cierre le daba un 28,1 %. Es la apuesta con mejor precio de todas (CLV +33,8 % frente al cierre de bet365 y +38 % frente al de Pinnacle), y aun así perdió, como pasa 7 de cada 10 veces con esa probabilidad. Una noche no dice si la app funciona; el CLV de muchas, sí.
 
 **De dónde sale la ventaja.** Toda la ventaja de las recomendadas viene de las ofertas de bet365 (la +20 de la NBA y los dos goles del fútbol). Sin ellas, las cuotas de bet365 quedan por debajo del precio justo de Betfair: los Wizards, sin la oferta, tenían un −3,6 %. La oferta suma 1,6 puntos de probabilidad, unos 7 puntos de ventaja a cuota 4,5.
@@ -518,6 +518,47 @@ Con The Odds API cada consulta del fútbol cuesta 1 petición de OddsPapi en vez
    - desaparece la oferta: la +20 de la NBA vale hasta el 31/12/2026 según bet365. Compruébalo en Ofertas; si no está, pon `NBA_OFERTA_20=0` (y `FUTBOL_PAGO_ANTICIPADO=0` si cae la del fútbol);
    - bet365 te limita el importe.
 
+### Más apuestas de prueba, con criterio (16 de diciembre de 2026)
+
+**Por qué el 15/12 no hubo ninguna apuesta.** No falló nada: las revisiones de cada media hora corrieron todas, y ningún partido pedía cuotas todavía.
+
+- **Fútbol:** no jugaba ninguna de las seis ligas del informe el martes ni el miércoles. Las dos ejecuciones a mano (15:36 y 22:46 UTC) dicen «ningún partido de las ligas del informe en las próximas 36 h».
+- **NBA:** a las 15:36, OddsPapi aún no tenía los partidos de la noche. A las 22:46 había cuatro con cuotas (SA–CLE y DEN–POR esa noche y LAC–CHA la siguiente), y en los seis lados bet365 cobraba más margen de lo que suma la oferta +20: ventajas de −3,4 % a −5,4 %. Para llegar al 3 %, por ejemplo, los Spurs tendrían que pagar 1,50 y no 1,40.
+- **Las de prueba** estaban apagadas (`APUESTAS_PRUEBA=0` desde esa mañana).
+- **Es normal.** En el informe *cuotas*, una hora antes, 23 de los 148 partidos con Betfair pasan del 3 % con la oferta: 1 de cada 6 o 7. Con 2 partidos esa noche, lo raro sería tener apuesta.
+
+**Qué tipos de prueba tienen pruebas.** Registro de señales del 15/12, con el CLV frente al cierre de bet365 sin margen:
+
+| Tipo | Partidos | CLV | IC 95 % |
+|---|---|---|---|
+| Ganador NBA que cumple la regla | 3 | +16,9 % | −0,8 a +34,5 |
+| Ganador NBA desde 1 % sin cumplirla | 3 | −12,0 % | −23,2 a −0,8 |
+| Línea principal NBA, desde 3 % | 2 | +0,9 % | −3,9 a +5,7 |
+| Alternativas NBA, desde 3 % | 7 | −0,8 % | −5,8 a +4,2 |
+| Alternativas NBA, de 1 a 3 % | 12 | −2,6 % | −7,2 a +2,0 |
+| Fútbol que cumple la regla | 5 | +3,1 % | −5,5 a +11,8 |
+| Fútbol desde 1 % sin cumplirla | 10 | +3,6 % | +0,4 a +6,8 |
+
+Con tan pocos partidos, el registro aún no decide nada (con 2 o 3, el intervalo apenas significa algo). Lo que cambia la decisión son los backtests:
+
+- **Fútbol de 1 a 3 %, con el pago anticipado:** en el backtest de Betfair 2024-26 son unas 10 por semana, con un CLV de +1,5 % [+1,0; +2,0]. En el registro, las 8 señales de este tramo van +4,1 % (6 de 8 por encima de cero). Hasta ahora solo se apuntaban; desde el 16/12 son de prueba (`selection.explore_type`).
+- **Ganador de la NBA de 1 a 3 %, con la oferta +20:** antes de mirar el informe se fijó la regla. Se queda de prueba si gana al cierre de Betfair y de Pinnacle al menos un 1 % a las horas de la app (1 h y 0,5 h). Tabla nueva del informe *cuotas* («Ganador con la oferta +20 por tramos de ventaja», `backtest_cuotas.band_report`; Betfair con el punto medio):
+
+| Horas antes | Ventaja | Apuestas | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 |
+|---|---|---|---|---|---|
+| 1 h | 0 a 1 % | 4 | −8,1 % (–) | −5,0 % (–) | −7,4 % (–) |
+| 1 h | 1 a 3 % | 13 | +2,0 % (+0,6 a +3,3) * | +4,2 % (+2,2 a +6,4) * | +1,2 % (−0,1 a +2,6) |
+| 1 h | ≥ 3 % | 23 | +8,4 % (+5,6 a +12,1) * | +9,9 % (+7,1 a +13,4) * | +6,4 % (+3,4 a +10,1) * |
+| 0,5 h | 0 a 1 % | 14 | +0,8 % (−0,4 a +1,9) | +2,5 % (+1,1 a +4,1) * | −0,4 % (−1,3 a +0,4) |
+| 0,5 h | 1 a 3 % | 11 | +1,5 % (+0,2 a +2,8) | +4,0 % (+2,0 a +6,0) * | −0,8 % (−4,5 a +2,1) |
+| 0,5 h | ≥ 3 % | 25 | +9,9 % (+7,0 a +13,4) * | +11,4 % (+8,4 a +14,9) * | +6,7 % (+3,4 a +10,4) * |
+
+Pasa la regla, así que se queda. Pero son 11 a 13 partidos de la misma muestra con la que se eligió la regla, y frente al cierre de bet365 apenas se separa de cero. Es una apuesta de prueba, no una recomendada. En el registro, sus 3 señales van −12,0 % frente al cierre de bet365: con 3 partidos no se distingue nada, pero si sigue así, a los 20 partidos el registro dirá «no funciona» y habrá que quitarlas. El tramo de 0 a 1 % no pasa la regla, así que el suelo sigue en el 1 %.
+- **No vuelven las alternativas** de hándicap y puntos: van negativas en el registro, y en un mercado sin dinero en Betfair su precio no es fiable. La línea principal de la NBA tampoco sale: The Odds API no da Betfair de esos mercados.
+- **Tope del fútbol:** de 4 a 6 pruebas al día, porque se juntan en el fin de semana. En la NBA sigue en 4.
+
+**Qué cambia en la práctica.** Habrá más apuestas: unas 10 de prueba de fútbol a la semana, casi todas el sábado y el domingo, y unas 4 de la NBA. Siguen con el mínimo (0,10 €). Más apuestas no es más dinero: 10 a la semana con un CLV del +1,5 % dejan de media unos 0,015 € por semana. Lo que dan es datos. Si el registro las confirma (50 partidos con todo el intervalo del CLV por encima de cero), pueden pasar a recomendadas con el importe de Kelly. Si no, se vuelven a quitar.
+
 ## 2. Plan
 
 ### Configuración (en `.github/workflows/daily.yml`)
@@ -532,14 +573,14 @@ Con The Odds API cada consulta del fútbol cuesta 1 petición de OddsPapi en vez
 | `NBA_OFERTA_20` | `1` | bet365 renueva la oferta +20 cada pocos meses: se da por hecha; `0` si desaparece o no te la ofrecen |
 | `FUTBOL` | `1` | 1X2 de las cinco grandes ligas y la Championship: recomendada en cinco, de prueba en la Serie A y con cuota < 2,50 |
 | `FUTBOL_PAGO_ANTICIPADO` | `1` | Suma el «Pago anticipado» de bet365 (dos goles de ventaja); sin él no hay ventaja: `0` si bet365 lo quita |
-| `APUESTAS_PRUEBA` | `0` | Desde el 15/12/2026 la página solo propone recomendadas; las de prueba se miden sin dinero en el registro de señales. `1` para volver a proponerlas |
+| `APUESTAS_PRUEBA` | `1` | Apuestas de prueba con el mínimo (0,10 €). Del 15 al 16/12/2026 estuvo en `0` (solo recomendadas); desde el 16/12, otra vez `1`, con el tramo de 1 a 3 % del fútbol |
 
 Todo se ejecuta en GitHub Actions, sin tu PC. Cada media hora (minutos 17 y 47, lanzado por cron-job.org) una comprobación gratuita con el calendario de ESPN decide si toca pedir cuotas: las de cada partido se piden una vez, entre 30 min y 2 h antes del inicio (normalmente de 45 min a 1¼ h), y cada consulta trae todos los partidos de ese deporte que empiezan en las 2 h siguientes. En la NBA eso es de madrugada en España: las apuestas llegan con el aviso al móvil (`NTFY_TOPIC`); si estás dormido, no se apuestan por la mañana con cuotas viejas. Además, una ejecución fija cada mañana (la primera después de las 8:00 de Madrid) liquida resultados y apuestas. Las peticiones salen de las 250 del plan gratuito (el tope del programa es 240; ver «Presupuesto de peticiones» en el README). La clave de OddsPapi va en el secreto `ODDSPAPI_KEY` del repositorio.
 
 ### Rutina (una o dos horas antes de cada partido)
 
-1. Abre la página: salen, por días y horas, las apuestas que propone la app en el alcance del informe (unas 36 h), las **recomendadas** (las que cumplen la regla de su deporte; las **de prueba**, solo con `APUESTAS_PRUEBA=1`), cada una dicha en palabras («Gana X», «Más de 215,5 puntos») con lo que tiene que pasar para cobrar, su importe y su cuota mínima. Si no hay ninguna, ese día no se apuesta.
-2. Para cada recomendada (en la NBA, siempre el **Ganador del partido**; en el fútbol, el 1 o el 2):
+1. Abre la página: salen, por días y horas, las apuestas que propone la app en el alcance del informe (unas 36 h), las **recomendadas** (las que cumplen la regla de su deporte) y las **de prueba** (con el mínimo), cada una dicha en palabras («Gana X», «Más de 215,5 puntos») con lo que tiene que pasar para cobrar, su importe y su cuota mínima. Si no hay ninguna, ese día no se apuesta.
+2. Para cada recomendada (en la NBA, siempre el **Ganador del partido**; en el fútbol, el 1 o el 2) y cada apuesta **de prueba** (con 0,10 €):
    - abre el partido en bet365;
    - si la cuota es **igual o mayor que la mínima** que indica la página, apuesta el importe indicado como **sencilla**: nada de combinadas, *Crear apuesta* ni *cash out*;
    - si la cuota ha bajado, no apuestes: la ventaja suele desaparecer justo así;
@@ -558,7 +599,7 @@ Todo se ejecuta en GitHub Actions, sin tu PC. Cada media hora (minutos 17 y 47, 
 ### Qué esperar
 
 - **Validación:** unas 50 apuestas, es decir, 2–4 meses.
-- **Volumen:** de 0 a 2 recomendadas de la NBA al día y unas 4 o más de fútbol a la semana (sobre todo en fin de semana). Las pruebas ya no se proponen. El registro de señales apunta muchas más (todas las líneas con señal), así que el resumen por tipo de señal tendrá muestra mucho antes que tus apuestas.
+- **Volumen:** de 0 a 2 recomendadas de la NBA al día y unas 4 o más de fútbol a la semana (sobre todo en fin de semana). Las de prueba, como mucho 4 al día en la NBA (el Ganador de 1 a 3 %: 1 de cada 11 partidos, unas 4 por semana) y 6 en el fútbol (unas 10 a la semana, casi todas en fin de semana). El registro de señales apunta muchas más (todas las líneas con señal), así que el resumen por tipo de señal tendrá muestra mucho antes que tus apuestas.
 - **Beneficio esperado:** si la ventaja es la que calcula la app, con la banca de 100 € de la página son unos +1,4 € al mes de media, con meses de −13 € a +15 € (ver «Salir del modo prueba»). Con 10 € es una **prueba del método**, no una fuente de ingresos.
 - **Si tras 50 apuestas el CLV es positivo:**
   - se puede plantear subir la banca;

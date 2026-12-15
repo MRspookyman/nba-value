@@ -643,6 +643,7 @@ def cmd_backtest_odds(cfg: Config, args) -> None:
     by_hour = {h: rows if h == args.decision_hours else backtest_cuotas.build_rows(hist, tlogs, teams, markets, h)
                for h in backtest_cuotas.HOURS}
     text += backtest_cuotas.devig_report(by_hour)
+    text += backtest_cuotas.band_report(by_hour)
     text += backtest_cuotas.hours_report(by_hour)
     (cfg.reports_dir / "cuotas_otras_casas.md").write_text(text, encoding="utf-8")
     print("\n" + text)

@@ -65,6 +65,24 @@ El CLV lleva la oferta, como el registro de señales: con su probabilidad de `va
 | 0,5 h antes | punto medio | 25 | 25 | 3,17 | 48 % | +9,9 % (+7,0 % a +13,4 %) * | +11,4 % (+8,4 % a +14,9 %) * | +6,7 % (+3,4 % a +10,4 %) * |
 | 0,5 h antes | proporcional | 27 | 27 | 3,22 | 48 % | +9,7 % (+6,9 % a +13,1 %) * | +11,0 % (+8,0 % a +14,3 %) * | +6,2 % (+3,2 % a +9,8 %) * |
 
+### Ganador con la oferta +20 por tramos de ventaja
+
+Betfair sin margen con el punto medio, cuota de 1,30 a 5 y las mismas selecciones que la tabla de la hora de decisión. De 1 a 3 % son las apuestas de prueba del Ganador; desde 3 %, las recomendadas. El CLV lleva la oferta, como en la tabla anterior.
+
+IC 95 % bootstrap por partido entre paréntesis; «(–)»: menos de 10 partidos, sin intervalo. «*»: distinto de cero también con la corrección de Holm sobre todas las celdas con intervalo de la tabla; sin «*», no se distingue del azar aunque el intervalo no cruce el cero.
+
+| Horas antes | Ventaja | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 |
+|---|---|---|---|---|---|---|---|---|
+| 2 h antes | 0 a 1 % | 8 | 8 | 3,38 | 25 % | −5,2 % (–) | −2,0 % (–) | −5,8 % (–) |
+| 2 h antes | 1 a 3 % | 10 | 10 | 3,10 | 70 % | +2,9 % (+0,6 % a +5,5 %) | +3,7 % (+1,6 % a +5,9 %) * | +2,1 % (+0,0 % a +4,6 %) |
+| 2 h antes | ≥ 3 % | 12 | 12 | 3,53 | 42 % | +9,9 % (+6,4 % a +14,2 %) * | +11,8 % (+8,9 % a +15,2 %) * | +6,8 % (+2,5 % a +12,0 %) * |
+| 1 h antes | 0 a 1 % | 4 | 4 | 2,92 | 25 % | −8,1 % (–) | −5,0 % (–) | −7,4 % (–) |
+| 1 h antes | 1 a 3 % | 13 | 13 | 3,33 | 23 % | +2,0 % (+0,6 % a +3,3 %) * | +4,2 % (+2,2 % a +6,4 %) * | +1,2 % (−0,1 % a +2,6 %) |
+| 1 h antes | ≥ 3 % | 23 | 23 | 3,20 | 57 % | +8,4 % (+5,6 % a +12,1 %) * | +9,9 % (+7,1 % a +13,4 %) * | +6,4 % (+3,4 % a +10,1 %) * |
+| 0,5 h antes | 0 a 1 % | 14 | 14 | 3,33 | 50 % | +0,8 % (−0,4 % a +1,9 %) | +2,5 % (+1,1 % a +4,1 %) * | −0,4 % (−1,3 % a +0,4 %) |
+| 0,5 h antes | 1 a 3 % | 11 | 11 | 3,40 | 27 % | +1,5 % (+0,2 % a +2,8 %) | +4,0 % (+2,0 % a +6,0 %) * | −0,8 % (−4,5 % a +2,1 %) |
+| 0,5 h antes | ≥ 3 % | 25 | 25 | 3,17 | 48 % | +9,9 % (+7,0 % a +13,4 %) * | +11,4 % (+8,4 % a +14,9 %) * | +6,7 % (+3,4 % a +10,4 %) * |
+
 ### Regla de Betfair en el ganador según la hora de decisión
 
 Se apuesta en bet365 si Betfair sin margen × su cuota − 1 pasa del umbral, con Betfair y bet365 sin margen a menos de 12 puntos y Betfair con un margen menor del 4 %; sin la oferta +20. «Medidos»: partidos de esa hora con los dos lados de Betfair en la decisión y al cierre.

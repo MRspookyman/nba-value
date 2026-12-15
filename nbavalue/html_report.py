@@ -188,8 +188,8 @@ const isFut = r => r.deporte === 'futbol';
 const proposed = r => r.en_plan || r.en_explorar;
 const byStart = (a, b) => Date.parse(a.inicio_utc) - Date.parse(b.inicio_utc) || (b.en_plan ? 1 : 0) - (a.en_plan ? 1 : 0);
 const pPaid = r => r.p + (r.p_extra || 0);
-// EV mínimo de cada apuesta: el de las recomendadas; las pruebas del Ganador, desde explore_min_ev
-const minEvOf = r => r.veredicto === 'explorar' && r.explorar_tipo === 'ganador' ? (planInfo.explore_min_ev ?? planInfo.min_ev) : planInfo.min_ev;
+// EV mínimo de cada apuesta: el de las recomendadas; las pruebas del Ganador y del fútbol, desde explore_min_ev
+const minEvOf = r => r.veredicto === 'explorar' && ['ganador', 'futbol'].includes(r.explorar_tipo) ? (planInfo.explore_min_ev ?? planInfo.min_ev) : planInfo.min_ev;
 // Cuota mínima: la que aún deja ese EV mínimo, nunca por debajo de la mínima de las reglas (y en las recomendadas del
 // fútbol, de la de selection.football_rule: por debajo solo serían de prueba)
 const minOdds = r => Math.max(Math.ceil((1 + minEvOf(r) - (r.p_push || 0)) / pPaid(r) * 100) / 100, planInfo.min_odds,
