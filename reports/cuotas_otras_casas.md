@@ -1,6 +1,6 @@
 ## NBA: qué dicen las otras casas (historial gratuito de OddsPapi)
 
-341 partidos terminados; 340 con cuotas de Pinnacle. Decisión 7 h antes del inicio; cierre = última cuota antes del inicio. Probabilidades sin margen (método proporcional, Betfair con sus dos lados). Todo es exploratorio: se mira la misma muestra con la que se eligió la regla.
+341 partidos terminados; 340 con cuotas de Pinnacle. Decisión 7 h antes del inicio; cierre = última cuota antes del inicio. Probabilidades sin margen: bet365 y Pinnacle, método proporcional; Betfair, el punto medio entre comprar y vender cada lado (con sus dos lados). Todo es exploratorio: se mira la misma muestra con la que se eligió la regla.
 
 IC 95 % bootstrap por partido entre paréntesis; «(–)»: menos de 10 partidos, sin intervalo. «*»: distinto de cero también con la corrección de Holm sobre todas las celdas con intervalo de la tabla; sin «*», no se distingue del azar aunque el intervalo no cruce el cero.
 
@@ -10,8 +10,8 @@ Mismas selecciones para todas las fuentes de cada fila. Diferencia con bet365: n
 
 | Mercado | Momento | Selecciones | bet365 | Pinnacle | Betfair | Pinnacle − bet365 | Betfair − bet365 |
 |---|---|---|---|---|---|---|---|
-| moneyline | decisión | 280 | 0,6599 | 0,6574 | 0,6572 | −0,0025 (−0,0069 a +0,0017) | −0,0027 (−0,0067 a +0,0013) |
-| moneyline | cierre | 280 | 0,6581 | 0,6554 | 0,6548 | −0,0027 (−0,0073 a +0,0016) | −0,0033 (−0,0075 a +0,0007) |
+| moneyline | decisión | 280 | 0,6599 | 0,6574 | 0,6577 | −0,0025 (−0,0069 a +0,0017) | −0,0022 (−0,0064 a +0,0019) |
+| moneyline | cierre | 280 | 0,6581 | 0,6554 | 0,6551 | −0,0027 (−0,0073 a +0,0016) | −0,0030 (−0,0072 a +0,0012) |
 | spread | decisión | 372 | 0,6926 | 0,6899 | – | −0,0027 (−0,0062 a +0,0008) | – |
 | spread | cierre | 366 | 0,6903 | 0,6885 | – | −0,0018 (−0,0092 a +0,0058) | – |
 | total | decisión | 648 | 0,6931 | 0,6903 | – | −0,0028 (−0,0064 a +0,0009) | – |
@@ -23,8 +23,8 @@ Mismas selecciones para todas las fuentes de cada fila. Diferencia con bet365: n
 
 | Grupo | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 | Rentabilidad |
 |---|---|---|---|---|---|---|---|---|
-| Todas | 3 | 3 | 3,12 | 33 % | +12,1 % (–) | +12,3 % (–) | +11,3 % (–) | −21,3 % (–) |
-| Pinnacle también ve 3 % o más | 3 | 3 | 3,12 | 33 % | +12,1 % (–) | +12,3 % (–) | +11,3 % (–) | −21,3 % (–) |
+| Todas | 3 | 3 | 3,12 | 33 % | +11,7 % (–) | +12,3 % (–) | +11,3 % (–) | −21,3 % (–) |
+| Pinnacle también ve 3 % o más | 3 | 3 | 3,12 | 33 % | +11,7 % (–) | +12,3 % (–) | +11,3 % (–) | −21,3 % (–) |
 
 ### Pinnacle de referencia (bet365 paga 3 % o más que Pinnacle sin margen)
 
@@ -36,6 +36,34 @@ Todas las líneas, no solo la principal: un partido puede dar varias apuestas, y
 | moneyline | 13 | 13 | 4,60 | 8 % | +9,8 % (+5,8 % a +13,7 %) * | +8,0 % (+4,9 % a +11,4 %) * | −81,8 % (−100,0 % a −45,5 %) * |
 | spread | 2 | 2 | 2,06 | 0 % | +5,2 % (–) | +3,3 % (–) | −100,0 % (–) |
 | total | 60 | 19 | 2,13 | 50 % | +6,3 % (+4,5 % a +8,1 %) * | +5,2 % (+3,8 % a +6,6 %) * | +5,0 % (−37,6 % a +47,4 %) |
+
+### Betfair sin margen: punto medio o reparto proporcional
+
+En una bolsa de dos resultados, vender un lado es comprar el otro: el precio justo de cada lado es el punto medio entre comprar y vender, (1/b1 + 1 − 1/b2) / 2. El reparto proporcional del margen, el de las casas de apuestas, que la app usó hasta el 15/12/2026, deja al no favorito algo por encima. Mismas selecciones que la tabla de la hora de decisión (Betfair con sus dos lados y margen menor del 4 %).
+
+IC 95 % bootstrap por partido entre paréntesis; «(–)»: menos de 10 partidos, sin intervalo. «*»: distinto de cero también con la corrección de Holm sobre todas las celdas con intervalo de la tabla; sin «*», no se distingue del azar aunque el intervalo no cruce el cero.
+
+#### Precisión en el ganador (log loss: menos es mejor)
+
+| Momento | Selecciones | Punto medio | Proporcional | Punto medio − proporcional |
+|---|---|---|---|---|
+| 2 h antes | 292 | 0,6734 | 0,6729 | +0,0005 (−0,0002 a +0,0012) |
+| 1 h antes | 296 | 0,6658 | 0,6656 | +0,0003 (−0,0003 a +0,0009) |
+| 0,5 h antes | 306 | 0,6629 | 0,6623 | +0,0005 (−0,0000 a +0,0012) |
+| cierre | 306 | 0,6644 | 0,6640 | +0,0005 (−0,0002 a +0,0011) |
+
+#### La regla de la app con cada método: ventaja ≥ 3 % con la oferta +20, cuota de 1,30 a 5
+
+El CLV lleva la oferta, como el registro de señales: con su probabilidad de `value.early_payout_prob`, a cuota 4 suma unos 6,5 puntos a las dos columnas. «Acierto»: gana el equipo, sin contar la oferta.
+
+| Horas antes | Método | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair (mismo método) | CLV cierre Pinnacle | CLV cierre bet365 |
+|---|---|---|---|---|---|---|---|---|
+| 2 h antes | punto medio | 12 | 12 | 3,53 | 42 % | +9,9 % (+6,4 % a +14,2 %) * | +11,8 % (+8,9 % a +15,2 %) * | +6,8 % (+2,5 % a +12,0 %) * |
+| 2 h antes | proporcional | 14 | 14 | 3,50 | 50 % | +9,4 % (+6,3 % a +13,2 %) * | +10,5 % (+7,6 % a +13,9 %) * | +5,8 % (+2,0 % a +10,4 %) * |
+| 1 h antes | punto medio | 23 | 23 | 3,20 | 57 % | +8,4 % (+5,6 % a +12,1 %) * | +9,9 % (+7,1 % a +13,4 %) * | +6,4 % (+3,4 % a +10,1 %) * |
+| 1 h antes | proporcional | 25 | 25 | 3,24 | 56 % | +8,4 % (+5,8 % a +11,9 %) * | +9,5 % (+6,9 % a +12,7 %) * | +6,0 % (+3,2 % a +9,5 %) * |
+| 0,5 h antes | punto medio | 25 | 25 | 3,17 | 48 % | +9,9 % (+7,0 % a +13,4 %) * | +11,4 % (+8,4 % a +14,9 %) * | +6,7 % (+3,4 % a +10,4 %) * |
+| 0,5 h antes | proporcional | 27 | 27 | 3,22 | 48 % | +9,7 % (+6,9 % a +13,1 %) * | +11,0 % (+8,0 % a +14,3 %) * | +6,2 % (+3,2 % a +9,8 %) * |
 
 ### Regla de Betfair en el ganador según la hora de decisión
 
@@ -49,20 +77,20 @@ La regla (umbral y hora) se eligió el 10/12/2026 entre las celdas de esta tabla
 
 | Horas antes | Ventaja | Medidos | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 | Rentabilidad |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 12 | > 0 % | 130 | 6 | 6 | 3,31 | 50 % | +7,6 % (–) | +9,2 % (–) | +6,6 % (–) | +68,5 % (–) |
-| 12 | ≥ 3 % | 130 | 2 | 2 | 3,50 | 50 % | +19,6 % (–) | +21,1 % (–) | +19,2 % (–) | +85,0 % (–) |
-| 7 | > 0 % | 140 | 7 | 7 | 2,81 | 43 % | +14,9 % (–) | +15,3 % (–) | +13,1 % (–) | +4,4 % (–) |
-| 7 | ≥ 3 % | 140 | 3 | 3 | 3,12 | 33 % | +12,1 % (–) | +12,3 % (–) | +11,3 % (–) | −21,3 % (–) |
-| 4 | > 0 % | 142 | 9 | 9 | 3,40 | 56 % | +10,9 % (–) | +12,0 % (–) | +7,6 % (–) | +101,9 % (–) |
-| 4 | ≥ 3 % | 142 | 2 | 2 | 4,53 | 50 % | +36,0 % (–) | +36,2 % (–) | +35,6 % (–) | +200,0 % (–) |
-| 3 | > 0 % | 141 | 7 | 7 | 3,73 | 71 % | +9,1 % (–) | +10,5 % (–) | +5,4 % (–) | +159,6 % (–) |
-| 3 | ≥ 3 % | 141 | 2 | 2 | 5,88 | 50 % | +24,2 % (–) | +26,5 % (–) | +23,3 % (–) | +200,0 % (–) |
-| 2 | > 0 % | 146 | 7 | 7 | 3,42 | 57 % | +12,5 % (–) | +13,7 % (–) | +9,5 % (–) | +96,7 % (–) |
-| 2 | ≥ 3 % | 146 | 4 | 4 | 3,94 | 50 % | +19,3 % (–) | +20,2 % (–) | +17,7 % (–) | +92,8 % (–) |
-| 1 | > 0 % | 148 | 15 | 15 | 3,21 | 67 % | +9,4 % (+3,0 % a +17,2 %) * | +10,1 % (+4,1 % a +17,8 %) * | +8,7 % (+2,7 % a +16,1 %) * | +111,0 % (+17,1 % a +209,8 %) |
-| 1 | ≥ 3 % | 148 | 8 | 8 | 3,61 | 75 % | +16,6 % (–) | +17,2 % (–) | +15,7 % (–) | +130,0 % (–) |
-| 0,5 | > 0 % | 153 | 20 | 20 | 3,15 | 60 % | +9,4 % (+4,4 % a +15,6 %) * | +10,4 % (+5,5 % a +16,4 %) * | +6,6 % (+1,5 % a +13,0 %) * | +78,6 % (+3,2 % a +160,3 %) |
-| 0,5 | ≥ 3 % | 153 | 10 | 10 | 3,40 | 70 % | +17,5 % (+10,2 % a +26,5 %) * | +18,2 % (+11,2 % a +26,9 %) * | +14,4 % (+6,2 % a +23,8 %) * | +120,0 % (+11,5 % a +234,5 %) |
+| 12 | > 0 % | 130 | 6 | 6 | 3,31 | 50 % | +7,2 % (–) | +9,2 % (–) | +6,6 % (–) | +68,5 % (–) |
+| 12 | ≥ 3 % | 130 | 1 | 1 | 3,30 | 0 % | +30,4 % (–) | +31,0 % (–) | +32,7 % (–) | −100,0 % (–) |
+| 7 | > 0 % | 140 | 7 | 7 | 2,81 | 43 % | +14,6 % (–) | +15,3 % (–) | +13,1 % (–) | +4,4 % (–) |
+| 7 | ≥ 3 % | 140 | 3 | 3 | 3,12 | 33 % | +11,7 % (–) | +12,3 % (–) | +11,3 % (–) | −21,3 % (–) |
+| 4 | > 0 % | 142 | 9 | 9 | 3,40 | 56 % | +10,5 % (–) | +12,0 % (–) | +7,6 % (–) | +101,9 % (–) |
+| 4 | ≥ 3 % | 142 | 2 | 2 | 4,53 | 50 % | +35,4 % (–) | +36,2 % (–) | +35,6 % (–) | +200,0 % (–) |
+| 3 | > 0 % | 141 | 7 | 7 | 3,73 | 71 % | +8,7 % (–) | +10,5 % (–) | +5,4 % (–) | +159,6 % (–) |
+| 3 | ≥ 3 % | 141 | 2 | 2 | 5,88 | 50 % | +23,5 % (–) | +26,5 % (–) | +23,3 % (–) | +200,0 % (–) |
+| 2 | > 0 % | 146 | 7 | 7 | 3,42 | 57 % | +12,3 % (–) | +13,7 % (–) | +9,5 % (–) | +96,7 % (–) |
+| 2 | ≥ 3 % | 146 | 4 | 4 | 3,94 | 50 % | +19,0 % (–) | +20,2 % (–) | +17,7 % (–) | +92,8 % (–) |
+| 1 | > 0 % | 148 | 15 | 15 | 3,21 | 67 % | +9,0 % (+2,8 % a +16,8 %) * | +10,1 % (+4,1 % a +17,8 %) * | +8,7 % (+2,7 % a +16,1 %) * | +111,0 % (+17,1 % a +209,8 %) |
+| 1 | ≥ 3 % | 148 | 8 | 8 | 3,61 | 75 % | +16,2 % (–) | +17,2 % (–) | +15,7 % (–) | +130,0 % (–) |
+| 0,5 | > 0 % | 153 | 17 | 17 | 3,03 | 65 % | +10,5 % (+5,0 % a +17,1 %) * | +11,7 % (+6,4 % a +18,3 %) * | +8,1 % (+2,3 % a +14,9 %) * | +77,8 % (+3,6 % a +158,1 %) |
+| 0,5 | ≥ 3 % | 153 | 10 | 10 | 3,40 | 70 % | +17,2 % (+10,0 % a +26,0 %) * | +18,2 % (+11,2 % a +26,9 %) * | +14,4 % (+6,2 % a +23,8 %) * | +120,0 % (+11,5 % a +234,5 %) |
 
 #### Confirmación: partidos desde el 10/12/2026 09:02 UTC
 

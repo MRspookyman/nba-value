@@ -8,7 +8,7 @@
 | Casa donde se apuesta | solo bet365.es |
 | Disponibilidad | puedes apostar a cualquier hora |
 | Riesgo aceptado | alto: perder media banca |
-| Datos | 350 partidos NBA (20 oct – 12 dic 2026) con el historial de cuotas de bet365, Betfair y Pinnacle de OddsPapi, y 2.547 partidos con jugada a jugada de ESPN |
+| Datos | 341 partidos NBA terminados (informe *cuotas* del 15/12/2026) con el historial de cuotas de bet365, Betfair y Pinnacle de OddsPapi, y 2.547 partidos con jugada a jugada de ESPN |
 
 ## 1. Qué funciona y qué no
 
@@ -16,7 +16,7 @@
 
 **Ventaja medida con el CLV.** Se mide como $EV = p_{cierre}\cdot cuota - 1$, donde $p_{cierre}$ es la probabilidad sin margen del cierre (de Betfair, Pinnacle o bet365, según la columna).
 
-**Cómo se calculan las cifras de la NBA.** Desde el 14/12/2026 el informe del workflow *cuotas* (`reports/cuotas_otras_casas.md`, que se sube al repositorio con los ids de los partidos usados) quita el margen a Betfair con sus dos lados, como la app, y no aplica la regla cuando falta uno o cuando el margen de Betfair es del 4 % o más. Sus intervalos del 95 % son bootstrap por partido (10.000 remuestreos de partidos enteros, percentiles), no se dan con menos de 10 partidos y marcan con «*» lo que sigue siendo distinto de cero con la corrección de Holm sobre todas las celdas de la tabla. **Las cifras de la NBA de este documento son anteriores (13/12/2026)**: se calcularon con el método antiguo, con Betfair = 1/cuota de un solo lado (sin quitarle el margen) e intervalos normales (1,96 × error agrupado por partido), demasiado estrechos con pocos partidos y sin corregir por comparaciones múltiples. Se rehacen en la próxima ejecución del workflow *cuotas*; hasta entonces son orientativas. Con el historial que hay en local (209 partidos del 8 nov al 9 dic, sin Pinnacle y con un solo lado de Betfair) no se pueden rehacer.
+**Cómo se calculan las cifras de la NBA.** Desde el 14/12/2026 el informe del workflow *cuotas* (`reports/cuotas_otras_casas.md`, que se sube al repositorio con los ids de los partidos usados) quita el margen a Betfair con sus dos lados, como la app, y no aplica la regla cuando falta uno o cuando el margen de Betfair es del 4 % o más. Sus intervalos del 95 % son bootstrap por partido (10.000 remuestreos de partidos enteros, percentiles), no se dan con menos de 10 partidos y marcan con «*» lo que sigue siendo distinto de cero con la corrección de Holm sobre todas las celdas de la tabla. Desde el 15/12/2026 Betfair sin margen es el punto medio de sus dos lados, como en la app (ver «Salir del modo prueba»). **Las tablas de la regla de Betfair y de «qué casa acierta más» son del informe del 15/12/2026**; el resto de cifras de la NBA dice de qué fecha es. Las tablas anteriores (13/12) usaban Betfair = 1/cuota de un solo lado, sin quitarle el margen, e intervalos normales sin corregir por comparaciones múltiples: daban más apuestas, con algo menos de CLV.
 
 | Estrategia | Resultado | Veredicto |
 |---|---|---|
@@ -28,27 +28,29 @@
 | **Betfair ve valor en el ganador de bet365, sin modelo** | Ver la tabla siguiente | ✓ (muestra pequeña) |
 | **Oferta "+20 puntos" de bet365 en el ganador** | De +0,8 a +1,7 puntos de probabilidad de cobro | ✓ (complemento) |
 
-**Regla de Betfair según la hora de decisión.** Se apuesta en bet365 cuando la probabilidad sin margen de Betfair × la cuota de bet365 − 1 pasa del umbral, y Betfair y bet365 no discrepan más de 12 puntos; sin la oferta +20. Son 350 partidos (20 oct – 12 dic 2026; workflow *cuotas* del 13/12, ya sin el modelo, así que cuenta también los primeros días de la temporada, que antes se saltaban). El CLV se mide frente al cierre sin margen de Betfair y de bet365, con el IC 95 % por partido entre paréntesis (método antiguo, ver arriba).
+**Regla de Betfair según la hora de decisión.** Se apuesta en bet365 cuando la probabilidad sin margen de Betfair × la cuota de bet365 − 1 pasa del umbral, con Betfair y bet365 sin margen a menos de 12 puntos y Betfair con un margen menor del 4 %; sin la oferta +20. Informe *cuotas* del 15/12/2026: de sus 341 partidos, los que tienen los dos lados de Betfair a esa hora y al cierre («Medidos», de 130 a 153). El CLV se mide frente al cierre sin margen de Betfair, Pinnacle y bet365. Entre paréntesis, el IC 95 % bootstrap por partido (solo con 10 partidos o más); «*»: distinto de cero también con la corrección de Holm.
 
-**Es una tabla exploratoria, no una prueba.** El umbral y la hora de la regla se eligieron el 10/12/2026 (commit `6bf0d78`) entre 36 celdas como estas (6 horas × 2 umbrales × 3 cierres), mirando los partidos del 8 nov al 8 dic, que también están aquí. Elegir la mejor de 36 celdas con intervalos del 95 % sin corregir da casi seguro alguna que no cruza el cero por azar. Solo confirman la regla los partidos posteriores a esa elección (desde el 10/12/2026, 09:02 UTC): el informe nuevo los da en su propia tabla, «Confirmación», y mide también 3 h antes. Desde el 14/12/2026 la app consulta las cuotas de cada partido una vez, normalmente entre 1¼ y 2¼ h antes del inicio: las filas de 2 h y 1 h son las que más se parecen a lo que se apuesta.
+**Es una tabla exploratoria, no una prueba.** El umbral y la hora de la regla se eligieron el 10/12/2026 (commit `6bf0d78`) entre 36 celdas como estas (6 horas × 2 umbrales × 3 cierres), mirando los partidos del 8 nov al 8 dic, que también están aquí. Elegir la mejor de 36 celdas con intervalos del 95 % sin corregir da casi seguro alguna que no cruza el cero por azar. Solo confirman la regla los partidos posteriores a esa elección (desde el 10/12/2026, 09:02 UTC): el informe nuevo los da en su propia tabla, «Confirmación», y mide también 3 h antes. Desde el 15/12/2026 la app consulta las cuotas de cada partido entre 30 min y 2 h antes del inicio (normalmente de 45 min a 1¼ h): las filas de 1 h y 0,5 h son las que más se parecen a lo que se apuesta.
 
-| Horas antes | Ventaja | Apuestas | CLV cierre Betfair | CLV cierre bet365 | Rentabilidad real |
-|---|---|---|---|---|---|
-| 12 | > 0 % | 10 | +7,7 % (+1,9 a +13,5) | +7,6 % (+1,1 a +14,1) | +33 % |
-| 12 | ≥ 3 % | 2 | +3,2 % (−2,7 a +9,2) | +3,3 % (−0,6 a +7,1) | −100 % |
-| 7 | > 0 % | 9 | +12,7 % (+6,6 a +18,8) | +11,2 % (+5,3 a +17,1) | +13 % |
-| 7 | ≥ 3 % | 6 | +14,2 % (+7,2 a +21,2) | +11,9 % (+6,9 a +16,9) | −4 % |
-| 4 | > 0 % | 20 | +6,0 % (−0,3 a +12,3) | +6,2 % (+0,1 a +12,4) | +25 % |
-| 4 | ≥ 3 % | 10 | +13,2 % (+3,1 a +23,3) | +15,3 % (+6,2 a +24,3) | +37 % |
-| 2 | > 0 % | 12 | +9,7 % (+1,3 a +18,1) | +7,7 % (−0,8 a +16,1) | +19 % |
-| 2 | ≥ 3 % | 5 | +16,6 % (−2,4 a +35,7) | +15,3 % (−2,5 a +33,1) | +54 % |
-| 1 | > 0 % | 20 | +7,6 % (+1,5 a +13,8) | +7,2 % (+1,6 a +12,8) | +55 % |
-| 1 | ≥ 3 % | 13 | +12,8 % (+4,7 a +20,9) | +12,2 % (+5,0 a +19,4) | +72 % |
-| 0,5 | > 0 % | 29 | +8,7 % (+4,6 a +12,9) | +6,6 % (+2,2 a +10,9) | +32 % (−24 a +88) |
-| 0,5 | ≥ 3 % | 17 | +13,7 % (+7,6 a +19,7) | +10,7 % (+4,1 a +17,2) | +49 % (−33 a +131) |
+| Horas antes | Ventaja | Medidos | Apuestas | CLV cierre Betfair | CLV cierre Pinnacle | CLV cierre bet365 | Rentabilidad real |
+|---|---|---|---|---|---|---|---|
+| 12 | > 0 % | 130 | 6 | +7,2 % | +9,2 % | +6,6 % | +69 % |
+| 12 | ≥ 3 % | 130 | 1 | +30,4 % | +31,0 % | +32,7 % | −100 % |
+| 7 | > 0 % | 140 | 7 | +14,6 % | +15,3 % | +13,1 % | +4 % |
+| 7 | ≥ 3 % | 140 | 3 | +11,7 % | +12,3 % | +11,3 % | −21 % |
+| 4 | > 0 % | 142 | 9 | +10,5 % | +12,0 % | +7,6 % | +102 % |
+| 4 | ≥ 3 % | 142 | 2 | +35,4 % | +36,2 % | +35,6 % | +200 % |
+| 3 | > 0 % | 141 | 7 | +8,7 % | +10,5 % | +5,4 % | +160 % |
+| 3 | ≥ 3 % | 141 | 2 | +23,5 % | +26,5 % | +23,3 % | +200 % |
+| 2 | > 0 % | 146 | 7 | +12,3 % | +13,7 % | +9,5 % | +97 % |
+| 2 | ≥ 3 % | 146 | 4 | +19,0 % | +20,2 % | +17,7 % | +93 % |
+| 1 | > 0 % | 148 | 15 | +9,0 % (+2,8 a +16,8) * | +10,1 % (+4,1 a +17,8) * | +8,7 % (+2,7 a +16,1) * | +111 % (+17 a +210) |
+| 1 | ≥ 3 % | 148 | 8 | +16,2 % | +17,2 % | +15,7 % | +130 % |
+| 0,5 | > 0 % | 153 | 17 | +10,5 % (+5,0 a +17,1) * | +11,7 % (+6,4 a +18,3) * | +8,1 % (+2,3 a +14,9) * | +78 % (+4 a +158) |
+| 0,5 | ≥ 3 % | 153 | 10 | +17,2 % (+10,0 a +26,0) * | +18,2 % (+11,2 a +26,9) * | +14,4 % (+6,2 a +23,8) * | +120 % (+12 a +235) |
 
-- **¿Aguanta con más partidos?** Todavía no se sabe. El 10/12, con 208 partidos (8 nov – 8 dic), media hora antes y con ventaja > 0 % salían 19 apuestas con +8,9 % frente al cierre de Betfair (IC +3,7 % a +15,1 %); una revisión del 14/12 no pudo reproducir esa cifra con el historial local de esa muestra (salía +11,1 %), porque entonces no se guardaba el informe. El 13/12 salían 29 con +8,7 %. Las que se suman (unas 10) son sobre todo del 20 oct al 7 nov, semanas que no se miraron para elegir la regla pero anteriores a la elección, y del 9 al 12 dic; son demasiado pocas para confirmar nada. Con el umbral del plan (≥ 3 %), el CLV salía del +13 % al +17 % entre 7 h y media hora antes, dentro de la muestra.
-- **Cerca del partido hay más apuestas:** de 9–10 entre 12 h y 7 h antes a 29 media hora antes, con un CLV parecido. Con ≥ 3 % y 12 h antes solo hay 2 y su CLV no se distingue de cero.
+- **¿Aguanta con más partidos?** Todavía no se sabe. En la tabla «Confirmación» del informe (partidos desde el 10/12, 09:02 UTC) aún no hay ninguna apuesta: en 27 partidos medidos, la regla sin la oferta no saltó ni una vez. Dentro de la muestra, el método nuevo da menos apuestas que el antiguo y con algo más de CLV. Media hora antes y con ventaja > 0 %, 17 con +10,5 % frente al cierre de Betfair (el 13/12 eran 29 con +8,7 %). Con ≥ 3 %, 10 con +17,2 % (IC +10,0 % a +26,0 %, que aguanta la corrección de Holm). Pero el umbral y la hora se eligieron mirando estos mismos partidos.
+- **Cerca del partido hay más apuestas:** de 6–7 entre 12 h y 7 h antes a 15–17 entre 1 h y media hora antes, con un CLV parecido. Con ≥ 3 % y 12 h antes solo hay 1.
 - **Peso del modelo:** con un 10 % de modelo en la mezcla, la ventaja casi desaparece: 7 h antes, −1,4 % en 41 apuestas, frente a +13,3 % en 8 sin modelo (con los 314 partidos que podía valorar el modelo). Su log loss era peor que el de bet365 sin margen en el ganador, el hándicap y los puntos (0,638 frente a 0,603 en el ganador). Por eso se quitó de la app el 13/12/2026: la probabilidad es solo la de Betfair sin margen, más la oferta +20.
 - **Cómo nace la ventaja:** en las 19 apuestas de la muestra del 10/12 (media hora antes), Betfair se movió +4,7 puntos entre las 2 h y la media hora previas, y bet365 no se movió. Al cierre, bet365 se movió +5,1 puntos. Es la ventaja clásica de una cuota que se ha quedado atrás ([Kaunitz et al. 2017](https://arxiv.org/abs/1710.02824)).
 
@@ -56,7 +58,7 @@
 
 - **El historial de bet365 tiene huecos.** En la muestra del 10/12, media hora antes del inicio, el último precio guardado del ganador tenía una antigüedad mediana de unas 2 h, y en 7 de las 19 señales pasaba de 3 h. Parte de la ventaja puede ser un artefacto: bet365 ya había movido la cuota, pero OddsPapi no lo guardó. En las 7 señales con datos de menos de 30 minutos, el CLV seguía siendo positivo, de alrededor de +6 %.
 - **Consecuencia práctica:** antes de apostar, comprueba en bet365 que la cuota sigue igual o mejor. Si ha bajado, no apuestes.
-- **La muestra es pequeña:** de 2 a 29 apuestas por fila; con menos de 10 partidos el informe nuevo ya no da intervalo. La rentabilidad real todavía es ruido: media hora antes, +32 %, con un intervalo de −24 % a +88 %. La señal la da el CLV. La ventaja real puede ser bastante menor.
+- **La muestra es pequeña:** de 1 a 17 apuestas por fila, y con menos de 10 partidos el informe no da intervalo. La rentabilidad real todavía es ruido: media hora antes y con ventaja > 0 %, +78 %, con un intervalo de +4 % a +158 % que no aguanta la corrección de Holm. La señal la da el CLV. La ventaja real puede ser bastante menor.
 - **Frecuencia con las reglas del plan** (EV ≥ 3 %, cuota de 1,30 a 5):
   - sin la oferta: unas 3–4 apuestas al mes;
   - con la oferta +20: unas 13–20 al mes, con un CLV medio del +6 % al +12 %. Ese CLV incluye el valor supuesto de la oferta.
@@ -292,8 +294,8 @@ En los dos deportes la probabilidad es la de Betfair Exchange sin margen y los f
 
 **NBA.** La ventaja sale de que bet365 tarda más que Betfair en mover el precio, sobre todo con las noticias de las últimas horas, más la oferta +20 en el Ganador.
 
-- **Recomendada:** solo el Ganador del partido con Betfair ≥ `MIN_EV`. En el backtest con 350 partidos: media hora antes, CLV +13,7 % en 17 apuestas; 7 h antes, +14,2 % en 6. Son cifras dentro de la muestra con la que se eligió la regla y con el método antiguo de Betfair (ver «Cómo se calculan las cifras de la NBA»): no la prueban. La prueba serán los partidos posteriores al 10/12 (tabla «Confirmación» del informe *cuotas*) y el registro de señales.
-- **De prueba:** el Ganador de un 1 % a `MIN_EV`; hándicap y puntos totales con ≥ `MIN_EV`.
+- **Recomendada:** solo el Ganador del partido con Betfair ≥ `MIN_EV`. En el backtest del 15/12/2026, media hora antes: sin la oferta, CLV +17,2 % en 10 apuestas; con la oferta +20, como la app, +9,9 % en 25 frente al cierre de Betfair y +11,4 % frente al de Pinnacle (los dos con la oferta). Son cifras dentro de la muestra con la que se eligió la regla: no la prueban. La prueba serán los partidos posteriores al 10/12 (tabla «Confirmación» del informe *cuotas*, aún sin apuestas) y el registro de señales.
+- **De prueba** (solo con `APUESTAS_PRUEBA=1`): el Ganador de un 1 % a `MIN_EV`; hándicap y puntos totales con ≥ `MIN_EV`.
 - **Contexto:** casa o fuera, descanso, viajes, rachas y fichajes no ganan a la línea de cierre (ver «Factores de contexto frente a la línea de cierre»: 3.783 partidos, el 0,45 % de lo que el resultado se aparta del hándicap).
 - **Lesiones:** el mercado de la NBA las descuenta bien (Sauer; las casas valoran a una estrella en 3–6 puntos de hándicap). La regla gana porque Betfair reacciona en minutos y bet365 tarda más. Eso no se puede filtrar desde fuera; el filtro de 12 puntos descarta las diferencias que suelen ser una noticia que bet365 aún no ha recogido o un precio erróneo.
 - **Una sola liga:** en la NBA la liga no es un factor.
@@ -375,22 +377,22 @@ Con Pinnacle de referencia (3.696 apuestas, CLV +4,0 %) pasa lo mismo: si Betfai
 - **Que bet365 pague mucho más que la media no es mala señal:** el CLV sube con la diferencia (con Pinnacle: menos de 3 %, +2,7 %; 3–6 %, +4,3 %; 6–10 %, +6,1 %; 10 % o más, +11,3 % con 69 apuestas). Con tan pocas apuestas en el último tramo, el beneficio todavía es ruido (−19 %, IC −60 % a +22 %). Ojo: una cuota muy por encima del resto también puede ser un error que la casa anule (las condiciones de bet365 lo permiten con «errores evidentes»).
 - **Cuando las casas no se ponen de acuerdo** (cuota máxima un 10 % o más por encima de la media), el CLV es mayor (+6,4 %): hay más precios viejos.
 
-**Lo que dicen nuestros datos: NBA** (workflow *cuotas*, `reports/cuotas_otras_casas.md`). El historial gratuito de OddsPapi trae Pinnacle (también DraftKings, FanDuel, William Hill, Unibet, SBOBET y Singbet) para los partidos terminados. Con los partidos del 20 oct al 12 dic (ejecución del 13/12 ya sin el modelo, que cuenta también los primeros días de la temporada): 335 partidos, 334 con Pinnacle; decisión 7 h antes del inicio. Son cifras del método antiguo (Betfair de un solo lado e intervalos normales), todas dentro de la muestra; la próxima ejecución del workflow las rehace.
+**Lo que dicen nuestros datos: NBA** (workflow *cuotas*, `reports/cuotas_otras_casas.md`). El historial gratuito de OddsPapi trae Pinnacle (también DraftKings, FanDuel, William Hill, Unibet, SBOBET y Singbet) para los partidos terminados. Informe del 15/12/2026: 341 partidos terminados, 340 con Pinnacle; decisión 7 h antes del inicio; Betfair con sus dos lados y el punto medio. Todo está dentro de la muestra con la que se eligió la regla.
 
-*¿Qué casa acierta más?* Log loss de la línea principal (menos es mejor) y diferencia con bet365, con su IC 95 % normal por partido:
+*¿Qué casa acierta más?* Log loss de la línea principal (menos es mejor) y diferencia con bet365, con su IC 95 % bootstrap por partido; mismas selecciones para todas las fuentes de cada fila:
 
 | Mercado | Momento | Selecciones | bet365 | Pinnacle | Betfair | Pinnacle − bet365 | Betfair − bet365 |
 |---|---|---|---|---|---|---|---|
-| Ganador | 7 h antes | 588 | 0,5973 | 0,5960 | 0,5951 | −0,0013 (−0,0042 a +0,0016) | −0,0023 (−0,0051 a +0,0006) |
-| Ganador | cierre | 606 | 0,5978 | 0,5952 | 0,5942 | −0,0026 (−0,0057 a +0,0006) | −0,0036 (−0,0066 a −0,0006) |
-| Hándicap | 7 h antes | 360 | 0,6928 | 0,6901 | – | −0,0027 (−0,0063 a +0,0008) | – |
-| Hándicap | cierre | 354 | 0,6912 | 0,6869 | – | −0,0043 (−0,0112 a +0,0026) | – |
-| Totales | 7 h antes | 636 | 0,6936 | 0,6904 | – | −0,0032 (−0,0068 a +0,0005) | – |
-| Totales | cierre | 578 | 0,6903 | 0,6888 | – | −0,0015 (−0,0062 a +0,0032) | – |
+| Ganador | 7 h antes | 280 | 0,6599 | 0,6574 | 0,6577 | −0,0025 (−0,0069 a +0,0017) | −0,0022 (−0,0064 a +0,0019) |
+| Ganador | cierre | 280 | 0,6581 | 0,6554 | 0,6551 | −0,0027 (−0,0073 a +0,0016) | −0,0030 (−0,0072 a +0,0012) |
+| Hándicap | 7 h antes | 372 | 0,6926 | 0,6899 | – | −0,0027 (−0,0062 a +0,0008) | – |
+| Hándicap | cierre | 366 | 0,6903 | 0,6885 | – | −0,0018 (−0,0092 a +0,0058) | – |
+| Totales | 7 h antes | 648 | 0,6931 | 0,6903 | – | −0,0028 (−0,0064 a +0,0009) | – |
+| Totales | cierre | 590 | 0,6899 | 0,6884 | – | −0,0015 (−0,0063 a +0,0033) | – |
 
-- Mismo orden que en el fútbol: Pinnacle y Betfair aciertan algo más que bet365. Con 335 partidos, Betfair al cierre en el Ganador es la única diferencia cuyo intervalo no cruza el cero; 7 h antes se queda en el borde, como Pinnacle (con los 299 de la ejecución anterior, sin los primeros días de la temporada, también 7 h antes). Pero son 12 comparaciones sin corregir: con Holm, un intervalo que apenas deja fuera el cero no basta, y en el informe nuevo solo cuenta lo marcado con «*». La dirección encaja con lo que aprovecha la regla (Betfair va por delante de bet365, y más cerca del inicio), pero aún no está demostrada en la NBA.
-- *La regla de Betfair en el Ganador* (bet365 paga un 3 % o más, 7 h antes): 6 apuestas, con CLV +14,2 % frente al cierre de Betfair; en 5 de las 6, Pinnacle también veía ventaja. Siguen siendo demasiado pocas para partirlas por lo que dice Pinnacle (con menos de 10 partidos el informe nuevo no da intervalo).
-- *Con Pinnacle de referencia* (bet365 paga un 3 % o más que Pinnacle sin margen; todas las líneas): 75 apuestas. En totales, 60 apuestas de 19 partidos con CLV +6,3 % frente al cierre de Pinnacle (IC normal por partido +4,4 % a +8,2 %) y +5,2 % frente al del propio bet365 (+3,8 % a +6,6 %); su rentabilidad (+5,0 %, IC −40 % a +50 %) todavía es ruido. Con 19 partidos, el intervalo normal es demasiado estrecho; el bootstrap del informe nuevo dirá si aguanta. En el Ganador, 13 apuestas con +9,8 % y +8,0 %, pero a cuotas largas (4,60 de media) y solo 1 acertada. Es el retraso de las casas blandas: bet365 tarda en seguir a Pinnacle y después mueve su cuota en la misma dirección. Apostar todo bet365 sin elegir pierde lo que cuesta su margen (CLV −6,3 %, 4.606 apuestas).
+- Mismo orden que en el fútbol: Pinnacle y Betfair aciertan algo más que bet365 en todas las filas. Pero ninguna diferencia se distingue del azar: todos los intervalos cruzan el cero. Con la ejecución del 13/12 (método antiguo, intervalos normales y más selecciones), Betfair al cierre en el Ganador era la única que no lo cruzaba. La dirección encaja con lo que aprovecha la regla (Betfair va por delante de bet365, y más cerca del inicio), pero aún no está demostrada en la NBA.
+- *La regla de Betfair en el Ganador* (bet365 paga un 3 % o más, 7 h antes): 3 apuestas, con CLV +11,7 % frente al cierre de Betfair; en las 3, Pinnacle también veía ventaja. Son demasiado pocas para partirlas por lo que dice Pinnacle (con menos de 10 partidos el informe no da intervalo).
+- *Con Pinnacle de referencia* (bet365 paga un 3 % o más que Pinnacle sin margen; todas las líneas): 75 apuestas. En totales, 60 apuestas de 19 partidos con CLV +6,3 % frente al cierre de Pinnacle (IC bootstrap por partido +4,5 % a +8,1 %) y +5,2 % frente al del propio bet365 (+3,8 % a +6,6 %); los dos aguantan la corrección de Holm, aunque con solo 19 partidos. Su rentabilidad (+5,0 %, IC −38 % a +47 %) todavía es ruido. En el Ganador, 13 apuestas con +9,8 % y +8,0 %, pero a cuotas largas (4,60 de media) y solo 1 acertada. Es el retraso de las casas blandas: bet365 tarda en seguir a Pinnacle y después mueve su cuota en la misma dirección. Apostar todo bet365 sin elegir pierde lo que cuesta su margen (CLV −6,2 % frente al cierre de Pinnacle, 4.806 apuestas).
 - Para la NBA: la regla de dinero en Betfair y la comprobación de Pinnacle se aplican por analogía con el fútbol, y los datos van en la misma dirección. Pinnacle en directo daría más apuestas (sobre todo en totales), pero cada informe gastaría 1 petición más y no cabe en el plan gratuito. La muestra crece cada vez que corre el workflow (a mano o al cambiar el estudio), y cada ejecución sube su informe al repositorio con los ids de los partidos usados, así que las cifras se pueden comprobar aunque se pierda la caché. La caché de GitHub se borra tras 7 días sin usarse; si pasa, el historial se rehace con las 3 semanas que guarda la caché del informe, o desde la fecha que se quiera con «desde» (1 petición). La primera ejecución tras el 14/12/2026 añade el segundo lado de Betfair a los partidos ya descargados (una llamada gratuita más por partido, unos 5 s).
 
 **Qué cambia en la app**
@@ -491,6 +493,7 @@ Con The Odds API cada consulta del fútbol cuesta 1 petición de OddsPapi en vez
 - Con el margen de 1,6 % de los Wizards eran 2 puntos de ventaja de más (+5,8 % en lugar de +3,8 %). Con un margen del 0,5 %, unos 0,6 puntos a cuota 4,5.
 - Con un margen como el de los Wizards, los Bucks del 12/12 (+3,8 %) se habrían quedado en un 2 % y no habrían pasado.
 - Desde el 15/12, la NBA usa el punto medio (`probability.devig_mid`). El workflow *cuotas* compara los dos métodos con las mismas selecciones (`backtest_cuotas.devig_report`).
+- **Resultado (informe del 15/12, unas 300 selecciones por hora):** en precisión no se distinguen: el log loss del punto medio sale 0,0003–0,0005 peor, sin significación. Con la regla de la app (ventaja ≥ 3 % con la oferta +20), el punto medio quita 2 apuestas de cada 25–27, y las que quedan tienen el mismo CLV o algo mejor. Media hora antes, por ejemplo, son 25 apuestas con +11,4 % frente al cierre de Pinnacle, en lugar de 27 con +11,0 %. Es el método más prudente con los no favoritos, sin perder nada medible.
 - En el fútbol (tres resultados) sigue el reparto proporcional: la regla ya se probó también con el método de potencia (616 apuestas, CLV +3,4 %).
 
 **Qué es normal aunque la app funcione.** Simulación con una ventaja real del +4 % a cuota 4 (se cobra el 26 % de las veces) y siempre el mismo importe:
