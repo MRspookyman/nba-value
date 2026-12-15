@@ -33,12 +33,16 @@ VERDICTS = ("ganadora", "explorar", "sin_validar", "poca_ventaja", "descartada",
 # señales) y el registro las sigue midiendo igual sin apostarlas.
 EXPLORE_MIN_EV = 0.01  # Ganador: de +1 % hasta el mínimo de las ganadoras
 EXPLORE_KINDS = ("spread", "total")  # hándicap y puntos totales del partido, con EV ≥ min_ev
-# Fútbol (futbol_diario): el 1X2 de las ligas del informe con el pago anticipado de bet365, con EV ≥ min_ev. Es
-# ganadora donde cumple `football_rule` (liga «fuerte» y cuota ≥ FOOTBALL_MIN_ODDS); si no, de prueba.
+# Fútbol (futbol_diario): el 1X2 de las ligas del informe con el pago anticipado de bet365, con EV ≥ EXPLORE_MIN_EV.
+# Es ganadora con EV ≥ min_ev donde cumple `football_rule` (liga «fuerte» y cuota ≥ FOOTBALL_MIN_ODDS); si no, de
+# prueba. Desde el 16/12/2026 también la de EXPLORE_MIN_EV a min_ev: en el backtest de fútbol (Betfair 2024-26) ese
+# tramo gana al cierre (FOOTBALL_BAND_CLV, unas 10 apuestas por semana) y en el registro de señales también (+4,1 % en
+# sus 8 señales el 15/12).
 FOOTBALL = "futbol"
+FOOTBALL_BAND_CLV = 0.015  # CLV del tramo de 1 a 3 % con Betfair y la oferta: +1,5 % [+1,0; +2,0] (ESTUDIO.md)
 EXPLORE_TYPES = ("ganador", "principal", FOOTBALL)  # por orden de preferencia
 MAX_EXPLORE = 4  # apuestas de prueba de la NBA al día (de inicio, hora de España) como mucho, contando las ejecuciones
-MAX_EXPLORE_FUTBOL = 4  # y de fútbol, aparte
+MAX_EXPLORE_FUTBOL = 6  # y de fútbol, aparte (4 hasta el 16/12/2026: se juntan en el fin de semana)
 MAIN_KINDS = ("spread", "total")
 
 # Fútbol por liga (estudio de fútbol, ESTUDIO.md): CLV al cierre de la regla con el pago anticipado (ventaja ≥ 3 %)
@@ -355,8 +359,8 @@ def explore_type(row: pd.Series, rules: Rules) -> str | None:
     """Tipo de apuesta de prueba (EXPLORE_TYPES) o None: una señal (`signal_type`) que no es ganadora.
     - «ganador»: el Ganador del partido con una ventaja entre EXPLORE_MIN_EV y min_ev;
     - «principal» / «alternativa»: hándicap o total del partido (línea principal o no) con ventaja ≥ min_ev;
-    - «futbol»: el 1X2 del fútbol con el pago anticipado, con ventaja ≥ min_ev (de EXPLORE_MIN_EV a min_ev solo se
-      apunta en el registro de señales).
+    - «futbol»: el 1X2 del fútbol con el pago anticipado, con ventaja ≥ EXPLORE_MIN_EV, que no es ganadora (de
+      EXPLORE_MIN_EV a min_ev, o con más ventaja si falla `football_rule`).
     En la NBA, con poco dinero en Betfair (`thin_betfair`) no hay prueba: su precio no basta para medir nada y queda en
     «No apostar»; el registro de señales la apunta igual, con su margen. En el fútbol, ese caso es justo una prueba."""
     sig = signal_type(row, rules)
@@ -367,6 +371,8 @@ def explore_type(row: pd.Series, rules: Rules) -> str | None:
         return None
     if kind == "ganador":
         return kind if ev_m < rules.min_ev else None
+    if kind == FOOTBALL:
+        return kind
     return kind if ev_m >= rules.min_ev else None
 
 
@@ -392,7 +398,10 @@ def verdict(row: pd.Series, grade: str, rules: Rules) -> tuple[str, str]:
     if (kind := explore_type(row, rules)) is not None:
         reason = _EXPLORE_REASON[kind].format(ev=f"{ev_m:+.1%}", min=f"{rules.min_ev:.0%}")
         if kind == FOOTBALL:
-            reason += f". Por qué no es ganadora: {football_rule(row)[1].split(': ', 1)[-1]}"
+            why = (f"no llega al {rules.min_ev:.0%} de las recomendadas (en el backtest, las de "
+                   f"{EXPLORE_MIN_EV:.0%} a {rules.min_ev:.0%} ganan al cierre un {FOOTBALL_BAND_CLV:+.1%})"
+                   if ev_m < rules.min_ev else football_rule(row)[1].split(': ', 1)[-1])
+            reason += f". Por qué no es ganadora: {why}"
         return "explorar", reason
     if sharp and ev_m is not None and ev_m >= rules.min_ev:
         if (m := thin_betfair(row)) is not None:

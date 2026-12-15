@@ -11,7 +11,8 @@ import pytest
 from nbavalue import futbol_diario as fd
 from nbavalue.bets import grade
 from nbavalue.html_report import candidates
-from nbavalue.selection import Rules, explore_candidates, grade_frame, signal_type
+from nbavalue.selection import (MAX_EXPLORE, MAX_EXPLORE_FUTBOL, Rules, explore_candidates, grade_frame,
+                               signal_type)
 from nbavalue.store import Store
 from nbavalue.value import pick_id
 
@@ -387,7 +388,10 @@ def test_football_winners_by_league_tests_signals_and_caps():
     draw = df[(df["fixture_id"] == "g0") & (df["outcome_id"] == "102")].iloc[0]
     assert draw["nivel"] == "no_apostar" and draw["ev_mercado"] < -0.02                     # el empate, sin oferta
     two = df[(df["fixture_id"] == "low") & (df["outcome_id"] == "103")].iloc[0]
-    assert two["veredicto"] == "poca_ventaja" and signal_type(two, RULES)[0] == "futbol"    # solo se apunta
+    assert 0.01 <= two["ev_mercado"] < 0.03 and signal_type(two, RULES)[0] == "futbol"     # de 1 a 3 %: prueba
+    assert (two["veredicto"], two["nivel"], two["explorar_tipo"]) == ("explorar", "prueba", "futbol")
+    assert "no llega al 3% de las recomendadas (en el backtest, las de 1% a 3% ganan al cierre un +1.5%)" in \
+        two["motivo"]
     far = df[(df["fixture_id"] == "high") & (df["outcome_id"] == "103")].iloc[0]
     assert far["ev_mercado"] > 0.03 and far["veredicto"] == "descartada" and signal_type(far, RULES) is None
 
@@ -397,7 +401,10 @@ def test_football_winners_by_league_tests_signals_and_caps():
                         for i in range(5)])
     both = pd.concat([df[~df["fixture_id"].str.startswith("g")], nba], ignore_index=True)
     picked = both.loc[explore_candidates(both, RULES)]
-    assert (picked["explorar_tipo"] == "futbol").sum() == 4 and (picked["explorar_tipo"] == "principal").sum() == 4
+    football = both[both["veredicto"].eq("explorar") & both["explorar_tipo"].eq("futbol")]
+    assert football["partido"].nunique() > MAX_EXPLORE_FUTBOL == 6 and MAX_EXPLORE == 4            # los topes se notan
+    assert (picked["explorar_tipo"] == "futbol").sum() == MAX_EXPLORE_FUTBOL
+    assert (picked["explorar_tipo"] == "principal").sum() == MAX_EXPLORE
     assert picked.loc[picked["explorar_tipo"] == "futbol", "partido"].is_unique
 
 
