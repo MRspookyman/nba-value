@@ -503,6 +503,32 @@ def devig_report(by_hour: dict[float, pd.DataFrame], min_ev: float = 0.03) -> st
     return "\n".join(L) + "\n"
 
 
+def band_report(by_hour: dict[float, pd.DataFrame], min_ev: float = 0.03, low: float = 0.01) -> str:
+    """Markdown: el Ganador con la oferta +20 por tramos de ventaja (Betfair con el punto medio, cuota de APP_ODDS) a
+    las horas de DEVIG_HOURS: de 0 a `low`, de `low` a `min_ev` (las apuestas de prueba del Ganador) y desde `min_ev`
+    (las recomendadas), con el CLV frente al cierre de Betfair, Pinnacle y bet365, que lleva la oferta."""
+    lo, hi = f"{low * 100:.0f}", f"{min_ev * 100:.0f}"
+    L = ["", "### Ganador con la oferta +20 por tramos de ventaja", "",
+         ("Betfair sin margen con el punto medio, cuota de 1,30 a 5 y las mismas selecciones que la tabla de la hora "
+          f"de decisión. De {lo} a {hi} % son las apuestas de prueba del Ganador; desde {hi} %, las recomendadas. El "
+          "CLV lleva la oferta, como en la tabla anterior."), "", _CI_NOTE, "",
+         ("| Horas antes | Ventaja | Apuestas | Partidos | Cuota media | Acierto | CLV cierre Betfair "
+          "| CLV cierre Pinnacle | CLV cierre bet365 |"), "|---|---|---|---|---|---|---|---|---|"]
+    rows = []
+    for h in [h for h in DEVIG_HOURS if h in by_hour]:
+        ml = betfair_pool(by_hour[h])
+        if ml.empty or "p_ex" not in ml:
+            continue
+        ml = ml[ml["price"].between(*APP_ODDS)]
+        ml = ml.assign(extra=ml["price"].map(early_payout_prob))
+        ev = (ml["p_ex"] + ml["extra"]) * ml["price"] - 1
+        label = f"{h:g}".replace(".", ",") + " h antes"
+        for name, a, b in ((f"0 a {lo} %", 0.0, low), (f"{lo} a {hi} %", low, min_ev), (f"≥ {hi} %", min_ev, math.inf)):
+            rows.append(_offer_row([label, name], ml[(ev >= a) & (ev < b)], ("p_ex_close", "p_pin_close", "p_close")))
+    L += _table(rows)
+    return "\n".join(L) + "\n"
+
+
 def hours_report(by_hour: dict[float, pd.DataFrame], min_ev: float = 0.03, since: pd.Timestamp = RULE_CHOSEN) -> str:
     """Markdown: la regla de Betfair en el ganador según las horas antes del inicio a las que se decide (`by_hour`:
     las filas de `build_rows` de cada hora). Dos umbrales: la regla original (Betfair sin margen × cuota de bet365 > 1)

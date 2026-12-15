@@ -147,6 +147,23 @@ def test_devig_report_compares_the_midpoint_with_the_proportional_split_on_the_a
     assert "h antes |" not in bc.devig_report({12: rows})                # sin horas de la app, tablas vacías
 
 
+def test_band_report_splits_the_winner_with_the_offer_by_edge():
+    """Ganador con la oferta +20 por tramos de ventaja (0–1 %, 1–3 % de las pruebas, ≥ 3 % de las recomendadas), con
+    el punto medio y solo a las horas a las que la app pide las cuotas."""
+    rows = _rows()
+    text = bc.band_report({7: rows, 2: rows, 0.5: rows})
+    assert "### Ganador con la oferta +20 por tramos de ventaja" in text and "| 7 h antes" not in text
+    ml = bc.betfair_pool(rows)
+    ml = ml[ml["price"].between(*bc.APP_ODDS)]
+    ev = (ml["p_ex"] + ml["price"].map(bc.early_payout_prob)) * ml["price"] - 1
+    for name, a, b in (("0 a 1 %", 0, 0.01), ("1 a 3 %", 0.01, 0.03), ("≥ 3 %", 0.03, 9)):
+        n = int(((ev >= a) & (ev < b)).sum())
+        assert f"| 2 h antes | {name} | {n} |" in text and f"| 0,5 h antes | {name} | {n} |" in text
+    assert int(((ev >= 0.01) & (ev < 0.03)).sum()) > 0                 # hay pruebas en los datos de ejemplo
+    lines = [ln for ln in text.splitlines() if ln.startswith("| ") and "h antes |" in ln]
+    assert len(lines) == 6 and all(ln.count("|") == 10 for ln in lines)
+
+
 def _market(mid, mtype, handicap, outcomes):
     return {"marketId": mid, "marketName": mtype, "marketType": mtype, "period": "result", "handicap": handicap,
             "playerProp": False, "outcomes": [{"outcomeId": o, "outcomeName": n} for o, n in outcomes]}
